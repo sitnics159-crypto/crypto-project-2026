@@ -11,8 +11,8 @@ export function recoveryPostgres(pool){
  async readRevocations(){
  const {rows}=await client.query('SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id');
  const state=await client.query('SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton');
- if(state.rows.length!==1)throw Error('Missing recovery state');
- return {complete:true,sequence:BigInt(state.rows[0].checkpoint_sequence),revokedKeyIds:rows.map(r=>r.key_id)};
+ if(state.rows.length>1)throw Error('Invalid recovery state');
+ return {complete:true,sequence:state.rows.length===0?null:BigInt(state.rows[0].checkpoint_sequence),revokedKeyIds:rows.map(r=>r.key_id)};
  },
  async open(sequence,ids){
  const {rows}=await client.query('SELECT commercial.set_test_recovery_gate($1::bigint,$2::uuid[]) AS opened',[sequence.toString(),ids]);
