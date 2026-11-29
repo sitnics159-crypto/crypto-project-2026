@@ -93,7 +93,18 @@ jobs:
           ('00000000-0000-4000-8000-000000000002',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()-interval '6 minutes'),
           ('00000000-0000-4000-8000-000000000003',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'other_reviewer',clock_timestamp()),
           ('00000000-0000-4000-8000-000000000004',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()+interval '1 hour');
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000041','fixture_reviewer',decode('302a300506032b6570032100'||repeat('34',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000042',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000041');
+          INSERT INTO commercial.test_key_revocations(key_id,reason) VALUES('00000000-0000-4000-8000-000000000041','simulated compromise');
           SET SESSION AUTHORIZATION fixture_reviewer;
+          DO $compromise$ BEGIN
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000042');
+          RAISE EXCEPTION 'Revoked key accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END $compromise$;
           DO $negative$ DECLARE cid uuid; BEGIN
           FOREACH cid IN ARRAY ARRAY['00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000099']::uuid[] LOOP
           BEGIN
@@ -115,6 +126,7 @@ jobs:
           END $replay$;
           RESET SESSION AUTHORIZATION;
           DO $check$ BEGIN
+          IF EXISTS(SELECT 1 FROM commercial.test_approval_challenges WHERE id='00000000-0000-4000-8000-000000000042' AND consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'Rejected challenge consumed'; END IF;
           IF NOT EXISTS(SELECT 1 FROM commercial.test_approval_challenges WHERE consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'Challenge not consumed'; END IF;
           IF has_function_privilege('fixture_reviewer','commercial.approve_test_profit(tstzrange)','EXECUTE') THEN RAISE EXCEPTION 'Legacy approval bypass'; END IF;
           IF NOT EXISTS(SELECT 1 FROM commercial.test_profit_approvals WHERE prepared_by='fixture_preparer' AND approved_by='fixture_reviewer') THEN RAISE EXCEPTION 'Identity binding failed'; END IF;
