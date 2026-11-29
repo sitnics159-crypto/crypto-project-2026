@@ -57,16 +57,33 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',200,'backup:fixture'); INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2026-11-01T00:00Z','2026-12-01T00:00Z','[)'),10003);"
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $
+          DO $backup$
           DECLARE uid uuid; iid uuid; pid uuid;
           BEGIN
             INSERT INTO commercial.users DEFAULT VALUES RETURNING id INTO uid;
             INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES(uid,'pro',999,'USD',now()+interval '1 day') RETURNING id INTO iid;
             INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES(iid,'sandbox','backup:payment',999,'USD') RETURNING id INTO pid;
             PERFORM commercial.activate_test_payment(pid);
-          END $;
+          END $backup$;
           SQL
           docker exec ${{ job.services.postgres.id }} pg_dump -U test -d commercial_test -Fc > "$tmp/financial.dump"
+          node --input-type=module - "$tmp" <<'JS'
+          import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+          import {randomBytes} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          import {encryptBackup,decryptBackup} from './commercial/backup-crypto.mjs';
+          const dir=process.argv[2],key=randomBytes(32),original=readFileSync(dir+'/financial.dump');
+          const encrypted=encryptBackup(original,key);
+          writeFileSync(dir+'/financial.enc',encrypted,{mode:0o600});
+          unlinkSync(dir+'/financial.dump');
+          const stored=readFileSync(dir+'/financial.enc'),damaged=Buffer.from(stored);
+          damaged[damaged.length-1]^=1;
+          assert.throws(()=>decryptBackup(damaged,key));
+          const restored=decryptBackup(stored,key);
+          assert.deepEqual(restored,original);
+          writeFileSync(dir+'/financial.dump',restored,{mode:0o600});
+          console.log('Authenticated backup round trip passed; damaged archive rejected.');
+          JS
           sha256sum "$tmp/financial.dump" > "$tmp/checksum"
           sha256sum -c "$tmp/checksum"
           createdb -h localhost -U test commercial_restore
