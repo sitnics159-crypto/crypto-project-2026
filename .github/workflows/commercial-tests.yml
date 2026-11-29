@@ -88,6 +88,7 @@ jobs:
           JS
           sha256sum "$tmp/financial.dump" > "$tmp/checksum"
           sha256sum -c "$tmp/checksum"
+          recovery_start=$SECONDS
           createdb -h localhost -U test commercial_restore
           docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_restore --exit-on-error < "$tmp/financial.dump"
           for db in commercial_test commercial_restore; do
@@ -111,4 +112,7 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
-          echo 'Sandbox backup restore and financial record comparison passed; payment replay rejected as duplicate.'
+          elapsed=$((SECONDS-recovery_start))
+          echo "Sandbox restore and verification duration: ${elapsed}s"
+          test "$elapsed" -le 1800
+          echo 'Sandbox backup restore and financial record comparison passed; payment replay was idempotent.'
