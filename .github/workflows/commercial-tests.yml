@@ -48,6 +48,8 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_audit.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/008_test_roles.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/009_recovery_reconciliation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_recovery_reconciliation.sql
       - name: Verify sandbox backup and restore
         shell: bash
         run: |
@@ -96,6 +98,7 @@ jobs:
           SELECT format('SELECT %L, count(*), jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='commercial' ORDER BY tablename
           \gexec
           SELECT * FROM commercial.test_financial_summary;
+          SELECT * FROM commercial.test_recovery_issues ORDER BY issue,object_id;
           SELECT to_jsonb(t) FROM commercial.test_reconciliation t ORDER BY to_jsonb(t)::text;
           SQL
           done
