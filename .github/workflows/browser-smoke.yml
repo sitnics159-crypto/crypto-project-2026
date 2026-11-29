@@ -322,6 +322,23 @@ jobs:
                 throw new Error('Live transaction form API response missing or unsuccessful: ' + JSON.stringify(transactionRequest));
               }
               console.log('Live transaction form lookup passed:', JSON.stringify(transactionLookup));
+              // Regression: both lookups must survive URL updates and reload.
+              const combined = new URL(page.url());
+              if (combined.searchParams.get('tx') !== txHash ||
+                  combined.searchParams.get('address')?.toLowerCase() !== address.toLowerCase()) {
+                throw new Error('Combined lookup parameters were not preserved');
+              }
+              await page.waitForTimeout(1100);
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.locator('#result').waitFor({ timeout: 30000 });
+              await page.locator('#address-result').waitFor({ timeout: 30000 });
+              if ((await page.locator('#r-hash').innerText()).toLowerCase() !== txHash.toLowerCase() ||
+                  (await page.locator('#a-hash').innerText()).toLowerCase() !== address.toLowerCase()) {
+                throw new Error('Combined lookup restoration returned incorrect results');
+              }
+              await page.waitForFunction(() => !tokenTransferLoading, { timeout: 20000 });
+              console.log('Combined lookup URL regression passed.');
+
               for (const filter of ['incoming', 'outgoing', 'all']) {
                 const previousResponseCount = apiResponses.length;
                 await page.locator('[data-token-filter="' + filter + '"]').click();
