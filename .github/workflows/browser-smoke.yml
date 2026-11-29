@@ -179,6 +179,9 @@ jobs:
           })().catch(error => { console.error(error); process.exitCode = 1; });
           JS
 
+      - name: Install PDF text extraction utility
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: Verify report print layout
         run: |
           node <<'JS'
@@ -214,6 +217,19 @@ jobs:
               const longPdf = await page.pdf({format:'A4',displayHeaderFooter:false});
               const longPages = (longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
               assert.ok(longPages > 1, 'Long report must span multiple pages');
+              const fs = require('node:fs');
+              const os = require('node:os');
+              const path = require('node:path');
+              const { execFileSync } = require('node:child_process');
+              const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-pdf-'));
+              try {
+                const file = path.join(dir, 'report.pdf');
+                fs.writeFileSync(file, longPdf);
+                const extracted = execFileSync('pdftotext', [file, '-'], {encoding:'utf8'});
+                const rows = [...extracted.matchAll(/Synthetic report row (\d+)\b/g)].map(m => Number(m[1]));
+                assert.deepEqual(rows, Array.from({length:200}, (_, i) => i));
+                console.log('PDF content integrity passed: all 200 rows in order.');
+              } finally { fs.rmSync(dir, {recursive:true,force:true}); }
               console.log('Multi-page report regression passed: ' + longPages + ' pages.');
               await page.emulateMedia({media:'screen'});
               assert.notEqual(await page.locator('#address-token-transfers').evaluate(el => getComputedStyle(el).display), 'none');
