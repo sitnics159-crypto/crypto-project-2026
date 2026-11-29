@@ -1,3 +1,5 @@
+// Prices are draft placeholders pending explicit commercial approval.
+export const PRICING_APPROVED = false;
 export const PAYMENTS_ENABLED = false;
 export const PLANS = Object.freeze({
   free: Object.freeze({priceCents:0, advancedAnalytics:false, professionalPdf:false, corporateReports:false}),
