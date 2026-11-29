@@ -41,4 +41,21 @@ BEGIN
  END;
 END $permissions$;
 RESET SESSION AUTHORIZATION;
+DO $restore$
+BEGIN
+ UPDATE commercial.test_recovery_gate SET server_started_at=pg_postmaster_start_time()-interval '1 day',verified_until=clock_timestamp()+interval '5 minutes';
+ BEGIN
+ INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2091-01-01T00:00Z','2091-02-01T00:00Z','[)'),0);
+ RAISE EXCEPTION 'Stale lease accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Financial recovery gate closed' THEN RAISE; END IF;
+ END;
+ DELETE FROM commercial.test_recovery_gate;
+ BEGIN
+ INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2091-01-01T00:00Z','2091-02-01T00:00Z','[)'),0);
+ RAISE EXCEPTION 'Missing lease accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Financial recovery gate closed' THEN RAISE; END IF;
+ END;
+END $restore$;
 ROLLBACK;
