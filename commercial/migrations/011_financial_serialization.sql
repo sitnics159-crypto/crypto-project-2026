@@ -16,7 +16,7 @@ BEGIN
  END LOOP;
 END $setup$;
 CREATE OR REPLACE FUNCTION commercial.activate_test_payment(p_payment uuid) RETURNS uuid
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, commercial AS $
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, commercial AS $activation$
 DECLARE p commercial.test_payments%ROWTYPE; i commercial.invoices%ROWTYPE; sid uuid; t timestamptz;
 BEGIN
  IF current_setting('transaction_isolation') <> 'read committed' THEN RAISE EXCEPTION 'Financial writes require read committed isolation'; END IF;
@@ -36,5 +36,5 @@ BEGIN
  INSERT INTO commercial.test_activations VALUES(i.id,p.id,sid);
  UPDATE commercial.invoices SET status='paid' WHERE id=i.id;
  RETURN sid;
-END $;
+END $activation$;
 COMMIT;
