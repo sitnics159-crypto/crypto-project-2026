@@ -143,6 +143,42 @@ jobs:
           path: reserve-preview/
           if-no-files-found: error
           retention-days: 35
+      - name: Test ERC-20 balance pagination with synthetic data
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              const address = '0x' + 'a'.repeat(40);
+              const payload = Array.from({length: 15001}, (_, i) => ({
+                token: {type: 'ERC-20', address_hash: '0x' + (i+1).toString(16).padStart(40,'0'), symbol: 'TEST', decimals: '18'},
+                value: '1000000000000000001'
+              }));
+              await page.route('https://crypto-project-2026.onrender.com/api/sepolia/**/token-balances', route =>
+                route.fulfill({json: payload, headers: {'access-control-allow-origin': '*'}}));
+              await page.goto('http://127.0.0.1:4173/');
+              await page.evaluate(address => {
+                document.querySelector('#a-hash').textContent = address;
+                document.querySelector('#token-balances-load').click();
+              }, address);
+              const rows = page.locator('#token-balances-list li');
+              await rows.first().waitFor({state:'attached'});
+              assert.equal(await rows.count(), 50);
+              assert.match(await rows.first().textContent(), /1\.000000000000000001$/);
+              const more = page.getByRole('button', {name: /Показать ещё балансы/});
+              await page.evaluate(() => document.querySelector('#token-balances-list').nextElementSibling.click());
+              assert.equal(await rows.count(), 100);
+              await page.evaluate(() => document.querySelector('#address-form').dispatchEvent(new Event('submit', {cancelable:true})));
+              assert.equal(await rows.count(), 0);
+              assert.equal(await more.count(), 0);
+              console.log('Synthetic ERC-20 pagination and reset passed.');
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+
       - name: Test page against live Sepolia and Kraken APIs
         env:
           TEST_PUBLISHED_PAGES: ${{ inputs.published_pages && 'true' || 'false' }}
