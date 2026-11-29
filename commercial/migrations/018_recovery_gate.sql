@@ -1,7 +1,7 @@
 BEGIN;
 CREATE ROLE commercial_test_recovery_verifier NOLOGIN;
 GRANT USAGE ON SCHEMA commercial TO commercial_test_recovery_verifier;
-CREATE TABLE commercial.test_recovery_gate (
+CREATE UNLOGGED TABLE commercial.test_recovery_gate (
  singleton boolean PRIMARY KEY CHECK(singleton),
  verified_until timestamptz NOT NULL DEFAULT '-infinity',
  checkpoint_sequence bigint NOT NULL DEFAULT 0 CHECK(checkpoint_sequence>=0)
@@ -19,7 +19,7 @@ BEGIN
  UPDATE commercial.test_recovery_gate SET verified_until='-infinity' WHERE singleton;
  RETURN false;
  END IF;
- UPDATE commercial.test_recovery_gate SET checkpoint_sequence=p_sequence,verified_until=clock_timestamp()+interval '5 minutes' WHERE singleton;
+ INSERT INTO commercial.test_recovery_gate(singleton,checkpoint_sequence,verified_until) VALUES(true,p_sequence,clock_timestamp()+interval '5 minutes') ON CONFLICT(singleton) DO UPDATE SET checkpoint_sequence=EXCLUDED.checkpoint_sequence,verified_until=EXCLUDED.verified_until;
  RETURN true;
 END $gate$;
 CREATE FUNCTION commercial.block_test_finance() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,commercial AS $block$
