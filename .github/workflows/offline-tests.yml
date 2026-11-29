@@ -30,6 +30,8 @@ jobs:
         run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs
       - name: Run Insight Report unit tests
         run: node --test tests/insight-report.test.mjs
+      - name: Run Cloudflare R2 audit adapter unit tests
+        run: node --test tests/cloudflare-r2-audit-adapter.test.mjs tests/cloudflare-r2-s3-binding.test.mjs
       - name: Install pinned Playwright
         run: |
           npm ci --ignore-scripts
