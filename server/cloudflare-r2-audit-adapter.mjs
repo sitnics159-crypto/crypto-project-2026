@@ -53,8 +53,8 @@ function normalizeRecord(input, now) {
   };
 }
 
-function signingBytes(record) {
-  return Buffer.from(JSON.stringify(record), 'utf8');
+function signingBytes(record, keyId) {
+  return Buffer.from(JSON.stringify({ keyId, record }), 'utf8');
 }
 
 export function verifyAuditEnvelope(envelope, publicKey) {
@@ -62,7 +62,7 @@ export function verifyAuditEnvelope(envelope, publicKey) {
       envelope.signature?.algorithm !== 'Ed25519' ||
       typeof envelope.signature.value !== 'string') return false;
   try {
-    return verify(null, signingBytes(envelope.record), publicKey, Buffer.from(envelope.signature.value, 'base64'));
+    return verify(null, signingBytes(envelope.record, envelope.signature.keyId), publicKey, Buffer.from(envelope.signature.value, 'base64'));
   } catch {
     return false;
   }
@@ -98,7 +98,7 @@ export function createCloudflareR2AuditAdapter({
   return Object.freeze({
     async append(input) {
       const record = normalizeRecord(input, now);
-      const signature = sign(null, signingBytes(record), privateKey).toString('base64');
+      const signature = sign(null, signingBytes(record, keyId), privateKey).toString('base64');
       const envelope = {
         record,
         signature: { algorithm: 'Ed25519', keyId, value: signature }
