@@ -179,6 +179,29 @@ jobs:
           test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
           grep -q 'conflicting key value violates exclusion constraint' "$tmp/close1.log" "$tmp/close2.log"
           test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z'")" = 1
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE concurrent_preparer LOGIN;
+          CREATE ROLE concurrent_reviewer LOGIN;
+          GRANT commercial_test_preparer TO concurrent_preparer;
+          GRANT commercial_test_reviewer TO concurrent_reviewer;
+          SET SESSION AUTHORIZATION concurrent_preparer;
+          INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);
+          RESET SESSION AUTHORIZATION;
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES('00000000-0000-4000-8000-000000000010',tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'concurrent_reviewer',clock_timestamp());
+          SQL
+          approve_sql="SET SESSION AUTHORIZATION concurrent_reviewer; SELECT commercial.approve_test_profit_once(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000010')"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$approve_sql" > "$tmp/approve1.log" 2>&1 &
+          first=$!
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$approve_sql" > "$tmp/approve2.log" 2>&1 &
+          second=$!
+          a=0; b=0
+          wait "$first" || a=$?
+          wait "$second" || b=$?
+          test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
+          grep -q 'Invalid or consumed approval challenge' "$tmp/approve1.log" "$tmp/approve2.log"
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_profit_approvals WHERE approved_by='concurrent_reviewer'")" = 1
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_approval_challenges WHERE id='00000000-0000-4000-8000-000000000010' AND consumed_at IS NOT NULL")" = 1
+          echo 'Concurrent approval challenge regression passed.'
           elapsed=$((SECONDS-recovery_start))
           echo "Sandbox restore and verification duration: ${elapsed}s"
           test "$elapsed" -le 1800
