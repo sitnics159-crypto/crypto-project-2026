@@ -23,7 +23,7 @@ The adapter is transport-independent and does not instantiate an AWS SDK client 
 - `ContentType`
 - `IfNoneMatch: "*"`
 
-For AWS SDK for JavaScript v3, the intended binding is a `PutObjectCommand` sent through an `S3Client` configured with the account's R2 S3 endpoint, region `auto`, and R2 access credentials. This repository change does not add that SDK dependency or provision credentials.
+For AWS SDK for JavaScript v3, `server/cloudflare-r2-s3-binding.mjs` now provides `createCloudflareR2PutObject`. Inject the `S3Client` and `PutObjectCommand` constructors from `@aws-sdk/client-s3`, plus the account ID, R2 Access Key ID, Secret Access Key, and bucket from a server-side secret manager. The binding configures `https://<account-id>.r2.cloudflarestorage.com`, region `auto`, and refuses writes unless they target the configured bucket with `IfNoneMatch: "*"`. It does not read environment variables itself, log credentials, add the AWS SDK dependency, or provision secrets. Keep this binding exclusively in server-side code.
 
 ## Security and operational limitations
 
@@ -40,7 +40,7 @@ For AWS SDK for JavaScript v3, the intended binding is a `PutObjectCommand` sent
 Run:
 
 ```sh
-node --test tests/cloudflare-r2-audit-adapter.test.mjs
+node --test tests/cloudflare-r2-audit-adapter.test.mjs tests/cloudflare-r2-s3-binding.test.mjs
 ```
 
-The tests use an in-memory conditional-write fake and generated Ed25519 keys. They do not contact Cloudflare and do not prove the live R2 endpoint, credentials, retention policy, or network behavior.
+The tests use an in-memory conditional-write fake, generated Ed25519 keys, and a fake AWS SDK v3 client. They do not contact Cloudflare and do not prove live credentials, bucket policies, retention, or network behavior. A live R2 test remains a separate, explicitly opt-in operation and must only run against a designated test bucket.
