@@ -226,10 +226,21 @@ jobs:
                 console.error('Render API responses before address lookup failure:', JSON.stringify(apiResponses));
                 throw new Error('Address lookup failed: ' + error);
               }
-              const balanceResponse = page.waitForResponse(response =>
-                new URL(response.url()).pathname.endsWith('/token-balances'), { timeout: 20000 });
-              await page.locator('#token-balances-load').click();
-              const balanceApi = await balanceResponse;
+              let balanceApi;
+              for (let attempt = 0; attempt < 3; attempt++) {
+                const balanceResponse = page.waitForResponse(response =>
+                  new URL(response.url()).pathname.endsWith('/token-balances'), { timeout: 20000 });
+                await page.locator('#token-balances-load').click();
+                balanceApi = await balanceResponse;
+                if (balanceApi.status() !== 429 || attempt === 2) break;
+                const retryAfter = balanceApi.headers()['retry-after'];
+                const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) :
+                  retryAfter ? Math.max(0, (Date.parse(retryAfter)-Date.now())/1000) : 0;
+                const delay = Math.max(2000 * 2 ** attempt, Number.isFinite(seconds) ? seconds * 1000 : 0);
+                if (delay > 60000) throw new Error('HTTP 429: Retry-After exceeds test retry budget');
+                console.log('Balance HTTP 429; retrying after', delay, 'ms');
+                await page.waitForTimeout(delay);
+              }
               if (!balanceApi.ok() || !Array.isArray(await balanceApi.json())) {
                 throw new Error('Live Sepolia balance endpoint did not return an array. HTTP ' + balanceApi.status());
               }
