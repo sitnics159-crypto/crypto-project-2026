@@ -408,6 +408,8 @@ jobs:
               console.log('Combined lookup URL regression passed.');
 
               for (const filter of ['incoming', 'outgoing', 'all']) {
+                // Keep independent live filter checks outside the API rolling rate-limit window.
+                await page.waitForTimeout(1200);
                 const previousResponseCount = apiResponses.length;
                 await page.locator('[data-token-filter="' + filter + '"]').click();
                 await page.waitForFunction(() => !tokenTransferLoading, { timeout: 20000 });
