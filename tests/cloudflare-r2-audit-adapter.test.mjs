@@ -83,6 +83,10 @@ test('signature verification detects record tampering', async () => {
   assert.equal(verifyAuditEnvelope(envelope, publicKey), true);
   assert.equal(verifyAuditEnvelope({
     ...envelope,
+    signature: { ...envelope.signature, keyId: 'substituted-key-id' }
+  }, publicKey), false);
+  assert.equal(verifyAuditEnvelope({
+    ...envelope,
     record: { ...envelope.record, outcome: 'denied' }
   }, publicKey), false);
 });
