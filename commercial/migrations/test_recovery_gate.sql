@@ -24,4 +24,21 @@ BEGIN
  INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(p,0);
  IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE period=p) THEN RAISE EXCEPTION 'Reopening failed'; END IF;
 END $test$;
+CREATE ROLE fixture_recovery_verifier LOGIN;
+GRANT commercial_test_recovery_verifier TO fixture_recovery_verifier;
+SET SESSION AUTHORIZATION fixture_recovery_verifier;
+SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id;
+SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton;
+SELECT commercial.block_test_finance();
+DO $permissions$
+BEGIN
+ IF NOT commercial.set_test_recovery_gate(4,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)) THEN RAISE EXCEPTION 'Verifier cannot reopen'; END IF;
+ IF has_table_privilege(current_user,'commercial.test_recovery_gate','UPDATE') OR has_table_privilege(current_user,'commercial.test_key_revocations','INSERT') OR has_table_privilege(current_user,'commercial.test_ledger','INSERT') OR has_table_privilege(current_user,'commercial.test_profit_approvals','INSERT') OR has_table_privilege(current_user,'commercial.test_period_closes','INSERT') OR has_table_privilege(current_user,'commercial.test_activations','INSERT') THEN RAISE EXCEPTION 'Excessive recovery privileges'; END IF;
+ BEGIN
+ UPDATE commercial.test_recovery_gate SET verified_until='infinity';
+ RAISE EXCEPTION 'Direct update allowed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+END $permissions$;
+RESET SESSION AUTHORIZATION;
 ROLLBACK;
