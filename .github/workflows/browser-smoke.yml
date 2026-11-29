@@ -144,6 +144,101 @@ jobs:
           path: reserve-preview/
           if-no-files-found: error
           retention-days: 35
+      - name: Test ERC-20 balance pagination with synthetic data
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              const address = '0x' + 'a'.repeat(40);
+              const payload = Array.from({length: 15001}, (_, i) => ({
+                token: {type: 'ERC-20', address_hash: '0x' + (i+1).toString(16).padStart(40,'0'), symbol: 'TEST', decimals: '18'},
+                value: '1000000000000000001'
+              }));
+              await page.route('https://crypto-project-2026.onrender.com/api/sepolia/**/token-balances', route =>
+                route.fulfill({json: payload, headers: {'access-control-allow-origin': '*'}}));
+              await page.goto('http://127.0.0.1:4173/');
+              await page.evaluate(address => {
+                document.querySelector('#a-hash').textContent = address;
+                document.querySelector('#token-balances-load').click();
+              }, address);
+              const rows = page.locator('#token-balances-list li');
+              await rows.first().waitFor({state:'attached'});
+              assert.equal(await rows.count(), 50);
+              assert.match(await rows.first().textContent(), /1\.000000000000000001$/);
+              const more = page.getByRole('button', {name: /Показать ещё балансы/});
+              await page.evaluate(() => document.querySelector('#token-balances-list').nextElementSibling.click());
+              assert.equal(await rows.count(), 100);
+              await page.evaluate(() => document.querySelector('#address-form').dispatchEvent(new Event('submit', {cancelable:true})));
+              assert.equal(await rows.count(), 0);
+              assert.equal(await more.count(), 0);
+              console.log('Synthetic ERC-20 pagination and reset passed.');
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+
+      - name: Install PDF text extraction utility
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: Verify report print layout
+        run: |
+          node <<'JS'
+          const assert = require('node:assert/strict');
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch();
+            try {
+              const page = await browser.newPage();
+              await page.goto('http://127.0.0.1:4173/');
+              await page.evaluate(() => {
+                const report = document.querySelector('#insight-report');
+                report.hidden = false;
+                document.querySelector('#address-result').hidden = false;
+                report.textContent = 'Crypto Insight Report — synthetic print test';
+                const extra = document.querySelector('#address-token-transfers');
+                extra.style.height = '10000px';
+              });
+              await page.emulateMedia({media:'print'});
+              assert.equal(await page.locator('#address-token-transfers').evaluate(el => getComputedStyle(el).display), 'none');
+              assert.equal(await page.locator('#insight-report').isVisible(), true);
+              assert.equal(await page.locator('#insight-report').evaluate(el => getComputedStyle(el).position), 'static');
+              const pdf = await page.pdf({format:'A4',displayHeaderFooter:false});
+              const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
+              assert.equal(pages, 1);
+              await page.locator('#insight-report').evaluate(report => {
+                for (let i = 0; i < 200; i++) {
+                  const row = document.createElement('p');
+                  row.textContent = 'Synthetic report row ' + i;
+                  report.append(row);
+                }
+              });
+              const longPdf = await page.pdf({format:'A4',displayHeaderFooter:false});
+              const longPages = (longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
+              assert.ok(longPages > 1, 'Long report must span multiple pages');
+              const fs = require('node:fs');
+              const os = require('node:os');
+              const path = require('node:path');
+              const { execFileSync } = require('node:child_process');
+              const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-pdf-'));
+              try {
+                const file = path.join(dir, 'report.pdf');
+                fs.writeFileSync(file, longPdf);
+                const extracted = execFileSync('pdftotext', [file, '-'], {encoding:'utf8'});
+                const rows = [...extracted.matchAll(/Synthetic report row (\d+)\b/g)].map(m => Number(m[1]));
+                assert.deepEqual(rows, Array.from({length:200}, (_, i) => i));
+                console.log('PDF content integrity passed: all 200 rows in order.');
+              } finally { fs.rmSync(dir, {recursive:true,force:true}); }
+              console.log('Multi-page report regression passed: ' + longPages + ' pages.');
+              await page.emulateMedia({media:'screen'});
+              assert.notEqual(await page.locator('#address-token-transfers').evaluate(el => getComputedStyle(el).display), 'none');
+              console.log('Report print regression passed: one PDF page.');
+            } finally { await browser.close(); }
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          JS
+
       - name: Test page against live Sepolia and Kraken APIs
         env:
           TEST_PUBLISHED_PAGES: ${{ inputs.published_pages && 'true' || 'false' }}
@@ -323,7 +418,26 @@ jobs:
                 throw new Error('Live transaction form API response missing or unsuccessful: ' + JSON.stringify(transactionRequest));
               }
               console.log('Live transaction form lookup passed:', JSON.stringify(transactionLookup));
+              // Regression: both lookups must survive URL updates and reload.
+              const combined = new URL(page.url());
+              if (combined.searchParams.get('tx') !== txHash ||
+                  combined.searchParams.get('address')?.toLowerCase() !== address.toLowerCase()) {
+                throw new Error('Combined lookup parameters were not preserved');
+              }
+              await page.waitForTimeout(1100);
+              await page.reload({ waitUntil: 'domcontentloaded' });
+              await page.locator('#result').waitFor({ timeout: 30000 });
+              await page.locator('#address-result').waitFor({ timeout: 30000 });
+              if ((await page.locator('#r-hash').innerText()).toLowerCase() !== txHash.toLowerCase() ||
+                  (await page.locator('#a-hash').innerText()).toLowerCase() !== address.toLowerCase()) {
+                throw new Error('Combined lookup restoration returned incorrect results');
+              }
+              await page.waitForFunction(() => !tokenTransferLoading, { timeout: 20000 });
+              console.log('Combined lookup URL regression passed.');
+
               for (const filter of ['incoming', 'outgoing', 'all']) {
+                // Keep independent live filter checks outside the API rolling rate-limit window.
+                await page.waitForTimeout(1200);
                 const previousResponseCount = apiResponses.length;
                 await page.locator('[data-token-filter="' + filter + '"]').click();
                 await page.waitForFunction(() => !tokenTransferLoading, { timeout: 20000 });
