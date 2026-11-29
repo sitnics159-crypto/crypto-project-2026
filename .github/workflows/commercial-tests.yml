@@ -236,6 +236,9 @@ jobs:
           test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_profit_approvals WHERE approved_by='concurrent_reviewer'")" = 1
           test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_approval_challenges WHERE id='00000000-0000-4000-8000-000000000010' AND consumed_at IS NOT NULL")" = 1
           echo 'Concurrent approval challenge regression passed.'
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/018_recovery_gate.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_recovery_gate.sql
+          echo 'Emergency recovery gate regression passed.'
           elapsed=$((SECONDS-recovery_start))
           echo "Sandbox restore and verification duration: ${elapsed}s"
           test "$elapsed" -le 1800
