@@ -16,9 +16,11 @@ test('signed external response, missing state, outage and tampering',async()=>{
  assert.equal(await reconcileRecovery(adapter,source),true);
  assert.equal(opened,true);
  data.sequence='1';
+ data.signature=sign(null,Buffer.from(JSON.stringify(['CP2026:sandbox:revocations:v1','1',issuedAt,true,[]])),privateKey).toString('base64');
  assert.equal(await reconcileRecovery(adapter,source),false);
  assert.equal(opened,false);
  data.sequence='2';
+ data.signature=sign(null,Buffer.from(JSON.stringify(['CP2026:sandbox:revocations:v1','2',issuedAt,true,[]])),privateKey).toString('base64');
  state=2n;offline=true;
  assert.equal(await reconcileRecovery(adapter,source),false);
  assert.equal(opened,false);
