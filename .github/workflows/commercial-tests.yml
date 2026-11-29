@@ -52,6 +52,7 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_recovery_reconciliation.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/010_close_guard.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_close_guard.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/011_financial_serialization.sql
       - name: Verify sandbox backup and restore
         shell: bash
         run: |
@@ -117,6 +118,18 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
+          # Two concurrent attempts to close the same period: exactly one must succeed.
+          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),999)"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close1.log" 2>&1 &
+          first=$!
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close2.log" 2>&1 &
+          second=$!
+          a=0; b=0
+          wait "$first" || a=$?
+          wait "$second" || b=$?
+          test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
+          grep -q 'conflicting key value violates exclusion constraint' "$tmp/close1.log" "$tmp/close2.log"
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z'")" = 1
           elapsed=$((SECONDS-recovery_start))
           echo "Sandbox restore and verification duration: ${elapsed}s"
           test "$elapsed" -le 1800
