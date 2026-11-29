@@ -79,6 +79,8 @@ jobs:
           const stored=readFileSync(dir+'/financial.enc'),damaged=Buffer.from(stored);
           damaged[damaged.length-1]^=1;
           assert.throws(()=>decryptBackup(damaged,key));
+          assert.throws(()=>decryptBackup(stored,randomBytes(32)));
+          assert.throws(()=>decryptBackup(stored.subarray(0,stored.length-1),key));
           const restored=decryptBackup(stored,key);
           assert.deepEqual(restored,original);
           writeFileSync(dir+'/financial.dump',restored,{mode:0o600});
@@ -98,4 +100,15 @@ jobs:
           done
           diff -u "$tmp/commercial_test.txt" "$tmp/commercial_restore.txt"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_roles.sql
-          echo 'Sandbox backup restore and financial record comparison passed.'
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          DO $recovery$
+          DECLARE pid uuid; sid uuid; before_count bigint;
+          BEGIN
+            SELECT id INTO STRICT pid FROM commercial.test_payments WHERE external_event_id='backup:payment';
+            SELECT subscription_id INTO STRICT sid FROM commercial.test_activations WHERE payment_id=pid;
+            SELECT count(*) INTO before_count FROM commercial.test_ledger;
+            IF commercial.activate_test_payment(pid) IS DISTINCT FROM sid THEN RAISE EXCEPTION 'Replay changed subscription'; END IF;
+            IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
+          END $recovery$;
+          SQL
+          echo 'Sandbox backup restore and financial record comparison passed; payment replay rejected as duplicate.'
