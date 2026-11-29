@@ -46,4 +46,6 @@ BEGIN
 END $invalidate$;
 REVOKE ALL ON FUNCTION commercial.invalidate_test_gate_on_revocation() FROM PUBLIC;
 CREATE TRIGGER invalidate_recovery_gate AFTER INSERT ON commercial.test_key_revocations FOR EACH STATEMENT EXECUTE FUNCTION commercial.invalidate_test_gate_on_revocation();
+GRANT SELECT(key_id) ON commercial.test_key_revocations TO commercial_test_recovery_verifier;
+GRANT SELECT(singleton,checkpoint_sequence) ON commercial.test_recovery_gate TO commercial_test_recovery_verifier;
 COMMIT;
