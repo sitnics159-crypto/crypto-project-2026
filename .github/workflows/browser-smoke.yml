@@ -16,6 +16,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: crypto-project-live-api-smoke
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
