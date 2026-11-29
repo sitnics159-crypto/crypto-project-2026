@@ -53,6 +53,7 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/010_close_guard.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_close_guard.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/011_financial_serialization.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/012_profit_approval.sql
       - name: Verify sandbox backup and restore
         shell: bash
         run: |
@@ -60,7 +61,7 @@ jobs:
           umask 077
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',200,'backup:fixture'); INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2026-11-01T00:00Z','2026-12-01T00:00Z','[)'),10003);"
+          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',200,'backup:fixture');"
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
           DO $backup$
           DECLARE uid uuid; iid uuid; pid uuid;
@@ -119,7 +120,8 @@ jobs:
           END $recovery$;
           SQL
           # Two concurrent attempts to close the same period: exactly one must succeed.
-          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),999)"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer')"
+          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0)"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close1.log" 2>&1 &
           first=$!
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close2.log" 2>&1 &
