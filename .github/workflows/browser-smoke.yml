@@ -385,8 +385,14 @@ jobs:
 
               const txHref = await page.locator('#address-token-transfers .token-transfer a').first().getAttribute('href');
               const txHash = txHref.split('/').pop();
-              if (!unfiltered.transactionHashes.includes(txHash.toLowerCase())) {
-                throw new Error('Transaction was not present in the address ERC-20 transfer history');
+              if (unfiltered.status === 200) {
+                if (!unfiltered.transactionHashes.includes(txHash.toLowerCase())) {
+                  throw new Error('Transaction was not present in the address ERC-20 transfer history');
+                }
+              } else if (unfiltered.status === 429) {
+                console.warn('Blockscout rate-limited the independent transfer-history cross-check; continuing with the filtered response and transaction lookup.');
+              } else {
+                throw new Error('Unfiltered transfer-history request failed: HTTP ' + unfiltered.status);
               }
               console.log('Single transaction verified:', JSON.stringify({
                 hash: txHash,
