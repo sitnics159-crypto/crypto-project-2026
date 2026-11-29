@@ -1,8 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {PLANS,hasAccess,PAYMENTS_ENABLED} from './plans.mjs';
-test('approved prices and disabled payments',()=>{
+import {PLANS,hasAccess,PAYMENTS_ENABLED,PRICING_APPROVED} from './plans.mjs';
+test('draft price placeholders remain unapproved and payments stay disabled',()=>{
  assert.deepEqual(Object.values(PLANS).map(p=>p.priceCents),[0,999,4900]);
+ assert.equal(PRICING_APPROVED,false);
  assert.equal(PAYMENTS_ENABLED,false);
 });
 test('access matrix',()=>{
