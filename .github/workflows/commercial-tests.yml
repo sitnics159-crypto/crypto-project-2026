@@ -56,11 +56,11 @@ jobs:
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',200,'backup:fixture'); INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2026-11-01T00:00Z','2026-12-01T00:00Z','[)'),10003);"
-          pg_dump -h localhost -U test -d commercial_test -Fc -f "$tmp/financial.dump"
+          docker exec ${{ job.services.postgres.id }} pg_dump -U test -d commercial_test -Fc > "$tmp/financial.dump"
           sha256sum "$tmp/financial.dump" > "$tmp/checksum"
           sha256sum -c "$tmp/checksum"
           createdb -h localhost -U test commercial_restore
-          pg_restore -h localhost -U test -d commercial_restore --exit-on-error "$tmp/financial.dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_restore --exit-on-error < "$tmp/financial.dump"
           for db in commercial_test commercial_restore; do
             psql -h localhost -U test -d "$db" -At -v ON_ERROR_STOP=1 -c "SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM commercial.test_ledger t; SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM commercial.test_period_closes t; SELECT jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM commercial.test_audit_events t;" > "$tmp/$db.txt"
           done
