@@ -8,15 +8,19 @@ CREATE TABLE commercial.test_recovery_gate (
 );
 INSERT INTO commercial.test_recovery_gate(singleton) VALUES(true);
 REVOKE ALL ON commercial.test_recovery_gate FROM PUBLIC;
-CREATE FUNCTION commercial.set_test_recovery_gate(p_sequence bigint,p_revoked uuid[]) RETURNS void
+CREATE FUNCTION commercial.set_test_recovery_gate(p_sequence bigint,p_revoked uuid[]) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,commercial AS $gate$
 BEGIN
  PERFORM pg_advisory_xact_lock(2026,151);
  IF p_sequence IS NULL OR p_revoked IS NULL OR array_position(p_revoked,NULL) IS NOT NULL OR p_sequence<0 OR
  p_sequence<(SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton)
  OR p_revoked IS DISTINCT FROM ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)
- THEN RAISE EXCEPTION 'Recovery checkpoint mismatch'; END IF;
+ THEN
+ UPDATE commercial.test_recovery_gate SET verified_until='-infinity' WHERE singleton;
+ RETURN false;
+ END IF;
  UPDATE commercial.test_recovery_gate SET checkpoint_sequence=p_sequence,verified_until=clock_timestamp()+interval '5 minutes' WHERE singleton;
+ RETURN true;
 END $gate$;
 CREATE FUNCTION commercial.block_test_finance() RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,commercial AS $block$
 BEGIN
@@ -35,4 +39,11 @@ GRANT EXECUTE ON FUNCTION commercial.set_test_recovery_gate(bigint,uuid[]),comme
 CREATE TRIGGER recovery_gate BEFORE INSERT ON commercial.test_profit_approvals FOR EACH STATEMENT EXECUTE FUNCTION commercial.require_test_recovery_gate();
 CREATE TRIGGER recovery_gate BEFORE INSERT ON commercial.test_period_closes FOR EACH STATEMENT EXECUTE FUNCTION commercial.require_test_recovery_gate();
 CREATE TRIGGER recovery_gate BEFORE INSERT ON commercial.test_activations FOR EACH STATEMENT EXECUTE FUNCTION commercial.require_test_recovery_gate();
+CREATE FUNCTION commercial.invalidate_test_gate_on_revocation() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,commercial AS $invalidate$
+BEGIN
+ PERFORM commercial.block_test_finance();
+ RETURN NULL;
+END $invalidate$;
+REVOKE ALL ON FUNCTION commercial.invalidate_test_gate_on_revocation() FROM PUBLIC;
+CREATE TRIGGER invalidate_recovery_gate AFTER INSERT ON commercial.test_key_revocations FOR EACH STATEMENT EXECUTE FUNCTION commercial.invalidate_test_gate_on_revocation();
 COMMIT;
