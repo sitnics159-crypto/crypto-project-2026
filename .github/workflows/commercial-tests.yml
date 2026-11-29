@@ -46,3 +46,5 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_periods.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/007_test_audit.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_audit.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/008_test_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_roles.sql
