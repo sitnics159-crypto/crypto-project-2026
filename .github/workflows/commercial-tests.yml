@@ -55,6 +55,7 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/011_financial_serialization.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/012_profit_approval.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/013_approval_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/014_approval_challenges.sql
       - name: Verify independent approval roles
         run: |
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
@@ -66,10 +67,21 @@ jobs:
           SET SESSION AUTHORIZATION fixture_preparer;
           INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),0,0,0);
           RESET SESSION AUTHORIZATION;
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES('00000000-0000-4000-8000-000000000001',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp());
           SET SESSION AUTHORIZATION fixture_reviewer;
-          SELECT commercial.approve_test_profit(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'));
+          SELECT commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000001');
+          DO $replay$ BEGIN
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000001');
+          RAISE EXCEPTION 'Replay accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END $replay$;
           RESET SESSION AUTHORIZATION;
           DO $check$ BEGIN
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_approval_challenges WHERE consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'Challenge not consumed'; END IF;
+          IF has_function_privilege('fixture_reviewer','commercial.approve_test_profit(tstzrange)','EXECUTE') THEN RAISE EXCEPTION 'Legacy approval bypass'; END IF;
           IF NOT EXISTS(SELECT 1 FROM commercial.test_profit_approvals WHERE prepared_by='fixture_preparer' AND approved_by='fixture_reviewer') THEN RAISE EXCEPTION 'Identity binding failed'; END IF;
           IF has_function_privilege('fixture_preparer','commercial.approve_test_profit(tstzrange)','EXECUTE') OR has_table_privilege('fixture_reviewer','commercial.test_profit_approvals','INSERT') THEN RAISE EXCEPTION 'Privilege separation failed'; END IF;
           END $check$;
