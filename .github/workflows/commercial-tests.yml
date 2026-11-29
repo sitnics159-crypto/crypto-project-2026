@@ -68,7 +68,21 @@ jobs:
           INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),0,0,0);
           RESET SESSION AUTHORIZATION;
           INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES('00000000-0000-4000-8000-000000000001',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp());
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES
+          ('00000000-0000-4000-8000-000000000002',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()-interval '6 minutes'),
+          ('00000000-0000-4000-8000-000000000003',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'other_reviewer',clock_timestamp()),
+          ('00000000-0000-4000-8000-000000000004',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()+interval '1 hour');
           SET SESSION AUTHORIZATION fixture_reviewer;
+          DO $negative$ DECLARE cid uuid; BEGIN
+          FOREACH cid IN ARRAY ARRAY['00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000099']::uuid[] LOOP
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),cid);
+          RAISE EXCEPTION 'Invalid challenge accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END LOOP;
+          END $negative$;
           SELECT commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000001');
           DO $replay$ BEGIN
           BEGIN
