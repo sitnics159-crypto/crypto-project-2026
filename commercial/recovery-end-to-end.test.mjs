@@ -13,8 +13,12 @@ test('signed external response, missing state, outage and tampering',async()=>{
  const adapter={block:async()=>{opened=false;},withFinancialLock:async fn=>fn({readRevocations:async()=>({complete:true,sequence:state,revokedKeyIds:[]}),open:async()=>{opened=true;return true;}})};
  assert.equal(await reconcileRecovery(adapter,source),true);
  state=null;
+ assert.equal(await reconcileRecovery(adapter,source),true);
+ assert.equal(opened,true);
+ data.sequence='1';
  assert.equal(await reconcileRecovery(adapter,source),false);
  assert.equal(opened,false);
+ data.sequence='2';
  state=2n;offline=true;
  assert.equal(await reconcileRecovery(adapter,source),false);
  assert.equal(opened,false);
