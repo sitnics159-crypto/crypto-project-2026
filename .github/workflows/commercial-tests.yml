@@ -58,6 +58,7 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/014_approval_challenges.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/015_key_registry.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/016_key_rotation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/017_challenge_key_binding.sql
       - name: Verify public key lifecycle
         run: |
           psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
@@ -86,7 +87,8 @@ jobs:
           SET SESSION AUTHORIZATION fixture_preparer;
           INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),0,0,0);
           RESET SESSION AUTHORIZATION;
-          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES('00000000-0000-4000-8000-000000000001',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp());
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000031','fixture_reviewer',decode('302a300506032b6570032100'||repeat('ef',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000001',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000031');
           INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES
           ('00000000-0000-4000-8000-000000000002',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()-interval '6 minutes'),
           ('00000000-0000-4000-8000-000000000003',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'other_reviewer',clock_timestamp()),
@@ -206,7 +208,8 @@ jobs:
           SET SESSION AUTHORIZATION concurrent_preparer;
           INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);
           RESET SESSION AUTHORIZATION;
-          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES('00000000-0000-4000-8000-000000000010',tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'concurrent_reviewer',clock_timestamp());
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000032','concurrent_reviewer',decode('302a300506032b6570032100'||repeat('12',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000010',tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'concurrent_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000032');
           SQL
           approve_sql="SET SESSION AUTHORIZATION concurrent_reviewer; SELECT commercial.approve_test_profit_once(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000010')"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$approve_sql" > "$tmp/approve1.log" 2>&1 &
