@@ -204,6 +204,17 @@ jobs:
               const pdf = await page.pdf({format:'A4',displayHeaderFooter:false});
               const pages = (pdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
               assert.equal(pages, 1);
+              await page.locator('#insight-report').evaluate(report => {
+                for (let i = 0; i < 200; i++) {
+                  const row = document.createElement('p');
+                  row.textContent = 'Synthetic report row ' + i;
+                  report.append(row);
+                }
+              });
+              const longPdf = await page.pdf({format:'A4',displayHeaderFooter:false});
+              const longPages = (longPdf.toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
+              assert.ok(longPages > 1, 'Long report must span multiple pages');
+              console.log('Multi-page report regression passed: ' + longPages + ' pages.');
               await page.emulateMedia({media:'screen'});
               assert.notEqual(await page.locator('#address-token-transfers').evaluate(el => getComputedStyle(el).display), 'none');
               console.log('Report print regression passed: one PDF page.');
