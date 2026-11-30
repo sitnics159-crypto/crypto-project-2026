@@ -840,12 +840,12 @@ const path = require('node:path');
       }
     });
     if (!marketRegression.success.status.includes('Обновлено') ||
-        marketRegression.success.btcPrice !== '$62,000.00' ||
-        marketRegression.success.ethPrice !== '$1,800.00' ||
+        marketRegression.success.btcPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(62000) ||
+        marketRegression.success.ethPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1800) ||
         marketRegression.success.btcChart !== null || marketRegression.success.ethChart !== null ||
         marketRegression.success.btcChartRows !== 25 || marketRegression.success.ethChartRows !== 25 ||
-        marketRegression.success.btcChartLast !== '$61,926.00' ||
-        marketRegression.success.ethChartLast !== '$1,816.00' ||
+        marketRegression.success.btcChartLast !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(61926) ||
+        marketRegression.success.ethChartLast !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1816) ||
         !marketRegression.success.chartsDecorative ||
         !marketRegression.success.refreshEnabled) {
       throw new Error('Market success regression failed: ' + JSON.stringify(marketRegression.success));
@@ -876,13 +876,13 @@ const path = require('node:path');
       const state = marketRegression[item.name];
       if (!state.status.includes(item.status) ||
           (state.btcChartRows === 25) !== item.btc || (state.ethChartRows === 25) !== item.eth ||
-          state.btcPrice !== '$62,000.00' || state.ethPrice !== '$1,800.00' || !state.refreshEnabled) {
+          state.btcPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(62000) || state.ethPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1800) || !state.refreshEnabled) {
         throw new Error('Market independent OHLC fallback regression (' + item.name + ') failed: ' + JSON.stringify(state));
       }
     }
     if (!marketRegression.retryAfterError.status.includes('Обновлено') ||
-        marketRegression.retryAfterError.btcPrice !== '$62,000.00' ||
-        marketRegression.retryAfterError.ethPrice !== '$1,800.00' ||
+        marketRegression.retryAfterError.btcPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(62000) ||
+        marketRegression.retryAfterError.ethPrice !== new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1800) ||
         !marketRegression.retryAfterError.refreshEnabled) {
       throw new Error('Market manual retry after failure regression failed: ' + JSON.stringify(marketRegression.retryAfterError));
     }
