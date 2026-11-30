@@ -152,12 +152,14 @@ function translateRuntime(value, target) {
   if (target === "en") {
     if (Object.hasOwn(runtimeRuToEn, value)) return runtimeRuToEn[value];
     let result = value;
+    for (const [from, to] of Object.entries(runtimeRuToEn).filter(([from]) => from.length >= 40 && /[.!?]$/.test(from)).sort((a,b) => b[0].length-a[0].length)) result = result.split(from).join(to);
     for (const [from, to] of [...runtimeFragments].sort((a,b) => b[0].length-a[0].length)) result = result.split(from).join(to);
     return result;
   }
   const reverse = Object.fromEntries(Object.entries(runtimeRuToEn).map(([from,to]) => [to,from]));
   if (Object.hasOwn(reverse, value)) return reverse[value];
   let result = value;
+  for (const [from, to] of Object.entries(runtimeRuToEn).filter(([from]) => from.length >= 40 && /[.!?]$/.test(from)).sort((a,b) => b[1].length-a[1].length)) result = result.split(to).join(from);
   for (const [from, to] of [...runtimeFragments].sort((a,b) => b[1].length-a[1].length)) result = result.split(to).join(from);
   return result;
 }
