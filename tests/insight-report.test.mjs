@@ -50,6 +50,9 @@ test('Insight Report supports English and locale-aware UTC timestamps', () => {
   assert.ok(english.some(line => line.includes('test network')));
   assert.ok(english.some(line => line.includes('not the full address history')));
   assert.notEqual(english[4], russian[4]);
+  const large = {...report, summary:{...report.summary,loaded:12345,incoming:1234}};
+  assert.ok(reportLines(large,'en').includes('Records loaded: '+new Intl.NumberFormat('en-US').format(12345)));
+  assert.ok(reportLines(large,'ru').includes('Загружено записей: '+new Intl.NumberFormat('ru-RU').format(12345)));
 });
 test('Insight Report rejects malformed summary, address, date, and locale', () => {
   const report = createReportSnapshot(snapshotInput);
