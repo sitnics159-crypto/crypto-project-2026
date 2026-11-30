@@ -166,7 +166,8 @@ const axe = require('axe-core');
       hash: fixtureTxHash, status: 'ok', block_number: 12345,
       from: { hash: '0x' + 'c'.repeat(40) }, to: { hash: '0x' + 'd'.repeat(40) },
       value: '1000000000000000000', gas_used: '21000', gas_price: '1000000000',
-      timestamp: '2026-11-24T14:00:00.000000Z', transaction_types: ['coin_transfer']
+      timestamp: '2026-11-24T14:00:00.000000Z', transaction_types: ['coin_transfer'],
+      decoded_input: { method_call: 'Выполнена(address)' }
     };
     const fixtureTokenTransfer = {
       transaction_hash: '0x' + 'e'.repeat(64), log_index: 0, token_type: 'ERC-20',
@@ -301,6 +302,9 @@ const axe = require('axe-core');
         if (!state.fits || state.axes.length !== 2 || state.axes.some(axis => axis !== expected) ||
             state.pressed !== String(locale === 'en')) {
           throw new Error('Mobile locale regression: ' + JSON.stringify({width, locale, state}));
+        }
+        if (await page.locator('#r-method').textContent() !== 'Выполнена(address)') {
+          throw new Error('Decoded transaction method changed during locale switch');
         }
         const identifiers = await page.locator('[translate="no"]').allTextContents();
         if (!identifiers.some(value => value.includes('Выполнена') && value.includes('T'.repeat(71))) ||
