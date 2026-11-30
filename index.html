@@ -323,7 +323,7 @@ tokenExport.addEventListener('click',exportTokenTransfers);
 function appendAddressTx(tx){
  const row=document.createElement('div');row.className='tx-row';
  const link=document.createElement('a');link.href='https://eth-sepolia.blockscout.com/tx/'+encodeURIComponent(tx.hash);link.target='_blank';link.rel='noopener noreferrer';link.textContent=tx.hash;
- const status=document.createElement('span');status.textContent=tx.block_number==null?'Ожидает подтверждения':String(tx.status||'Включена в блок');
+ const status=document.createElement('span');status.textContent=statusOf(tx).label;
  const value=document.createElement('span');value.textContent='Сумма: '+weiToEth(tx.value);
  const block=document.createElement('span');block.textContent=tx.block_number==null?'Блок ещё не назначен':'Блок № '+tx.block_number;
  row.append(link,status,value,block);
