@@ -38,3 +38,13 @@ test('integration: RPC evidence to durable sandbox entitlement',async()=>{
  const ledger=openSandboxLedger(':memory:');
  try {ledger.add(invoice);assert.equal(ledger.isActivated(invoice.id),false);assert.equal(ledger.settle(invoice.id,await rpc(hash),3000),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(ledger.settle(invoice.id,await rpc(hash),3000),false);} finally {ledger.close();}
 });
+
+test('payer-bound invoice rejects foreign or missing sender',()=>{
+ const payer='0x'+'a'.repeat(40);
+ const invoice=createSandboxInvoice({...input,payer});
+ const evidence={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'b'.repeat(64),recipient:invoice.recipient,amountWei:invoice.amountWei,confirmations:12,timestamp:2000};
+ assert.equal(verifySandboxEvidence(invoice,{...evidence,sender:payer},3000),true);
+ assert.equal(verifySandboxEvidence(invoice,{...evidence,sender:'0x'+'c'.repeat(40)},3000),false);
+ assert.equal(verifySandboxEvidence(invoice,evidence,3000),false);
+ assert.throws(()=>createSandboxInvoice({...input,payer:'invalid'}));
+});
