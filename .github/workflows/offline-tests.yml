@@ -29,7 +29,7 @@ jobs:
       - name: Run Blockscout server unit tests
         run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs
       - name: Run Chainstack Sepolia RPC unit tests
-        run: node --test tests/chainstack-sepolia.test.mjs tests/chainstack-probe.test.mjs
+        run: node --test tests/chainstack-sepolia.test.mjs tests/chainstack-probe.test.mjs tests/chainstack-startup.test.mjs
       - name: Run Insight Report unit tests
         run: node --test tests/insight-report.test.mjs
       - name: Run RU/EN interface localization regression tests

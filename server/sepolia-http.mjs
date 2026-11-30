@@ -1,3 +1,4 @@
+import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -74,5 +75,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
+    if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
+      Promise.resolve().then(async () => {
+        const rpc = createSepoliaRpc({ endpoint: process.env.CHAINSTACK_SEPOLIA_RPC_URL?.trim() });
+        if (!rpc) { console.log('Chainstack startup probe disabled: missing configuration'); return; }
+        await rpc.verifyNetwork();
+        console.log('Chainstack startup probe: Sepolia verified');
+      }).catch(() => console.warn('Chainstack startup probe failed; Blockscout remains active'));
+    }
   });
 }
