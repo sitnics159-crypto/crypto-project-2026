@@ -211,8 +211,9 @@ function tokenTransferPageKey(page){
  params.sort();return params.toString()
 }
 function safeTokenTransferNext(page){
- if(!page||typeof page!=='object'||Array.isArray(page))return null;
- const key=tokenTransferPageKey(page);
+ if(page==null)return null;
+ const valid=typeof page==='object'&&!Array.isArray(page)&&Object.values(page).every(value=>value==null||typeof value==='string'||(typeof value==='number'&&Number.isFinite(value)));
+ const key=valid?tokenTransferPageKey(page):'';
  if(key&&!tokenTransferSeenPages.has(key))return page;
  tokenTransferLoadError='Источник вернул некорректную или повторную страницу переводов. Загрузка остановлена. Повторите поиск адреса.';
  return null
