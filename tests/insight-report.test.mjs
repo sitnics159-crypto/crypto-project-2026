@@ -50,7 +50,7 @@ test('Insight Report supports English and locale-aware UTC timestamps', () => {
   assert.ok(english.some(line => line.includes('test network')));
   assert.ok(english.some(line => line.includes('not the full address history')));
   assert.notEqual(english[4], russian[4]);
-  const large = {...report, summary:{...report.summary,loaded:12345,incoming:1234}};
+  const large = {...report, summary:{...report.summary,loaded:12345,incoming:1234,unknown:11111}};
   assert.ok(reportLines(large,'en').includes('Records loaded: '+new Intl.NumberFormat('en-US').format(12345)));
   assert.ok(reportLines(large,'ru').includes('Загружено записей: '+new Intl.NumberFormat('ru-RU').format(12345)));
 });
@@ -72,4 +72,9 @@ test('render replaces previous content using text nodes only', () => {
   renderReport(container,createReportSnapshot({...snapshotInput,hasMore:false}));
   assert.ok(container.nodes.some(node=>node.textContent==='Источник не указал следующую страницу.'));
   assert.throws(() => renderReport(container,{...report,address:'<img src=x onerror=alert(1)>'}),TypeError);
+});
+
+test('rejects inconsistent report totals', () => {
+  const report = createReportSnapshot(snapshotInput);
+  for (const loaded of [0,2]) assert.throws(() => reportLines({...report,summary:{...report.summary,loaded}}), /Inconsistent report summary/);
 });
