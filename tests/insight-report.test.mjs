@@ -104,3 +104,16 @@ test('comparison preserves scope and rejects duplicate or filtered addresses', (
   assert.throws(()=>compareAddressReports([first,first]),TypeError);
   assert.throws(()=>compareAddressReports([first,{...second,filter:'incoming'}]),TypeError);
 });
+
+import { comparisonTable } from '../insight-report-view.mjs';
+test('comparison table localizes shares and preserves pagination',()=>{
+ const first=createReportSnapshot({...snapshotInput,filter:'all'});
+ const second=createReportSnapshot({...snapshotInput,address:b,filter:'all',transfers:[],hasMore:false});
+ const en=comparisonTable([first,second],'en'),ru=comparisonTable([first,second],'ru');
+ assert.equal(en.rows[0][3],'100%');
+ assert.equal(en.rows[1][3],'No data');
+ assert.equal(ru.rows[1][3],'Нет данных');
+ assert.equal(en.rows[0].length,en.headers.length);
+ assert.ok(en.notes.some(s=>s.includes('not the full address history')));
+ assert.throws(()=>comparisonTable([first,second],'fr'),TypeError);
+});

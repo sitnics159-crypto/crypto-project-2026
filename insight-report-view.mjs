@@ -1,4 +1,4 @@
-import { directionPercentages } from './insight-report.mjs';
+import { directionPercentages, compareAddressReports } from './insight-report.mjs';
 
 const translations = {
   ru: {
@@ -92,4 +92,14 @@ export function renderReport(container, report, locale = 'ru') {
     return element;
   });
   container.replaceChildren(...nodes);
+}
+
+export function comparisonTable(reports, locale = 'ru') {
+  if (!Object.hasOwn(translations, locale)) throw new TypeError('Unsupported report locale');
+  const t = translations[locale], lang = locale === 'en' ? 'en-US' : 'ru-RU';
+  const percent = new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2});
+  const number = new Intl.NumberFormat(lang);
+  const date = new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
+  const keys = ['incoming','outgoing','self','unknown'];
+  return {title:locale==='en'?'Address comparison':'Сравнение адресов',notes:[t.network,t.source,t.scope,t.disclaimer],headers:[t.address,t.generated,t.loaded,...keys.map(k=>t.share+' — '+t[k]),locale==='en'?'Pagination':'Страницы'],rows:compareAddressReports(reports).map(r=>[r.address,date.format(new Date(r.generatedAt)),number.format(r.loaded),...keys.map(k=>r.shares[k]===null?t.noData:percent.format(r.shares[k]/100)),r.hasMore?t.more:t.end])};
 }
