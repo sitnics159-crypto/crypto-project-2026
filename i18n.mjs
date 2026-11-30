@@ -10,6 +10,7 @@ txLabel:"Transaction hash", txButton:"Check transaction", txHint:"Public Sepolia
 addressTitle:"Sepolia address lookup", addressIntro:"View the test ETH balance and recent public transactions for an address.", addressLabel:"Public address", addressButton:"Check address", addressHint:"Sepolia test network only. You can save the lookup link; no wallet is needed.", loadingAddress:"Looking up address and recent transactions…", balance:"Sepolia ETH balance", type:"Type", tokens:"Tokens", scamLabel:"Blockscout label", tokenBalances:"ERC-20 token balances", loadBalances:"Load balances", recentTx:"Recent transactions", loadMoreTx:"Show more transactions", recentTransfers:"Recent token transfers (ERC-20)", transferFilter:"Token transfer filter", all:"All", incoming:"Incoming", outgoing:"Outgoing", exportCsv:"Download CSV of loaded transfers", createReport:"Create analytics report", savePdf:"Save PDF", loadMoreTransfers:"Show more transfers", addressNote:"Data is provided by Blockscout Sepolia. No transactions means the explorer returned no recent activity for this address.", explorerAddress:"Open address in explorer ↗",
 marketTitle:"Market overview", refresh:"Refresh", marketIntro:"Current BTC and ETH quotes against the US dollar on Kraken spot markets. Prices may differ on other exchanges.", loading:"Loading…", marketAxisBack:"24 hours ago", marketAxisNow:"Now", marketHigh:"24h high", marketLow:"24h low", marketLoading:"Loading public market data…", marketDisclaimer:"For information only; not investment advice. Source: public Kraken API ↗.", searchDataTitle:"Search data:", searchData:"Your browser sends the public transaction hash or address through the Crypto Project 2026 (Render) server to Blockscout Sepolia and adds it to this page's URL. Anyone you share the link with can see that hash or address. Market quotes are fetched separately from Kraken without the lookup hash or address.", securityTitle:"Security:", security:"this site does not connect to a wallet, request secret phrases, or submit transactions.", switchLabel:"Переключить на русский"
 };
+if (typeof document !== "undefined") {
 const button=document.getElementById("locale-toggle");
 let locale="ru";
 function apply(next){
@@ -20,3 +21,6 @@ function apply(next){
  button.textContent=locale==="en"?"RU":"EN";button.setAttribute("aria-label",dict.switchLabel);button.setAttribute("aria-pressed",String(locale==="en"));
 }
 button.addEventListener("click",()=>apply(locale==="ru"?"en":"ru"));apply("ru");
+
+}
+export {ru,en};
