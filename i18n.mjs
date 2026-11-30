@@ -138,20 +138,36 @@ function translateRuntime(value, target) {
 if (typeof document !== "undefined") {
 const button=document.getElementById("locale-toggle");
 let locale="ru";
+function translateLocalizedElement(element) {
+  if (!element || element.childElementCount !== 0) return;
+  const key=element.dataset.i18n;
+  const dict=locale==="en"?en:ru;
+  if (key && Object.hasOwn(dict,key) && element.textContent!==dict[key]) element.textContent=dict[key];
+}
+function translateTextNode(node) {
+  const parent=node.parentElement;
+  if (!parent) return;
+  const localized=parent.closest("[data-i18n]");
+  if (localized) { translateLocalizedElement(localized); return; }
+  if (parent.closest("#locale-toggle, script, style, noscript")) return;
+  const translated=translateRuntime(node.nodeValue,locale);
+  if (translated!==node.nodeValue) node.nodeValue=translated;
+}
 function translateDynamicText(root=document.body) {
   const walker=document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes=[];
   while(walker.nextNode()) nodes.push(walker.currentNode);
-  for (const node of nodes) {
-    const parent=node.parentElement;
-    if (!parent || parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) continue;
-    const translated=translateRuntime(node.nodeValue,locale);
-    if (translated!==node.nodeValue) node.nodeValue=translated;
-  }
+  for (const node of nodes) translateTextNode(node);
+}
+function translateLocalizedSubtree(root) {
+  if (root.nodeType!==Node.ELEMENT_NODE) return;
+  if (root.matches("[data-i18n]")) translateLocalizedElement(root);
+  root.querySelectorAll("[data-i18n]").forEach(translateLocalizedElement);
+  translateDynamicText(root);
 }
 function apply(next){
  locale=next; const dict=locale==="en"?en:ru; document.documentElement.lang=locale;
- document.querySelectorAll("[data-i18n]").forEach(node=>{const key=node.dataset.i18n;if(Object.hasOwn(dict,key))node.textContent=dict[key];});
+ document.querySelectorAll("[data-i18n]").forEach(translateLocalizedElement);
  document.querySelectorAll("[data-i18n-placeholder]").forEach(node=>{const key=node.dataset.i18nPlaceholder;if(Object.hasOwn(dict,key))node.setAttribute("placeholder",dict[key]);});
  document.querySelectorAll("[data-i18n-aria-label]").forEach(node=>{const key=node.dataset.i18nAriaLabel;if(Object.hasOwn(dict,key))node.setAttribute("aria-label",dict[key]);});
  translateDynamicText();
@@ -160,21 +176,10 @@ function apply(next){
 }
 const observer=new MutationObserver(records=>{
  for (const record of records) {
-   if (record.type==="characterData") {
-     const node=record.target,parent=node.parentElement;
-     if(parent&&!parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) {
-       const translated=translateRuntime(node.nodeValue,locale);
-       if(translated!==node.nodeValue) node.nodeValue=translated;
-     }
-   }
+   if (record.type==="characterData") translateTextNode(record.target);
    for (const added of record.addedNodes||[]) {
-     if(added.nodeType===Node.TEXT_NODE) {
-       const parent=added.parentElement;
-       if(parent&&!parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) {
-         const translated=translateRuntime(added.nodeValue,locale);
-         if(translated!==added.nodeValue) added.nodeValue=translated;
-       }
-     } else if(added.nodeType===Node.ELEMENT_NODE && !added.closest("[data-i18n], #locale-toggle, script, style, noscript")) translateDynamicText(added);
+     if (added.nodeType===Node.TEXT_NODE) translateTextNode(added);
+     else if (added.nodeType===Node.ELEMENT_NODE) translateLocalizedSubtree(added);
    }
  }
 });
