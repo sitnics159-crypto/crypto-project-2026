@@ -70,8 +70,11 @@ const path = require('node:path');
     const scriptSources = cspDirectives.get('script-src') || '';
     const moduleHash = 'sha256-' + crypto.createHash('sha256')
       .update(fs.readFileSync(path.join(__dirname, '..', 'token-balances.mjs'))).digest('base64');
+    const localeModuleHash = 'sha256-' + crypto.createHash('sha256')
+      .update(fs.readFileSync(path.join(__dirname, '..', 'i18n.mjs'))).digest('base64');
     if (!sourceHtml.includes('src="./token-balances.mjs" integrity="' + moduleHash + '"') ||
-        scriptSources !== expectedScriptHash + " '" + moduleHash + "'") {
+        !sourceHtml.includes('src="./i18n.mjs" integrity="' + localeModuleHash + '"') ||
+        scriptSources !== expectedScriptHash + " '" + moduleHash + "' '" + localeModuleHash + "'") {
       throw new Error('CSP and integrity must authorize only the current application scripts');
     }
     const connectSources = cspDirectives.get('connect-src') || '';
