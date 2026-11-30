@@ -19,8 +19,9 @@ This branch adds an explicit RU/EN toggle to the static Sepolia application.
 - The observer updates text nodes only; it does not use `innerHTML`, rewrite hashes/addresses/amounts, or alter CSV exports.
 
 ## Remaining localization work — do not yet claim full bilingual coverage
-- Review remaining market quote, chart-axis, and chart accessibility formatting for locale-specific number, currency, and date conventions.
-- The Insight Report now supports RU/EN labels, UTC-localized generation time, and locale-aware grouping of record counts; verify this in a full browser workflow.
+- Review remaining chart-axis and chart accessibility formatting for locale-specific number and date conventions.
+- The Insight Report now supports RU/EN labels, UTC-localized generation time, and locale-aware grouping of record counts.
+- USD quote cards, chart-table prices, and the USD component of transaction fee estimates reformat when the locale changes; 24-hour percentage changes use locale-aware decimal formatting.
 - Perform a broader manual review on small-screen devices and with real Sepolia/Kraken responses.
 - Confirm that every new dynamic string added to the application has a corresponding translation and regression test.
 
