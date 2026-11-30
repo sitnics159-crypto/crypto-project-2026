@@ -13,7 +13,7 @@ export function createSandboxRpc(endpoint, fetcher=fetch) {
  if(BigInt(await rpc('eth_chainId'))!==11155111n) throw new Error('Wrong chain');
  const tx=await rpc('eth_getTransactionByHash',[hash]);
  const receipt=await rpc('eth_getTransactionReceipt',[hash]);
- if(tx.hash?.toLowerCase()!==hash.toLowerCase()||receipt.transactionHash?.toLowerCase()!==hash.toLowerCase()||!tx.blockHash||tx.blockHash!==receipt.blockHash||!tx.to||tx.input!=='0x') throw new Error('Invalid native transfer');
+ if(tx.hash?.toLowerCase()!==hash.toLowerCase()||receipt.transactionHash?.toLowerCase()!==hash.toLowerCase()||!tx.blockHash||tx.blockHash!==receipt.blockHash||typeof tx.from!=='string'||!/^0x[0-9a-f]{40}$/i.test(tx.from)||/^0x0{40}$/i.test(tx.from)||!tx.to||tx.input!=='0x') throw new Error('Invalid native transfer');
  const block=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
  if(block.hash!==receipt.blockHash) throw new Error('Noncanonical block');
  const head=BigInt(await rpc('eth_blockNumber'));
