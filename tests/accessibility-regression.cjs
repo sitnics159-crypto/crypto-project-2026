@@ -171,7 +171,7 @@ const axe = require('axe-core');
     const fixtureTokenTransfer = {
       transaction_hash: '0x' + 'e'.repeat(64), log_index: 0, token_type: 'ERC-20',
       from: { hash: '0x' + 'c'.repeat(40) }, to: { hash: fixtureAddress },
-      token: { address_hash: '0x' + 'f'.repeat(40), symbol: 'TEST', decimals: '6' },
+      token: { address_hash: '0x' + 'f'.repeat(40), symbol: 'Выполнена', decimals: '6' },
       total: { value: '1250000', decimals: '6' }, block_number: 12345
     };
     await page.route('https://crypto-project-2026.onrender.com/**', async route => {
@@ -207,7 +207,7 @@ const axe = require('axe-core');
       if (url.pathname === '/api/sepolia/addresses/' + fixtureAddress + '/token-balances') {
         return json([{
           value: ((1n << 256n) - 1n).toString(),
-          token: { type: 'ERC-20', address_hash: '0x' + 'f'.repeat(40), symbol: 'T'.repeat(80), decimals: '0' }
+          token: { type: 'ERC-20', address_hash: '0x' + 'f'.repeat(40), symbol: 'Выполнена' + 'T'.repeat(71), decimals: '0' }
         }]);
       }
       return route.abort('blockedbyclient');
@@ -301,6 +301,16 @@ const axe = require('axe-core');
         if (!state.fits || state.axes.length !== 2 || state.axes.some(axis => axis !== expected) ||
             state.pressed !== String(locale === 'en')) {
           throw new Error('Mobile locale regression: ' + JSON.stringify({width, locale, state}));
+        }
+        const identifiers = await page.locator('[translate="no"]').allTextContents();
+        if (!identifiers.some(value => value.includes('Выполнена') && value.includes('T'.repeat(71))) ||
+            !identifiers.some(value => value === 'Выполнена') ||
+            !identifiers.some(value => value.includes('0x' + 'f'.repeat(40)))) {
+          throw new Error('Token identifier changed during locale switch: ' + JSON.stringify({locale, identifiers}));
+        }
+        const balanceText = await balanceRow.textContent();
+        if (!balanceText.includes(((1n << 256n) - 1n).toString())) {
+          throw new Error('Exact balance changed during locale switch');
         }
         await auditCurrentState('mobile ' + width + 'px ' + locale);
       }
