@@ -23,7 +23,7 @@ assert.match(context.formatFeeDisplay('0'),/\$0\.00/);
 assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
 context.document.documentElement.lang='ru';
 assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
-assert.equal(context.formatPercent(1.234),'1.23% за 24 ч');
+assert.equal(context.formatPercent(1.234),'1,23% за 24 ч');
 context.document.documentElement.lang='en';
 assert.equal(context.formatPercent(1.234),'1.23% in 24h');
 console.log('Financial regression assertions passed');
