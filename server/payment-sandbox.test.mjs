@@ -25,3 +25,6 @@ test('sandbox lifecycle: invoice, rejected payment, confirmed payment',()=>{
 import './payment-ledger.test.mjs';
 
 import './payment-rpc.test.mjs';
+
+process.env.PAYMENT_RPC_URL ??= 'https://ethereum-sepolia-rpc.publicnode.com';
+await import('./payment-rpc-live.test.mjs');
