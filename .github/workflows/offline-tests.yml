@@ -34,6 +34,8 @@ jobs:
         run: node --test tests/insight-report.test.mjs
       - name: Run RU/EN interface localization regression tests
         run: node tests/i18n-ui-regression.mjs
+      - name: Run locale preference and ERC-20 pagination regression tests
+        run: node --test tests/locale-preference.test.mjs tests/erc20-pagination.test.mjs
       - name: Run Cloudflare R2 audit adapter unit tests
         run: node --test tests/cloudflare-r2-audit-adapter.test.mjs tests/cloudflare-r2-s3-binding.test.mjs
       - name: Install pinned Playwright
