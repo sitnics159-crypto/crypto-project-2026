@@ -32,3 +32,11 @@ This branch adds an explicit RU/EN toggle to the static Sepolia application.
 - CSP and SRI checks pass.
 - Existing offline, accessibility, and browser smoke suites pass.
 - No changes to the production `main` branch or deployment from this feature branch.
+
+## Prepublication audit — 2026-11-30
+- Tested implementation: `ceda5a73756c383d97de3860f01c8150af17f3ce`. All four CI suites passed, including offline run 46377769438.
+- Mobile browser checks cover RU/EN at 320, 375 and 390 px, including translation-sensitive token identifiers, decoded method names and exact balances.
+- Source review checked text-only rendering, script integrity, fixed explorer origins, server-side API key configuration and GET-only HTTP handling.
+- Small-text palette contrast was improved; conservative contrast calculations for reviewed foreground/background pairs meet 4.5:1. Axe still reports incomplete gradient contrast checks; this is not a full WCAG conformance claim.
+- Physical-device visual review and exhaustive dynamic translation coverage remain open. Do not claim complete bilingual coverage or a comprehensive security audit.
+- Keep main unchanged until release acceptance.
