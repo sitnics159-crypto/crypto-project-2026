@@ -60,7 +60,7 @@ test('Insight Report rejects malformed summary, address, date, and locale', () =
   assert.throws(() => reportLines(report, 'fr'), TypeError);
 });
 test('render replaces previous content using text nodes only', () => {
-  const report = {...createReportSnapshot(snapshotInput),address:'<img src=x onerror=alert(1)>'};
+  const report = createReportSnapshot(snapshotInput);
   const container = {ownerDocument:{createElement:tag=>({tag,textContent:''})},replaceChildren(...nodes){this.nodes=nodes;}};
   renderReport(container,report,'en');
   assert.equal(container.nodes[0].tag,'h2');
@@ -68,5 +68,5 @@ test('render replaces previous content using text nodes only', () => {
   assert.ok(container.nodes.every(node=>['h2','p'].includes(node.tag)));
   renderReport(container,createReportSnapshot({...snapshotInput,hasMore:false}));
   assert.ok(container.nodes.some(node=>node.textContent==='Источник не указал следующую страницу.'));
-  assert.ok(!container.nodes.some(node=>node.textContent.includes('<img')));
+  assert.throws(() => renderReport(container,{...report,address:'<img src=x onerror=alert(1)>'}),TypeError);
 });
