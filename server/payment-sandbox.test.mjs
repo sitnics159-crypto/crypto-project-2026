@@ -48,3 +48,12 @@ test('payer-bound invoice rejects foreign or missing sender',()=>{
  assert.equal(verifySandboxEvidence(invoice,evidence,3000),false);
  assert.throws(()=>createSandboxInvoice({...input,payer:'invalid'}));
 });
+
+ test('payment service rejects malformed requests before RPC or ledger access',async()=>{
+ const {createSandboxPaymentService}=await import('./payment-service.mjs');
+ let calls=0;
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{settle(){calls++;}},fetcher:async()=>{calls++;throw new Error('unexpected RPC');}});
+ await assert.rejects(service.confirm('invoice','bad'),/Invalid payment request/);
+ await assert.rejects(service.confirm(null,'0x'+'a'.repeat(64)),/Invalid payment request/);
+ assert.equal(calls,0);
+ });
