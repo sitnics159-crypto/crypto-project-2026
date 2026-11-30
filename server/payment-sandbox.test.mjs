@@ -81,3 +81,14 @@ test('payment service passes trusted RPC evidence to ledger and preserves reject
  const service=createSandboxPaymentService({endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})}),ledger:{settle(id,evidence,now){calls++;assert.equal(id,'invoice');assert.equal(evidence.sender,sender);assert.equal(evidence.hash,hash);assert.equal(evidence.amountWei,'100');assert.equal(evidence.confirmations,12);assert.ok(Number.isSafeInteger(now));return false;}}});
  assert.equal(await service.confirm('invoice',hash),false);assert.equal(calls,1);
 });
+
+test('payment service settles a payer-bound invoice only once',async()=>{
+ const {createSandboxPaymentService}=await import('./payment-service.mjs');
+ const {openSandboxLedger}=await import('./payment-ledger.mjs');
+ const timestamp=Math.floor(Date.now()/1000)*1000;
+ const invoice=createSandboxInvoice({...input,now:timestamp-1000});
+ const hash='0x'+'e'.repeat(64),blockHash='0x'+'f'.repeat(64);
+ const replies={eth_chainId:'0xaa36a7',eth_getTransactionByHash:{hash,blockHash,from:invoice.payer,to:invoice.recipient,input:'0x',value:'0x'+BigInt(invoice.amountWei).toString(16)},eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x10',status:'0x1'},eth_getBlockByNumber:{hash:blockHash,timestamp:'0x'+(timestamp/1000).toString(16)},eth_blockNumber:'0x1b'};
+ const ledger=openSandboxLedger(':memory:');
+ try {ledger.add(invoice);const service=createSandboxPaymentService({ledger,endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})})});assert.equal(await service.confirm(invoice.id,hash),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(await service.confirm(invoice.id,hash),false);} finally {ledger.close();}
+});
