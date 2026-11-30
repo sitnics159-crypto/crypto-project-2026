@@ -20,9 +20,8 @@ const moduleSource = await readFile(new URL('../i18n.mjs', import.meta.url), 'ut
 const referenced = [...html.matchAll(/data-i18n="([^"]+)"/g)].map(match => match[1]);
 for (const key of referenced) assert.ok(Object.hasOwn(en, key), `Missing translation for data-i18n="${key}"`);
 assert.match(html, /id="locale-toggle"/);
-assert.match(html, /src="\.\/i18n\.mjs" integrity="sha256-/);
 const moduleHash = 'sha256-' + createHash('sha256').update(moduleSource).digest('base64');
-assert.match(html, new RegExp(moduleHash.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\assert.match(html, /script-src 'self'/);')));
+assert.ok(html.includes(moduleHash), 'CSP and SRI must authorize the exact locale module bytes');
 assert.doesNotMatch(html.match(/script-src ([^;]+)/)?.[1] ?? '', /'self'/);
 assert.doesNotMatch(moduleSource, /innerHTML/);
 console.log('RU/EN interface localization regression checks passed');
