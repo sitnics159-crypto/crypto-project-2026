@@ -234,6 +234,14 @@ const observer=new MutationObserver(records=>{
  }
 });
 observer.observe(document.body,{subtree:true,childList:true,characterData:true});
-button.addEventListener("click",()=>apply(locale==="ru"?"en":"ru"));apply("ru");
+const preferenceKey="crypto-project-2026.locale";
+let initial="ru";
+try { if(localStorage.getItem(preferenceKey)==="en") initial="en"; } catch {}
+button.addEventListener("click",()=>{
+ const next=locale==="ru"?"en":"ru";
+ apply(next);
+ try { localStorage.setItem(preferenceKey,next); } catch {}
+});
+apply(initial);
 }
 export {ru,en,translateRuntime};
