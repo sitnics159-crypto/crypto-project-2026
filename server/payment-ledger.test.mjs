@@ -10,9 +10,9 @@ test('settlement survives restart and rejects duplicate hash across invoices',()
  let ledger;
  try {
  const path=join(dir,'payments.sqlite');
- const input={recipient:'0x'+'1'.repeat(40),amountWei:'100',now:1000};
+ const input={recipient:'0x'+'1'.repeat(40),payer:'0x'+'a'.repeat(40),amountWei:'100',now:1000};
  const a=createSandboxInvoice(input),b=createSandboxInvoice(input);
- const e={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'a'.repeat(64),recipient:a.recipient,amountWei:'100',confirmations:12,timestamp:2000};
+ const e={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'a'.repeat(64),recipient:a.recipient,sender:a.payer,amountWei:'100',confirmations:12,timestamp:2000};
  ledger=openSandboxLedger(path);ledger.add(a);ledger.add(b);
  assert.equal(ledger.isActivated(a.id),false);
  assert.equal(ledger.settle(a.id,{...e,confirmations:1},3000),false);
