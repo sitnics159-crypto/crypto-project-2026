@@ -52,17 +52,17 @@ test('payer-bound invoice rejects foreign or missing sender',()=>{
  test('payment service rejects malformed requests before RPC or ledger access',async()=>{
  const {createSandboxPaymentService}=await import('./payment-service.mjs');
  let calls=0;
- const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{settle(){calls++;}},fetcher:async()=>{calls++;throw new Error('unexpected RPC');}});
- await assert.rejects(service.confirm('invoice','bad'),/Invalid payment request/);
- await assert.rejects(service.confirm(null,'0x'+'a'.repeat(64)),/Invalid payment request/);
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{belongsToPayer(){return true;},settle(){calls++;}},fetcher:async()=>{calls++;throw new Error('unexpected RPC');}});
+ await assert.rejects(service.confirmForPayer('invoice','bad',input.payer),/Invalid payment request/);
+ await assert.rejects(service.confirmForPayer(null,'0x'+'a'.repeat(64),input.payer),/Invalid payment request/);
  assert.equal(calls,0);
  });
 
 test('payment service fails closed when RPC is unavailable',async()=>{
  const {createSandboxPaymentService}=await import('./payment-service.mjs');
  let settlements=0;
- const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{settle(){settlements++;}},fetcher:async()=>({ok:false,status:503})});
- await assert.rejects(service.confirm('invoice','0x'+'a'.repeat(64)),/RPC unavailable/);
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{belongsToPayer(){return true;},settle(){settlements++;}},fetcher:async()=>({ok:false,status:503})});
+ await assert.rejects(service.confirmForPayer('invoice','0x'+'a'.repeat(64),input.payer),/RPC unavailable/);
  assert.equal(settlements,0);
 });
 
@@ -78,8 +78,8 @@ test('payment service passes trusted RPC evidence to ledger and preserves reject
  const hash='0x'+'c'.repeat(64),blockHash='0x'+'d'.repeat(64),sender='0x'+'a'.repeat(40);
  const replies={eth_chainId:'0xaa36a7',eth_getTransactionByHash:{hash,blockHash,from:sender,to:input.recipient,input:'0x',value:'0x64'},eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x10',status:'0x1'},eth_getBlockByNumber:{hash:blockHash,timestamp:'0x2'},eth_blockNumber:'0x1b'};
  let calls=0;
- const service=createSandboxPaymentService({endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})}),ledger:{settle(id,evidence,now){calls++;assert.equal(id,'invoice');assert.equal(evidence.sender,sender);assert.equal(evidence.hash,hash);assert.equal(evidence.amountWei,'100');assert.equal(evidence.confirmations,12);assert.ok(Number.isSafeInteger(now));return false;}}});
- assert.equal(await service.confirm('invoice',hash),false);assert.equal(calls,1);
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})}),ledger:{belongsToPayer(){return true;},settle(id,evidence,now){calls++;assert.equal(id,'invoice');assert.equal(evidence.sender,sender);assert.equal(evidence.hash,hash);assert.equal(evidence.amountWei,'100');assert.equal(evidence.confirmations,12);assert.ok(Number.isSafeInteger(now));return false;}}});
+ assert.equal(await service.confirmForPayer('invoice',hash,sender),false);assert.equal(calls,1);
 });
 
 test('payment service settles a payer-bound invoice only once',async()=>{
@@ -90,7 +90,7 @@ test('payment service settles a payer-bound invoice only once',async()=>{
  const hash='0x'+'e'.repeat(64),blockHash='0x'+'f'.repeat(64);
  const replies={eth_chainId:'0xaa36a7',eth_getTransactionByHash:{hash,blockHash,from:invoice.payer,to:invoice.recipient,input:'0x',value:'0x'+BigInt(invoice.amountWei).toString(16)},eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x10',status:'0x1'},eth_getBlockByNumber:{hash:blockHash,timestamp:'0x'+(timestamp/1000).toString(16)},eth_blockNumber:'0x1b'};
  const ledger=openSandboxLedger(':memory:');
- try {ledger.add(invoice);const service=createSandboxPaymentService({ledger,endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})})});assert.equal(await service.confirm(invoice.id,hash),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(await service.confirm(invoice.id,hash),false);} finally {ledger.close();}
+ try {ledger.add(invoice);const service=createSandboxPaymentService({ledger,endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})})});assert.equal(await service.confirmForPayer(invoice.id,hash,invoice.payer),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(await service.confirmForPayer(invoice.id,hash,invoice.payer),false);} finally {ledger.close();}
 });
 
 test('payer-scoped confirmation denies foreign and missing payer before RPC',async()=>{
