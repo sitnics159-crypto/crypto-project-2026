@@ -83,6 +83,8 @@ const runtimeRuToEn = {
 "Изменение за 24 ч недоступно":"24h change unavailable",
 "Время (UTC)":"Time (UTC)",
 "Цена, USD":"Price, USD",
+"Время (UTC)":"Time (UTC)",
+"Цена, USD":"Price, USD",
 "Получаем публичные рыночные данные…":"Loading public market data…",
 "Графики BTC и ETH построены по часовым свечам.":"BTC and ETH charts are based on hourly candles.",
 "График BTC построен; график ETH временно недоступен.":"BTC chart is ready; the ETH chart is temporarily unavailable.",
