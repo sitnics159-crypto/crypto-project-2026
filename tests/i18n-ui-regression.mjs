@@ -20,6 +20,36 @@ assert.equal(translateRuntime('Блок № 123', 'en'), 'Block # 123');
 assert.equal(translateRuntime('Showing the first 2 of 5 events.', 'ru'), 'Показаны первые 2 из 5 событий.');
 
 
+for (const [russian, english] of [
+  [
+    "Селектор 0xbea87062 (имя метода не расшифровано)",
+    "Selector 0xbea87062 (method name not decoded)"
+  ],
+  [
+    "Не указано в данных",
+    "Not specified in data"
+  ],
+  [
+    "Blockscout не вернул список событий переводов.",
+    "Blockscout did not return a list of transfer events."
+  ],
+  [
+    "Не рассчитано: decimals недоступен (исходное значение: 12345678901234567890)",
+    "Not calculated: decimals unavailable (raw value: 12345678901234567890)"
+  ],
+  [
+    "Метка Blockscout scam не показана; это не подтверждает безопасность адреса",
+    "No Blockscout scam label is shown; this does not establish address safety"
+  ],
+  [
+    "В поле суммы указан нулевой перевод ETH.",
+    "The amount field shows a zero ETH transfer."
+  ]
+]) {
+  assert.equal(translateRuntime(russian, 'en'), english);
+  assert.equal(translateRuntime(english, 'ru'), russian);
+}
+
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const moduleSource = await readFile(new URL('../i18n.mjs', import.meta.url), 'utf8');
 const referenced = [...html.matchAll(/data-i18n="([^"]+)"/g)].map(match => match[1]);
