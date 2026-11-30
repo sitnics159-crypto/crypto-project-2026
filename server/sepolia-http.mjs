@@ -28,6 +28,15 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       }).end(JSON.stringify({ status: 'ok' }));
       return;
     }
+    if (path === '/readyz') {
+      const ready = typeof options.apiKey === 'string' && options.apiKey.trim().length > 0;
+      outgoing.writeHead(ready ? 200 : 503, {
+        'content-type': 'application/json; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff'
+      }).end(JSON.stringify({ status: ready ? 'ready' : 'not_ready' }));
+      return;
+    }
     if (preview && (path === '/' || path === '/index.html' || modules.get(path) !== undefined)) {
       const isModule = modules.has(path);
       outgoing.writeHead(200, {
