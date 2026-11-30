@@ -4,7 +4,9 @@ import { verifySandboxEvidence } from './payment-sandbox.mjs';
 export function openSandboxLedger(path) {
  const db=new DatabaseSync(path);
  db.exec("CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, payload TEXT NOT NULL, payment_hash TEXT UNIQUE)");
+ db.exec('CREATE TABLE IF NOT EXISTS sandbox_entitlements (invoice_id TEXT PRIMARY KEY, activated_at INTEGER NOT NULL)');
  return {
+  isActivated(id) { return !!db.prepare('SELECT invoice_id FROM sandbox_entitlements WHERE invoice_id=?').get(id); },
   add(invoice) {
    if(invoice.mode!=='sandbox'||invoice.chainId!==11155111||invoice.status!=='pending') throw new Error('Invalid sandbox invoice');
    db.prepare('INSERT INTO invoices(id,payload) VALUES (?,?)').run(invoice.id,JSON.stringify(invoice));
@@ -17,6 +19,7 @@ export function openSandboxLedger(path) {
     const hash=evidence.hash.toLowerCase();
     if(db.prepare('SELECT id FROM invoices WHERE payment_hash=?').get(hash)){db.exec('ROLLBACK');return false;}
     db.prepare('UPDATE invoices SET payment_hash=? WHERE id=?').run(hash,id);
+    db.prepare('INSERT INTO sandbox_entitlements(invoice_id,activated_at) VALUES (?,?)').run(id,now);
     db.exec('COMMIT');return true;
    } catch(e){db.exec('ROLLBACK');throw e;}
   },
