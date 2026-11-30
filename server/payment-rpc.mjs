@@ -17,6 +17,6 @@ export function createSandboxRpc(endpoint, fetcher=fetch) {
  const block=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
  if(block.hash!==receipt.blockHash) throw new Error('Noncanonical block');
  const head=BigInt(await rpc('eth_blockNumber'));
- return {chainId:11155111,asset:'ETH',hash,success:receipt.status==='0x1',recipient:tx.to,amountWei:BigInt(tx.value).toString(),confirmations:Number(head-BigInt(receipt.blockNumber)+1n),timestamp:Number(BigInt(block.timestamp)*1000n)};
+ return {chainId:11155111,asset:'ETH',hash,success:receipt.status==='0x1',sender:tx.from,recipient:tx.to,amountWei:BigInt(tx.value).toString(),confirmations:Number(head-BigInt(receipt.blockNumber)+1n),timestamp:Number(BigInt(block.timestamp)*1000n)};
  };
 }
