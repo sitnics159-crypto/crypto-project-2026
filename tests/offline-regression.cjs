@@ -111,6 +111,17 @@ const path = require('node:path');
       throw new Error('Mobile input/focus accessibility regression: ' + JSON.stringify(mobileAccessibility));
     }
     await page.keyboard.press('Tab');
+    const localeFocus = await page.evaluate(() => ({
+      id: document.activeElement?.id || '',
+      outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+      outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+    }));
+    if (localeFocus.id !== 'locale-toggle' ||
+        localeFocus.outlineStyle === 'none' ||
+        localeFocus.outlineWidth === '0px') {
+      throw new Error('Visible language-toggle keyboard focus regression: ' + JSON.stringify(localeFocus));
+    }
+    await page.keyboard.press('Tab');
     const keyboardFocus = await page.evaluate(() => ({
       id: document.activeElement?.id || '',
       outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
@@ -119,7 +130,7 @@ const path = require('node:path');
     if (keyboardFocus.id !== 'tx-hash' ||
         keyboardFocus.outlineStyle === 'none' ||
         keyboardFocus.outlineWidth === '0px') {
-      throw new Error('Visible keyboard focus regression: ' + JSON.stringify(keyboardFocus));
+      throw new Error('Visible transaction-input keyboard focus regression: ' + JSON.stringify(keyboardFocus));
     }
     const tabbable = await page.locator('a[href],button:not([disabled]),input:not([disabled])').evaluateAll(elements =>
       elements.filter(element => {
