@@ -17,6 +17,7 @@ function apply(next){
  locale=next; const dict=locale==="en"?en:ru; document.documentElement.lang=locale;
  document.querySelectorAll("[data-i18n]").forEach(node=>{const key=node.dataset.i18n;if(Object.hasOwn(dict,key))node.textContent=dict[key];});
  document.querySelectorAll("[data-i18n-placeholder]").forEach(node=>{const key=node.dataset.i18nPlaceholder;if(Object.hasOwn(dict,key))node.setAttribute("placeholder",dict[key]);});
+  document.querySelectorAll("[data-i18n-aria-label]").forEach(node=>{const key=node.dataset.i18nAriaLabel;if(Object.hasOwn(dict,key))node.setAttribute("aria-label",dict[key]);});
  document.title=locale==="en"?"Sepolia Transaction Lookup — Crypto Project 2026":"Проверка транзакции Sepolia — Crypto Project 2026";
  button.textContent=locale==="en"?"RU":"EN";button.setAttribute("aria-label",dict.switchLabel);button.setAttribute("aria-pressed",String(locale==="en"));
 }
