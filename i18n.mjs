@@ -140,6 +140,18 @@ function translateRuntime(value, target) {
 if (typeof document !== "undefined") {
 const button=document.getElementById("locale-toggle");
 let locale="ru";
+function formatLocaleTimestamp(element) {
+  const timestamp=Number(element?.dataset?.localeTimestamp);
+  if (!Number.isFinite(timestamp)) return;
+  const options={dateStyle:"medium",timeStyle:"short"};
+  if (element.dataset.localeTimeZone) options.timeZone=element.dataset.localeTimeZone;
+  const formatted=new Intl.DateTimeFormat(locale==="en"?"en-US":"ru-RU",options).format(new Date(timestamp));
+  if (element.textContent!==formatted) element.textContent=formatted;
+}
+function formatLocaleTimestamps(root=document.body) {
+  if (root.nodeType===Node.ELEMENT_NODE && root.matches("[data-locale-timestamp]")) formatLocaleTimestamp(root);
+  root.querySelectorAll?.("[data-locale-timestamp]").forEach(formatLocaleTimestamp);
+}
 function translateLocalizedElement(element) {
   if (!element || element.childElementCount !== 0) return;
   const key=element.dataset.i18n;
@@ -151,6 +163,8 @@ function translateLocalizedElement(element) {
 function translateTextNode(node) {
   const parent=node.parentElement;
   if (!parent) return;
+  const timestampElement=parent.closest("[data-locale-timestamp]");
+  if (timestampElement) { formatLocaleTimestamp(timestampElement); return; }
   const localized=parent.closest("[data-i18n]");
   if (localized) {
     const translated=translateRuntime(node.nodeValue,locale);
@@ -172,11 +186,13 @@ function translateLocalizedSubtree(root) {
   if (root.nodeType!==Node.ELEMENT_NODE) return;
   if (root.matches("[data-i18n]")) translateLocalizedElement(root);
   root.querySelectorAll("[data-i18n]").forEach(translateLocalizedElement);
+  formatLocaleTimestamps(root);
   translateDynamicText(root);
 }
 function apply(next){
  locale=next; const dict=locale==="en"?en:ru; document.documentElement.lang=locale;
  document.querySelectorAll("[data-i18n]").forEach(translateLocalizedElement);
+ formatLocaleTimestamps();
  document.querySelectorAll("[data-i18n-placeholder]").forEach(node=>{const key=node.dataset.i18nPlaceholder;if(Object.hasOwn(dict,key))node.setAttribute("placeholder",dict[key]);});
  document.querySelectorAll("[data-i18n-aria-label]").forEach(node=>{const key=node.dataset.i18nAriaLabel;if(Object.hasOwn(dict,key))node.setAttribute("aria-label",dict[key]);});
  translateDynamicText();
