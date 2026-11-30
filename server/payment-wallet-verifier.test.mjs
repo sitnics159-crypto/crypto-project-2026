@@ -45,3 +45,24 @@ test('wallet cookies are secure, host-only and reject ambiguous values',async()=
  assert.throws(()=>sessionCookie('bad'));
  assert.ok(clearSessionCookie().includes('Max-Age=0'));
 });
+
+test('HTTP wallet routes reject cross-origin requests and rotate session cookie',async()=>{
+ const {createWalletSessions}=await import('./payment-wallet-session.mjs');
+ const {createWalletSessionHttp}=await import('./payment-session-http.mjs');
+ const origin='https://example.com',wallet=Wallet.createRandom();
+ const sessions=await createWalletSessions({origin,paymentService:{}});
+ const handle=createWalletSessionHttp({sessions,origin});
+ const request=(path,body={},cookie='',source=origin)=>handle({method:'POST',path,body,headers:{origin:source,'content-type':'application/json',cookie}});
+ assert.equal((await request('/sandbox/session',{},'','https://foreign.example')).status,403);
+ assert.equal((await request('/sandbox/challenge')).status,401);
+ const start=await request('/sandbox/session');assert.equal(start.status,201);
+ const cookie=start.headers['set-cookie'].split(';')[0];
+ const challenge=await request('/sandbox/challenge',{address:wallet.address},cookie);assert.equal(challenge.status,200);
+ const signature=await wallet.signMessage(challenge.body.message);
+ const auth=await request('/sandbox/authenticate',{nonce:challenge.body.nonce,signature},cookie);
+ assert.equal(auth.status,200);
+ const next=auth.headers['set-cookie'].split(';')[0];assert.notEqual(next,cookie);
+ assert.equal((await request('/sandbox/authenticate',{nonce:challenge.body.nonce,signature},cookie)).status,401);
+ const logout=await request('/sandbox/logout',{},next);assert.equal(logout.status,200);
+ assert.ok(logout.headers['set-cookie'].includes('Max-Age=0'));
+});
