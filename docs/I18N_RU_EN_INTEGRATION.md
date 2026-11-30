@@ -10,8 +10,18 @@ This branch adds an explicit RU/EN toggle to the static Sepolia application.
 - Translated strings are assigned with `textContent`; no HTML injection or external translation service is used.
 - Exact token amounts, hashes, addresses, and CSV data remain independent of locale.
 
-## Known limitation — not yet full localization
-Dynamic status and error messages created by the existing inline application script still include Russian text. Transaction explanations, some report content, token-list status messages, chart accessibility descriptions, and market data formatting also need a dedicated follow-up pass. Do not describe the product as fully bilingual until those paths and the complete browser workflow are translated and tested.
+## Runtime localization coverage
+- A same-origin MutationObserver translates dynamic transaction statuses, address/transaction errors, token-transfer summaries, market status messages, and report disclosures.
+- Runtime translation is bidirectional, so changing EN back to RU restores generated messages.
+- Dynamically updated controls are translated by their stable `data-i18n` key while transient loading/error text uses the runtime dictionary.
+- Browser regression coverage checks transaction status switching and the asynchronous token-pagination control.
+- The observer updates text nodes only; it does not use `innerHTML`, rewrite hashes/addresses/amounts, or alter CSV exports.
+
+## Remaining localization work — do not yet claim full bilingual coverage
+- Review every long-form insight-report sentence and chart accessibility description.
+- Use locale-aware date, time, number, and currency formatting for all dynamic output; some market/report timestamps still use fixed formatting.
+- Perform a broader manual review on small-screen devices and with real Sepolia/Kraken responses.
+- Confirm that every new dynamic string added to the application has a corresponding translation and regression test.
 
 ## Acceptance gates
 - RU remains the default.
