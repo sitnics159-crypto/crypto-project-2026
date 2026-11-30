@@ -92,3 +92,14 @@ test('payment service settles a payer-bound invoice only once',async()=>{
  const ledger=openSandboxLedger(':memory:');
  try {ledger.add(invoice);const service=createSandboxPaymentService({ledger,endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})})});assert.equal(await service.confirm(invoice.id,hash),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(await service.confirm(invoice.id,hash),false);} finally {ledger.close();}
 });
+
+test('payer-scoped confirmation denies foreign and missing payer before RPC',async()=>{
+ const {createSandboxPaymentService}=await import('./payment-service.mjs');
+ const {openSandboxLedger}=await import('./payment-ledger.mjs');
+ const ledger=openSandboxLedger(':memory:');
+ try {const invoice=createSandboxInvoice(input);ledger.add(invoice);let calls=0;
+ const service=createSandboxPaymentService({ledger,endpoint:'https://rpc.example',fetcher:async()=>{calls++;throw new Error('Unexpected RPC');}});
+ for(const payer of [undefined,'0x'+'c'.repeat(40)]) assert.equal(await service.confirmForPayer(invoice.id,'0x'+'a'.repeat(64),payer),false);
+ assert.equal(ledger.belongsToPayer(invoice.id,invoice.payer),true);assert.equal(calls,0);assert.equal(ledger.isActivated(invoice.id),false);
+ }finally{ledger.close();}
+});
