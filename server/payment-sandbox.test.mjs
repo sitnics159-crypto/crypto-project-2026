@@ -23,3 +23,5 @@ test('sandbox lifecycle: invoice, rejected payment, confirmed payment',()=>{
 
 // Include durable ledger tests in the existing CI entry point.
 import './payment-ledger.test.mjs';
+
+import './payment-rpc.test.mjs';
