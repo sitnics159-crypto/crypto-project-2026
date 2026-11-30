@@ -28,3 +28,13 @@ import './payment-rpc.test.mjs';
 
 process.env.PAYMENT_RPC_URL ??= 'https://ethereum-sepolia-rpc.publicnode.com';
 await import('./payment-rpc-live.test.mjs');
+
+test('integration: RPC evidence to durable sandbox entitlement',async()=>{
+ const {createSandboxRpc}=await import('./payment-rpc.mjs');
+ const {openSandboxLedger}=await import('./payment-ledger.mjs');
+ const invoice=createSandboxInvoice(input), hash='0x'+'c'.repeat(64), blockHash='0x'+'d'.repeat(64);
+ const replies={eth_chainId:'0xaa36a7',eth_getTransactionByHash:{hash,blockHash,to:invoice.recipient,input:'0x',value:'0x'+BigInt(invoice.amountWei).toString(16)},eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x10',status:'0x1'},eth_getBlockByNumber:{hash:blockHash,timestamp:'0x2'},eth_blockNumber:'0x1b'};
+ const rpc=createSandboxRpc('https://rpc.example',async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})}));
+ const ledger=openSandboxLedger(':memory:');
+ try {ledger.add(invoice);assert.equal(ledger.isActivated(invoice.id),false);assert.equal(ledger.settle(invoice.id,await rpc(hash),3000),true);assert.equal(ledger.isActivated(invoice.id),true);assert.equal(ledger.settle(invoice.id,await rpc(hash),3000),false);} finally {ledger.close();}
+});
