@@ -72,3 +72,12 @@ test('rejects missing payer and legacy unbound invoices',()=>{
  const evidence={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'a'.repeat(64),recipient:invoice.recipient,sender:invoice.payer,amountWei:invoice.amountWei,confirmations:12,timestamp:2000};
  assert.equal(verifySandboxEvidence({...invoice,payer:undefined},evidence,3000),false);
 });
+
+test('payment service passes trusted RPC evidence to ledger and preserves rejection',async()=>{
+ const {createSandboxPaymentService}=await import('./payment-service.mjs');
+ const hash='0x'+'c'.repeat(64),blockHash='0x'+'d'.repeat(64),sender='0x'+'a'.repeat(40);
+ const replies={eth_chainId:'0xaa36a7',eth_getTransactionByHash:{hash,blockHash,from:sender,to:input.recipient,input:'0x',value:'0x64'},eth_getTransactionReceipt:{transactionHash:hash,blockHash,blockNumber:'0x10',status:'0x1'},eth_getBlockByNumber:{hash:blockHash,timestamp:'0x2'},eth_blockNumber:'0x1b'};
+ let calls=0;
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',fetcher:async(_,opts)=>({ok:true,json:async()=>({id:1,result:replies[JSON.parse(opts.body).method]})}),ledger:{settle(id,evidence,now){calls++;assert.equal(id,'invoice');assert.equal(evidence.sender,sender);assert.equal(evidence.hash,hash);assert.equal(evidence.amountWei,'100');assert.equal(evidence.confirmations,12);assert.ok(Number.isSafeInteger(now));return false;}}});
+ assert.equal(await service.confirm('invoice',hash),false);assert.equal(calls,1);
+});
