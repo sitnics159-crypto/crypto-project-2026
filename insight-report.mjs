@@ -33,3 +33,11 @@ export function createReportSnapshot({address, transfers, filter, hasMore, loadi
     summary: summarizeTransfers(address, transfers)
   };
 }
+
+// Percentages describe loaded records only; null means no observations.
+export function directionPercentages(summary) {
+  const keys = ['incoming','outgoing','self','unknown'];
+  if (!summary || !['loaded',...keys].every(key => Number.isSafeInteger(summary[key]) && summary[key] >= 0)) throw new TypeError('Invalid report summary');
+  if (keys.reduce((sum,key)=>sum+BigInt(summary[key]),0n) !== BigInt(summary.loaded)) throw new TypeError('Inconsistent report summary');
+  return Object.fromEntries(keys.map(key => [key, summary.loaded === 0 ? null : summary[key] / summary.loaded * 100]));
+}
