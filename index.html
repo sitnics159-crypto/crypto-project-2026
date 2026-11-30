@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="description" content="Понятное объяснение публичной транзакции в Ethereum Sepolia"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-tC5CDCakjihXnMVDnKsYBtx0X20zTREGNyGQFOT6NTI=' 'sha256-5bpsk8gfJswHI+9oF2h9u61fn4usSn339vmsB1Qt4jI=' 'sha256-nZRJdKjv2Eougs/H6/HAMZ7ikHXWTbPQgVlHuWPWM18='; style-src 'unsafe-inline'; connect-src https://api.kraken.com https://crypto-project-2026.onrender.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'"><title>Проверка транзакции Sepolia — Crypto Project 2026</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="description" content="Понятное объяснение публичной транзакции в Ethereum Sepolia"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LpYTrHwUxawWHxq1k4ZALJkchf5vVM2X6BwoCxlkQ5M=' 'sha256-5bpsk8gfJswHI+9oF2h9u61fn4usSn339vmsB1Qt4jI=' 'sha256-nZRJdKjv2Eougs/H6/HAMZ7ikHXWTbPQgVlHuWPWM18='; style-src 'unsafe-inline'; connect-src https://api.kraken.com https://crypto-project-2026.onrender.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'"><title>Проверка транзакции Sepolia — Crypto Project 2026</title>
 <style>
 :root{color-scheme:dark;--bg:#0c1020;--panel:#151d31;--line:#303d59;--text:#f4f6ff;--muted:#a8b3c9;--accent:#a78bfa;--green:#69dbb2;--red:#ff8793;--amber:#ffd27a}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -18%,#44327a 0,transparent 44%),linear-gradient(160deg,#0c1020,#10172a);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}.wrap{width:min(100% - 32px,920px);margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:25px 0}.brand{font-weight:750}.mark{color:#d6c8ff;margin-right:10px}.net{border:1px solid #69dbb255;border-radius:999px;padding:6px 11px;color:#baf6de;background:#69dbb211;font-size:12px;font-weight:700}main{padding:50px 0 72px}.intro{text-align:center;margin:0 auto 32px;max-width:690px}.eyebrow{color:#c7b8ff;text-transform:uppercase;letter-spacing:.16em;font-size:11px;font-weight:750}.intro h1{font-size:clamp(34px,6vw,54px);line-height:1.08;letter-spacing:-.04em;margin:12px 0}.intro p{color:var(--muted);font-size:17px}.panel{background:linear-gradient(145deg,#172139,#121a2c);border:1px solid #384563;border-radius:20px;box-shadow:0 24px 70px #05071388}.search{padding:23px}.label{display:block;margin-bottom:9px;font-weight:650;font-size:14px}.row{display:flex;gap:10px}.row input{min-width:0;flex:1;background:#0c1323;border:1px solid #384563;border-radius:11px;padding:14px 15px;color:var(--text);font:16px ui-monospace,Consolas,monospace;outline:none}.row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #a78bfa22}.row input::placeholder{color:#7986a0}.button{border:0;border-radius:11px;padding:0 18px;background:linear-gradient(135deg,#7654d6,#633dcc);color:#fff;font-weight:700;cursor:pointer}.button:disabled{opacity:.65;cursor:wait}.hint,.source,.foot{font-size:12px;color:#a8b3c9}.hint{margin:10px 0 0}.error{margin:14px 0 0;border:1px solid #ff879366;background:#ff879311;color:#ffd3d7;padding:11px 13px;border-radius:10px;font-size:14px}.error[hidden],.result[hidden],.loading[hidden]{display:none}.loading{margin:16px 2px;color:#c7b8ff;font-size:14px}.result{margin-top:18px;overflow:hidden}.head{display:flex;justify-content:space-between;gap:12px;padding:20px 22px;border-bottom:1px solid var(--line)}.head h2{font-size:15px;margin:0 0 5px}.hash{font:12px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:#c3cce0}.badge{white-space:nowrap;height:max-content;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700}.badge.success{color:var(--green);border-color:#69dbb255}.badge.failed{color:var(--red);border-color:#ff879355}.badge.pending{color:var(--amber);border-color:#ffd27a55}.details{padding:20px 22px 22px}.tx-token-events{margin-top:14px}.tx-token-events h3{font-size:14px;margin:0 0 8px}.tx-token-events[hidden]{display:none}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.item{min-width:0;border:1px solid #293651;background:#0e1628;border-radius:12px;padding:12px 14px}.item dt{font-size:12px;color:#94a1ba;margin-bottom:5px}.item dd{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.mono{font:12px/1.6 ui-monospace,Consolas,monospace;color:#d1d8e8}.risk-note{margin-top:12px;padding:12px 14px;border:1px solid #ffd27a55;background:#ffd27a0d;border-radius:12px;color:#ffe5ad;font-size:13px}.risk-note[hidden]{display:none}.explain{margin-top:12px;padding:14px 16px;border:1px solid #a78bfa44;background:#a78bfa0d;border-radius:12px}.explain h3{margin:0 0 5px;color:#d5c8ff;font-size:13px}.explain p{margin:0;font-size:14px;color:#dce1ef}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:15px}.link{color:#cbbaff;text-decoration:none;font-size:13px;font-weight:650}.link:hover{text-decoration:underline}.foot{text-align:center;margin-top:20px}.foot strong{color:#b9c3d8}@media(max-width:620px){.wrap{width:calc(100% - 24px)}.top{padding:17px 0}.brand{font-size:14px}.net{font-size:11px;padding:5px 8px}main{padding:38px 0 54px}.intro p{font-size:15px}.search{padding:17px}.row{flex-direction:column}.row input,.button{height:48px}.head{flex-direction:column;padding:17px}.details{padding:16px}.grid{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 
@@ -548,28 +548,132 @@ function createReportSnapshot({address, transfers, filter, hasMore, loading, err
   };
 }
 
+// Percentages describe loaded records only; null means no observations.
+function directionPercentages(summary) {
+  const keys = ['incoming','outgoing','self','unknown'];
+  if (!summary || !['loaded',...keys].every(key => Number.isSafeInteger(summary[key]) && summary[key] >= 0)) throw new TypeError('Invalid report summary');
+  if (keys.reduce((sum,key)=>sum+BigInt(summary[key]),0n) !== BigInt(summary.loaded)) throw new TypeError('Inconsistent report summary');
+  return Object.fromEntries(keys.map(key => [key, summary.loaded === 0 ? null : summary[key] / summary.loaded * 100]));
+}
+
+// Compare loaded samples, never infer complete address histories.
+function compareAddressReports(reports) {
+  if (!Array.isArray(reports) || reports.length < 2 || reports.length > 10) throw new TypeError('Expected 2 to 10 reports');
+  const seen = new Set();
+  return reports.map(report => {
+    if (!report || !validAddress(report.address) || report.network !== 'Ethereum Sepolia' || report.source !== 'Blockscout' || report.scope !== 'loaded-token-transfer-records' || report.filter !== 'all' || typeof report.hasMore !== 'boolean' || typeof report.generatedAt !== 'string' || !Number.isFinite(Date.parse(report.generatedAt))) throw new TypeError('Invalid comparison report');
+    const address = report.address.toLowerCase();
+    if (seen.has(address)) throw new TypeError('Duplicate comparison address');
+    seen.add(address);
+    return {address,generatedAt:report.generatedAt,hasMore:report.hasMore,loaded:report.summary?.loaded,shares:directionPercentages(report.summary)};
+  });
+}
+
+
 const reportTranslations = {
-ru:{title:'Crypto Insight Report',network:'Ethereum Sepolia — тестовая сеть, не реальные финансовые активы',source:'Источник: Blockscout',address:'Адрес',generated:'Дата формирования (UTC)',filter:'Фильтр',filters:{all:'Все',incoming:'Входящие',outgoing:'Исходящие'},loaded:'Загружено записей',incoming:'Входящие',outgoing:'Исходящие',self:'Переводы на собственный адрес',unknown:'Не классифицировано',more:'Есть дополнительные страницы.',end:'Источник не указал следующую страницу.',scope:'Анализ только загруженных записей выбранного фильтра, не всей истории адреса.',disclaimer:'Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.'},
-en:{title:'Crypto Insight Report',network:'Ethereum Sepolia — test network, not real financial assets',source:'Source: Blockscout',address:'Address',generated:'Generated at (UTC)',filter:'Filter',filters:{all:'All',incoming:'Incoming',outgoing:'Outgoing'},loaded:'Records loaded',incoming:'Incoming',outgoing:'Outgoing',self:'Self-transfers',unknown:'Unclassified',more:'More pages are available.',end:'The source did not provide a next page.',scope:'Analysis covers only the loaded records for the selected filter, not the full address history.',disclaimer:'This report does not confirm address safety and is not financial advice.'}
+  ru: {
+    title: 'Crypto Insight Report',
+    network: 'Ethereum Sepolia — тестовая сеть, не реальные финансовые активы',
+    source: 'Источник: Blockscout',
+    address: 'Адрес',
+    generated: 'Дата формирования (UTC)',
+    filter: 'Фильтр',
+    filters: { all: 'Все', incoming: 'Входящие', outgoing: 'Исходящие' },
+    loaded: 'Загружено записей',
+    incoming: 'Входящие',
+    outgoing: 'Исходящие',
+    self: 'Переводы на собственный адрес',
+    unknown: 'Не классифицировано',
+    share: 'Доля',
+    noData: 'Нет данных',
+    more: 'Есть дополнительные страницы.',
+    end: 'Источник не указал следующую страницу.',
+    scope: 'Анализ только загруженных записей выбранного фильтра, не всей истории адреса.',
+    disclaimer: 'Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.'
+  },
+  en: {
+    title: 'Crypto Insight Report',
+    network: 'Ethereum Sepolia — test network, not real financial assets',
+    source: 'Source: Blockscout',
+    address: 'Address',
+    generated: 'Generated at (UTC)',
+    filter: 'Filter',
+    filters: { all: 'All', incoming: 'Incoming', outgoing: 'Outgoing' },
+    loaded: 'Records loaded',
+    incoming: 'Incoming',
+    outgoing: 'Outgoing',
+    self: 'Self-transfers',
+    unknown: 'Unclassified',
+    share: 'Share',
+    noData: 'No data',
+    more: 'More pages are available.',
+    end: 'The source did not provide a next page.',
+    scope: 'Analysis covers only the loaded records for the selected filter, not the full address history.',
+    disclaimer: 'This report does not confirm address safety and is not financial advice.'
+  }
 };
-function reportLines(report,locale=document.documentElement.lang||'ru') {
-if(!report||report.network!=='Ethereum Sepolia'||!report.summary)throw new TypeError('Invalid report');
-if(!['all','incoming','outgoing'].includes(report.filter))throw new TypeError('Invalid filter');
-if(typeof report.address!=='string'||!/^0x[0-9a-f]{40}$/i.test(report.address))throw new TypeError('Invalid report address');
-if(typeof report.generatedAt!=='string'||!Number.isFinite(Date.parse(report.generatedAt)))throw new TypeError('Invalid report date');
-if(typeof report.hasMore!=='boolean')throw new TypeError('Invalid pagination state');
-for(const key of ['loaded','incoming','outgoing','self','unknown'])if(!Number.isSafeInteger(report.summary[key])||report.summary[key]<0)throw new TypeError('Invalid report summary');
-if(!Object.hasOwn(reportTranslations,locale))throw new TypeError('Unsupported report locale');
-const t=reportTranslations[locale],summary=report.summary;
-const date=new Intl.DateTimeFormat(locale==='en'?'en-US':'ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(report.generatedAt));
-const number=new Intl.NumberFormat(locale==='en'?'en-US':'ru-RU');
-return [t.title,t.network,t.source,t.address+': '+report.address,t.generated+': '+date,t.filter+': '+t.filters[report.filter],t.loaded+': '+number.format(summary.loaded),t.incoming+': '+number.format(summary.incoming),t.outgoing+': '+number.format(summary.outgoing),t.self+': '+number.format(summary.self),t.unknown+': '+number.format(summary.unknown),report.hasMore?t.more:t.end,t.scope,t.disclaimer];
+
+function validateReport(report) {
+  if (!report || report.network !== 'Ethereum Sepolia' || !report.summary) throw new TypeError('Invalid report');
+  if (!['all','incoming','outgoing'].includes(report.filter)) throw new TypeError('Invalid filter');
+  if (typeof report.address !== 'string' || !/^0x[0-9a-f]{40}$/i.test(report.address)) throw new TypeError('Invalid report address');
+  if (typeof report.generatedAt !== 'string' || !Number.isFinite(Date.parse(report.generatedAt))) throw new TypeError('Invalid report date');
+  if (typeof report.hasMore !== 'boolean') throw new TypeError('Invalid pagination state');
+  for (const key of ['loaded','incoming','outgoing','self','unknown']) {
+    if (!Number.isSafeInteger(report.summary[key]) || report.summary[key] < 0) throw new TypeError('Invalid report summary');
+  }
+  if (['incoming','outgoing','self','unknown'].reduce((sum,key)=>sum+BigInt(report.summary[key]),0n) !== BigInt(report.summary.loaded)) throw new TypeError('Inconsistent report summary');
 }
-function renderReport(container,report,locale=document.documentElement.lang||'ru') {
-const lines=reportLines(report,locale),doc=container.ownerDocument;
-const nodes=lines.map((line,index)=>{const element=doc.createElement(index===0?'h2':'p');element.textContent=line;return element;});
-container.replaceChildren(...nodes);
+
+function reportLines(report, locale = document.documentElement.lang || 'ru') {
+  validateReport(report);
+  if (!Object.hasOwn(reportTranslations, locale)) throw new TypeError('Unsupported report locale');
+  const t = reportTranslations[locale], s = report.summary;
+  const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ru-RU', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'
+  }).format(new Date(report.generatedAt));
+  const number = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU');
+  const shares = directionPercentages(s);
+  const percent = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU', {style:'percent',maximumFractionDigits:2});
+  return [
+    t.title,
+    t.network,
+    t.source,
+    t.address + ': ' + report.address,
+    t.generated + ': ' + date,
+    t.filter + ': ' + t.filters[report.filter],
+    t.loaded + ': ' + number.format(s.loaded),
+    t.incoming + ': ' + number.format(s.incoming),
+    t.outgoing + ': ' + number.format(s.outgoing),
+    t.self + ': ' + number.format(s.self),
+    t.unknown + ': ' + number.format(s.unknown),
+    ...['incoming','outgoing','self','unknown'].map(key => t.share + ' — ' + t[key] + ': ' + (shares[key] === null ? t.noData : percent.format(shares[key]/100))),
+    report.hasMore ? t.more : t.end,
+    t.scope,
+    t.disclaimer
+  ];
 }
+function renderReport(container, report, locale = document.documentElement.lang || 'ru') {
+  const lines = reportLines(report, locale);
+  const doc = container.ownerDocument;
+  const nodes = lines.map((line, index) => {
+    const element = doc.createElement(index === 0 ? 'h2' : 'p');
+    element.textContent = line;
+    return element;
+  });
+  container.replaceChildren(...nodes);
+}
+
+function comparisonTable(reports, locale = document.documentElement.lang || 'ru') {
+  if (!Object.hasOwn(reportTranslations, locale)) throw new TypeError('Unsupported report locale');
+  const t = reportTranslations[locale], lang = locale === 'en' ? 'en-US' : 'ru-RU';
+  const percent = new Intl.NumberFormat(lang,{style:'percent',maximumFractionDigits:2});
+  const number = new Intl.NumberFormat(lang);
+  const date = new Intl.DateTimeFormat(lang,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'});
+  const keys = ['incoming','outgoing','self','unknown'];
+  return {title:locale==='en'?'Address comparison':'Сравнение адресов',notes:[t.network,t.source,t.scope,t.disclaimer],headers:[t.address,t.generated,t.loaded,...keys.map(k=>t.share+' — '+t[k]),locale==='en'?'Pagination':'Страницы'],rows:compareAddressReports(reports).map(r=>[r.address,date.format(new Date(r.generatedAt)),number.format(r.loaded),...keys.map(k=>r.shares[k]===null?t.noData:percent.format(r.shares[k]/100)),r.hasMore?t.more:t.end])};
+}
+
 function clearInsightReport(){const panel=document.querySelector('#insight-report');panel.hidden=true;panel.replaceChildren();document.querySelector('#insight-print').disabled=true;}
 document.querySelector('#insight-create').addEventListener('click',()=>{clearInsightReport();if(addressResult.hidden||!tokenTransferAddress||tokenTransferLoading||tokenTransferLoadError)return;const report=createReportSnapshot({address:tokenTransferAddress,transfers:filteredTokenTransfers(),filter:tokenTransferFilter,hasMore:Boolean(tokenTransferNext),loading:tokenTransferLoading,error:tokenTransferLoadError,generatedAt:new Date().toISOString()});if(!report)return;const panel=document.querySelector('#insight-report');renderReport(panel,report);panel.hidden=false;document.querySelector('#insight-print').disabled=false;});
 document.querySelector('#insight-print').addEventListener('click',()=>{if(!document.querySelector('#insight-report').hidden&&!addressResult.hidden&&!tokenTransferLoading&&!tokenTransferLoadError)window.print();});
