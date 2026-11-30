@@ -162,7 +162,7 @@ function translateLocalizedElement(element) {
 }
 function translateTextNode(node) {
   const parent=node.parentElement;
-  if (!parent) return;
+  if (!parent || parent.closest('[translate="no"]')) return;
   const timestampElement=parent.closest("[data-locale-timestamp]");
   if (timestampElement) { formatLocaleTimestamp(timestampElement); return; }
   const localized=parent.closest("[data-i18n]");
