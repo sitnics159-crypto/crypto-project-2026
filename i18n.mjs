@@ -148,7 +148,12 @@ function translateTextNode(node) {
   const parent=node.parentElement;
   if (!parent) return;
   const localized=parent.closest("[data-i18n]");
-  if (localized) { translateLocalizedElement(localized); return; }
+  if (localized) {
+    const translated=translateRuntime(node.nodeValue,locale);
+    if (translated!==node.nodeValue) node.nodeValue=translated;
+    else translateLocalizedElement(localized);
+    return;
+  }
   if (parent.closest("#locale-toggle, script, style, noscript")) return;
   const translated=translateRuntime(node.nodeValue,locale);
   if (translated!==node.nodeValue) node.nodeValue=translated;
