@@ -66,7 +66,7 @@ try {
   assert.equal((await fetch(balanceUrl + '?apikey=client')).status, 400);
   assert.equal((await fetch(origin + '/unknown')).status, 404);
   const localeModule = await fetch(origin + '/i18n.mjs');
-  assert.match(localeModule.headers.get('content-type'), /^text\\/javascript/);
+  assert.ok(localeModule.headers.get('content-type')?.startsWith('text/javascript'));
   assert.equal(await localeModule.text(), preview.localeModule);
   const module = await fetch(origin + '/token-balances.mjs');
   assert.match(module.headers.get('content-type'), /^text\/javascript/);
