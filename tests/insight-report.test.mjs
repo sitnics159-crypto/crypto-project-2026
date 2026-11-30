@@ -39,12 +39,32 @@ test('printable report states scope, network and pagination', () => {
   assert.ok(lines.some(line => line.includes('тестовая сеть')));
   assert.throws(() => reportLines(null), TypeError);
 });
+test('Insight Report supports English and locale-aware UTC timestamps', () => {
+  const report = createReportSnapshot(snapshotInput);
+  const english = reportLines(report, 'en');
+  const russian = reportLines(report, 'ru');
+  assert.ok(english.includes('Filter: Incoming'));
+  assert.ok(english.includes('Source: Blockscout'));
+  assert.ok(english.some(line => line.startsWith('Generated at (UTC): ')));
+  assert.ok(russian.some(line => line.startsWith('Дата формирования (UTC): ')));
+  assert.ok(english.some(line => line.includes('test network')));
+  assert.ok(english.some(line => line.includes('not the full address history')));
+  assert.notEqual(english[4], russian[4]);
+});
+test('Insight Report rejects malformed summary, address, date, and locale', () => {
+  const report = createReportSnapshot(snapshotInput);
+  assert.throws(() => reportLines({...report, address:'bad'}), TypeError);
+  assert.throws(() => reportLines({...report, generatedAt:'bad'}), TypeError);
+  assert.throws(() => reportLines({...report, hasMore:null}), TypeError);
+  assert.throws(() => reportLines({...report, summary:{...report.summary, incoming:-1}}), TypeError);
+  assert.throws(() => reportLines(report, 'fr'), TypeError);
+});
 test('render replaces previous content using text nodes only', () => {
   const report = {...createReportSnapshot(snapshotInput),address:'<img src=x onerror=alert(1)>'};
   const container = {ownerDocument:{createElement:tag=>({tag,textContent:''})},replaceChildren(...nodes){this.nodes=nodes;}};
-  renderReport(container,report);
+  renderReport(container,report,'en');
   assert.equal(container.nodes[0].tag,'h2');
-  assert.ok(container.nodes.some(node=>node.textContent==='Адрес: '+report.address));
+  assert.ok(container.nodes.some(node=>node.textContent==='Address: '+report.address));
   assert.ok(container.nodes.every(node=>['h2','p'].includes(node.tag)));
   renderReport(container,createReportSnapshot({...snapshotInput,hasMore:false}));
   assert.ok(container.nodes.some(node=>node.textContent==='Источник не указал следующую страницу.'));
