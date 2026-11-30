@@ -292,8 +292,10 @@ jobs:
               if (market.startsWith('Обновлено')) {
                 for (const id of ['#btc-price', '#eth-price']) {
                   const quote = (await page.locator(id).innerText()).trim();
-                  const price = Number(quote.slice(1).replace(/,/g, ''));
-                  if (!/^\$[\d,]+\.\d{2}$/.test(quote) || !Number.isFinite(price) || price <= 0) {
+                  const price = Number(await page.locator(id).getAttribute('data-locale-usd'));
+                  const expected = new Intl.NumberFormat('ru-RU', {style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(price);
+                  const normalize = value => value.replace(/\s/g, ' ');
+                  if (normalize(quote) !== normalize(expected) || !Number.isFinite(price) || price <= 0) {
                     throw new Error('Market reported success without a valid USD quote for ' + id + ': ' + quote);
                   }
                 }

@@ -6,7 +6,7 @@ import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 export function createSepoliaHttpServer({ preview, ...options } = {}) {
   const handle = createBlockscoutHandler(options);
-  const modules = new Map([['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
+  const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   return createServer(async (incoming, outgoing) => {
     if (incoming.url?.startsWith('/api/sepolia/')) {
       outgoing.setHeader('Vary', 'Origin');
@@ -67,6 +67,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const preview = directory ? {
     indexHtml: readFileSync(join(directory, 'index.html')),
     balanceModule: readFileSync(join(directory, 'token-balances.mjs')),
+    localeModule: readFileSync(join(directory, 'i18n.mjs')),
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;

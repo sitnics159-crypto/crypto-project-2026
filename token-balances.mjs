@@ -95,8 +95,10 @@ if (typeof document !== 'undefined') {
     const fragment = document.createDocumentFragment();
     for (const balance of loaded.slice(shown, end)) {
       const row = document.createElement('li');
-      row.textContent = [balance.symbol || balance.name, balance.address,
-        balance.amount ?? 'баланс недоступен'].filter(Boolean).join(' · ');
+      const identifier = document.createElement('span');
+      identifier.setAttribute('translate', 'no');
+      identifier.textContent = [balance.symbol || balance.name, balance.address].filter(Boolean).join(' · ');
+      row.append(identifier, document.createTextNode(' · ' + (balance.amount ?? 'баланс недоступен')));
       fragment.append(row);
     }
     list.append(fragment);

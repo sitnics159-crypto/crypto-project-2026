@@ -1,27 +1,80 @@
-export function reportLines(report) {
+const translations = {
+  ru: {
+    title: 'Crypto Insight Report',
+    network: 'Ethereum Sepolia — тестовая сеть, не реальные финансовые активы',
+    source: 'Источник: Blockscout',
+    address: 'Адрес',
+    generated: 'Дата формирования (UTC)',
+    filter: 'Фильтр',
+    filters: { all: 'Все', incoming: 'Входящие', outgoing: 'Исходящие' },
+    loaded: 'Загружено записей',
+    incoming: 'Входящие',
+    outgoing: 'Исходящие',
+    self: 'Переводы на собственный адрес',
+    unknown: 'Не классифицировано',
+    more: 'Есть дополнительные страницы.',
+    end: 'Источник не указал следующую страницу.',
+    scope: 'Анализ только загруженных записей выбранного фильтра, не всей истории адреса.',
+    disclaimer: 'Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.'
+  },
+  en: {
+    title: 'Crypto Insight Report',
+    network: 'Ethereum Sepolia — test network, not real financial assets',
+    source: 'Source: Blockscout',
+    address: 'Address',
+    generated: 'Generated at (UTC)',
+    filter: 'Filter',
+    filters: { all: 'All', incoming: 'Incoming', outgoing: 'Outgoing' },
+    loaded: 'Records loaded',
+    incoming: 'Incoming',
+    outgoing: 'Outgoing',
+    self: 'Self-transfers',
+    unknown: 'Unclassified',
+    more: 'More pages are available.',
+    end: 'The source did not provide a next page.',
+    scope: 'Analysis covers only the loaded records for the selected filter, not the full address history.',
+    disclaimer: 'This report does not confirm address safety and is not financial advice.'
+  }
+};
+
+function validateReport(report) {
   if (!report || report.network !== 'Ethereum Sepolia' || !report.summary) throw new TypeError('Invalid report');
-  const filters = new Map([['all','Все'],['incoming','Входящие'],['outgoing','Исходящие']]);
-  if (!filters.has(report.filter)) throw new TypeError('Invalid filter');
-  const s = report.summary;
+  if (!['all','incoming','outgoing'].includes(report.filter)) throw new TypeError('Invalid filter');
+  if (typeof report.address !== 'string' || !/^0x[0-9a-f]{40}$/i.test(report.address)) throw new TypeError('Invalid report address');
+  if (typeof report.generatedAt !== 'string' || !Number.isFinite(Date.parse(report.generatedAt))) throw new TypeError('Invalid report date');
+  if (typeof report.hasMore !== 'boolean') throw new TypeError('Invalid pagination state');
+  for (const key of ['loaded','incoming','outgoing','self','unknown']) {
+    if (!Number.isSafeInteger(report.summary[key]) || report.summary[key] < 0) throw new TypeError('Invalid report summary');
+  }
+}
+
+export function reportLines(report, locale = 'ru') {
+  validateReport(report);
+  if (!Object.hasOwn(translations, locale)) throw new TypeError('Unsupported report locale');
+  const t = translations[locale], s = report.summary;
+  const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'ru-RU', {
+    dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'
+  }).format(new Date(report.generatedAt));
+  const number = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU');
   return [
-    'Crypto Insight Report',
-    'Ethereum Sepolia — тестовая сеть, не реальные финансовые активы',
-    'Источник: Blockscout',
-    'Адрес: ' + report.address,
-    'Дата формирования (UTC): ' + report.generatedAt,
-    'Фильтр: ' + filters.get(report.filter),
-    'Загружено записей: ' + s.loaded,
-    'Входящие: ' + s.incoming,
-    'Исходящие: ' + s.outgoing,
-    'Переводы на собственный адрес: ' + s.self,
-    'Не классифицировано: ' + s.unknown,
-    report.hasMore ? 'Есть дополнительные страницы.' : 'Источник не указал следующую страницу.',
-    'Анализ только загруженных записей выбранного фильтра, не всей истории адреса.',
-    'Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.'
+    t.title,
+    t.network,
+    t.source,
+    t.address + ': ' + report.address,
+    t.generated + ': ' + date,
+    t.filter + ': ' + t.filters[report.filter],
+    t.loaded + ': ' + number.format(s.loaded),
+    t.incoming + ': ' + number.format(s.incoming),
+    t.outgoing + ': ' + number.format(s.outgoing),
+    t.self + ': ' + number.format(s.self),
+    t.unknown + ': ' + number.format(s.unknown),
+    report.hasMore ? t.more : t.end,
+    t.scope,
+    t.disclaimer
   ];
 }
-export function renderReport(container, report) {
-  const lines = reportLines(report);
+export function renderReport(container, report, locale = 'ru') {
+  const lines = reportLines(report, locale);
   const doc = container.ownerDocument;
   const nodes = lines.map((line, index) => {
     const element = doc.createElement(index === 0 ? 'h2' : 'p');

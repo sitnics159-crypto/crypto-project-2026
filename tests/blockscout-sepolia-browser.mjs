@@ -19,7 +19,7 @@ const transfer = {
   token: { address_hash: token, symbol: 'TEST' }, total: { value: '1234567' }
 };
 const mocks = new Map([
-  ['/transactions/' + hash, { hash, status: 'ok', block_number: 100, fee: { value: '21000000000000' } }],
+  ['/transactions/' + hash, { hash, status: 'ok', block_number: 100, timestamp: '2026-11-24T10:09:00Z', fee: { value: '21000000000000' } }],
   [addresses, { hash: address, coin_balance: '1000000000000000000' }],
   [addresses + '/transactions', { items: [{ hash, status: 'ok', block_number: 100 }], next_page_params: null }],
   [addresses + '/token-transfers', { items: [transfer], next_page_params: { block_number: 100, index: 0, items_count: 1 } }],
@@ -31,7 +31,8 @@ const mocks = new Map([
 ]);
 const preview = buildProPreview(
   readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
-  readFileSync(new URL('../token-balances.mjs', import.meta.url), 'utf8')
+  readFileSync(new URL('../token-balances.mjs', import.meta.url), 'utf8'),
+  readFileSync(new URL('../i18n.mjs', import.meta.url), 'utf8')
 );
 let time = 0;
 const server = createSepoliaHttpServer({
@@ -64,6 +65,9 @@ try {
   assert.equal((await fetch(balanceUrl, { method: 'POST' })).status, 405);
   assert.equal((await fetch(balanceUrl + '?apikey=client')).status, 400);
   assert.equal((await fetch(origin + '/unknown')).status, 404);
+  const localeModule = await fetch(origin + '/i18n.mjs');
+  assert.ok(localeModule.headers.get('content-type')?.startsWith('text/javascript'));
+  assert.equal(await localeModule.text(), preview.localeModule);
   const module = await fetch(origin + '/token-balances.mjs');
   assert.match(module.headers.get('content-type'), /^text\/javascript/);
   assert.equal(module.headers.get('x-content-type-options'), 'nosniff');
@@ -83,6 +87,18 @@ try {
   await page.locator('#result').waitFor();
   assert.equal(await page.locator('#r-hash').innerText(), hash);
   assert.equal(await page.locator('#r-fee').innerText(), '0.000021 ETH');
+  const russianTransactionTime = await page.locator('#r-time').innerText();
+  await page.locator('#locale-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#result h2').innerText(), 'Transaction details');
+  await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Successful');
+  await page.waitForFunction(() => document.querySelector('#r-time')?.textContent !== '');
+  assert.notEqual(await page.locator('#r-time').innerText(), russianTransactionTime);
+  await page.locator('#locale-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  assert.equal(await page.locator('#result h2').innerText(), 'Данные транзакции');
+  await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Выполнена');
+  assert.equal(await page.locator('#r-time').innerText(), russianTransactionTime);
 
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
@@ -90,15 +106,18 @@ try {
   assert.equal(await page.locator('#a-hash').innerText(), address);
   const row = page.locator('#address-token-transfers .token-transfer');
   await row.getByText(/1\.234567 TEST/).waitFor();
+  await page.locator('#locale-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   time = 1000;
   await page.locator('#token-load-more').click();
   await page.waitForFunction(() => document.querySelectorAll('#address-token-transfers .token-transfer').length === 2);
+  await page.waitForFunction(() => document.querySelector('#token-load-more')?.textContent === 'Show more transfers');
   const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#token-export').click()]);
   const csv = readFileSync(await download.path(), 'utf8');
   assert.match(csv, /"1\.234567","1234567","6"/);
   assert.ok(csv.includes(hash) && csv.includes(secondHash));
   time = 2000;
-  await page.getByRole('button', { name: 'Загрузить балансы' }).click();
+  await page.getByRole('button', { name: 'Load balances' }).click();
   const balance = page.locator('#token-balances-list li');
   await balance.waitFor();
   assert.equal(await balance.innerText(), 'TEST · ' + token + ' · 123456789012.34567890123456789');
