@@ -1,8 +1,8 @@
 export function createSandboxRpc(endpoint, fetcher=fetch) {
  const url=new URL(endpoint);
- if(url.protocol!=='https:') throw new Error('HTTPS RPC required');
+ if(url.protocol!=='https:'||url.username||url.password) throw new Error('HTTPS RPC required');
  async function rpc(method,params=[]){
- const res=await fetcher(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(10000)});
+ const res=await fetcher(url,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:AbortSignal.timeout(10000)});
  if(!res.ok) throw new Error('RPC unavailable');
  const data=await res.json();
  if(data.error||data.id!==1||data.result==null) throw new Error('RPC evidence unavailable');
