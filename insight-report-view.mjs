@@ -1,3 +1,5 @@
+import { directionPercentages } from './insight-report.mjs';
+
 const translations = {
   ru: {
     title: 'Crypto Insight Report',
@@ -12,6 +14,8 @@ const translations = {
     outgoing: 'Исходящие',
     self: 'Переводы на собственный адрес',
     unknown: 'Не классифицировано',
+    share: 'Доля',
+    noData: 'Нет данных',
     more: 'Есть дополнительные страницы.',
     end: 'Источник не указал следующую страницу.',
     scope: 'Анализ только загруженных записей выбранного фильтра, не всей истории адреса.',
@@ -30,6 +34,8 @@ const translations = {
     outgoing: 'Outgoing',
     self: 'Self-transfers',
     unknown: 'Unclassified',
+    share: 'Share',
+    noData: 'No data',
     more: 'More pages are available.',
     end: 'The source did not provide a next page.',
     scope: 'Analysis covers only the loaded records for the selected filter, not the full address history.',
@@ -57,6 +63,8 @@ export function reportLines(report, locale = 'ru') {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC'
   }).format(new Date(report.generatedAt));
   const number = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU');
+  const shares = directionPercentages(s);
+  const percent = new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'ru-RU', {style:'percent',maximumFractionDigits:2});
   return [
     t.title,
     t.network,
@@ -69,6 +77,7 @@ export function reportLines(report, locale = 'ru') {
     t.outgoing + ': ' + number.format(s.outgoing),
     t.self + ': ' + number.format(s.self),
     t.unknown + ': ' + number.format(s.unknown),
+    ...['incoming','outgoing','self','unknown'].map(key => t.share + ' — ' + t[key] + ': ' + (shares[key] === null ? t.noData : percent.format(shares[key]/100))),
     report.hasMore ? t.more : t.end,
     t.scope,
     t.disclaimer

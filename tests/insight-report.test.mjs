@@ -78,3 +78,17 @@ test('rejects inconsistent report totals', () => {
   const report = createReportSnapshot(snapshotInput);
   for (const loaded of [0,2]) assert.throws(() => reportLines({...report,summary:{...report.summary,loaded}}), /Inconsistent report summary/);
 });
+
+import { directionPercentages } from '../insight-report.mjs';
+test('direction percentages use all loaded records as denominator', () => {
+  assert.deepEqual(directionPercentages({loaded:4,incoming:2,outgoing:1,self:0,unknown:1}),{incoming:50,outgoing:25,self:0,unknown:25});
+  assert.deepEqual(directionPercentages({loaded:0,incoming:0,outgoing:0,self:0,unknown:0}),{incoming:null,outgoing:null,self:null,unknown:null});
+  assert.throws(()=>directionPercentages({loaded:1,incoming:2,outgoing:0,self:0,unknown:0}),TypeError);
+});
+
+test('report displays localized shares and empty history', () => {
+  const report = createReportSnapshot(snapshotInput);
+  assert.ok(reportLines(report,'en').includes('Share — Incoming: 100%'));
+  assert.ok(reportLines(report,'ru').includes('Доля — Входящие: '+new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:2}).format(1)));
+  assert.ok(reportLines(createReportSnapshot({...snapshotInput,transfers:[]}),'en').includes('Share — Incoming: No data'));
+});
