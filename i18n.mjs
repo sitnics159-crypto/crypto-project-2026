@@ -11,6 +11,12 @@ addressTitle:"Sepolia address lookup", addressIntro:"View the test ETH balance a
 marketTitle:"Market overview", refresh:"Refresh", marketIntro:"Current BTC and ETH quotes against the US dollar on Kraken spot markets. Prices may differ on other exchanges.", loading:"Loading…", marketAxisBack:"24 hours ago", marketAxisNow:"Now", marketHigh:"24h high", marketLow:"24h low", marketLoading:"Loading public market data…", marketDisclaimer:"For information only; not investment advice. Source:" , krakenApi:"public Kraken API ↗", searchDataTitle:"Search data:", searchData:"Your browser sends the public transaction hash or address through the Crypto Project 2026 (Render) server to Blockscout Sepolia and adds it to this page's URL. Anyone you share the link with can see that hash or address. Market quotes are fetched separately from Kraken without the lookup hash or address.", securityTitle:"Security:", security:"this site does not connect to a wallet, request secret phrases, or submit transactions.", switchLabel:"Переключить на русский"
 };
 const runtimeRuToEn = {
+"Балансы загружены.":"Balances loaded.",
+"Адрес":"Address",
+"Все":"All",
+"Входящие":"Incoming",
+"Исходящие":"Outgoing",
+"Открыть адрес в обозревателе ↗":"Open address in explorer ↗",
 ["Источник вернул некорректную или повторную страницу переводов. Загрузка остановлена. Повторите поиск адреса."]: "The data source returned an invalid or duplicate page of transfers. Loading stopped. Search for the address again.",
 "В поле суммы указано 0 ETH, но транзакция вызвала смарт-контракт. Это само по себе не означает, что других действий не было; конкретный эффект по этим полям определить нельзя.":"The amount field shows 0 ETH, but the transaction called a smart contract. This does not mean no other actions occurred; these fields alone cannot establish the specific effect.",
 "В поле суммы указан нулевой перевод ETH.":"The amount field shows a zero ETH transfer.",
@@ -118,6 +124,19 @@ const runtimeRuToEn = {
 "Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.":"This report does not confirm address safety and is not financial advice."
 };
 const runtimeFragments = [
+["Доля — Входящие: ","Share — Incoming: "],
+["Доля — Исходящие: ","Share — Outgoing: "],
+["Доля — Переводы на собственный адрес: ","Share — Self-transfers: "],
+["Доля — Не классифицировано: ","Share — Unclassified: "],
+["Дата формирования (UTC): ","Generated at (UTC): "],
+["Загружено записей: ","Records loaded: "],
+["Переводы на собственный адрес: ","Self-transfers: "],
+["Не классифицировано: ","Unclassified: "],
+["Фильтр: ","Filter: "],
+["Входящие: ","Incoming: "],
+["Исходящие: ","Outgoing: "],
+["Адрес: ","Address: "],
+[" загруженных переводов (все)."," loaded transfers (all)."],
 ["Селектор ","Selector "],
 [" (имя метода не расшифровано)"," (method name not decoded)"],
 ["В поле суммы указано ","The amount field shows "],
@@ -152,12 +171,14 @@ function translateRuntime(value, target) {
   if (target === "en") {
     if (Object.hasOwn(runtimeRuToEn, value)) return runtimeRuToEn[value];
     let result = value;
+    for (const [from, to] of Object.entries(runtimeRuToEn).filter(([from]) => from.length >= 40 && /[.!?]$/.test(from)).sort((a,b) => b[0].length-a[0].length)) result = result.split(from).join(to);
     for (const [from, to] of [...runtimeFragments].sort((a,b) => b[0].length-a[0].length)) result = result.split(from).join(to);
     return result;
   }
   const reverse = Object.fromEntries(Object.entries(runtimeRuToEn).map(([from,to]) => [to,from]));
   if (Object.hasOwn(reverse, value)) return reverse[value];
   let result = value;
+  for (const [from, to] of Object.entries(runtimeRuToEn).filter(([from]) => from.length >= 40 && /[.!?]$/.test(from)).sort((a,b) => b[1].length-a[1].length)) result = result.split(to).join(from);
   for (const [from, to] of [...runtimeFragments].sort((a,b) => b[1].length-a[1].length)) result = result.split(to).join(from);
   return result;
 }
