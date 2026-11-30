@@ -90,9 +90,11 @@ try {
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(await page.locator('#result h2').innerText(), 'Transaction details');
+  await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Successful');
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
   assert.equal(await page.locator('#result h2').innerText(), 'Данные транзакции');
+  await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Выполнена');
 
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
