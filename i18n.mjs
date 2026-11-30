@@ -198,6 +198,7 @@ function apply(next){
  translateDynamicText();
  document.title=locale==="en"?"Sepolia Transaction Lookup — Crypto Project 2026":"Проверка транзакции Sepolia — Crypto Project 2026";
  button.textContent=locale==="en"?"RU":"EN";button.setAttribute("aria-label",dict.switchLabel);button.setAttribute("aria-pressed",String(locale==="en"));
+ document.dispatchEvent(new Event("crypto:localechange"));
 }
 const observer=new MutationObserver(records=>{
  for (const record of records) {
