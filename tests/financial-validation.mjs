@@ -4,7 +4,7 @@ import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
 const context=vm.createContext({latestEthUsdPrice:3000,document:{documentElement:{lang:'en'}}});
-for(const name of ['parseUnsigned','weiToEth','validTokenDecimals','formatUsd','formatFeeDisplay']){
+for(const name of ['parseUnsigned','weiToEth','validTokenDecimals','formatUsd','formatPercent','formatFeeDisplay']){
  const start=script.indexOf('function '+name+'(');
  assert.ok(start>=0,name);
  const end=script.indexOf('\nfunction ',start+1);
@@ -23,6 +23,9 @@ assert.match(context.formatFeeDisplay('0'),/\$0\.00/);
 assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
 context.document.documentElement.lang='ru';
 assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
+assert.equal(context.formatPercent(1.234),'1.23% за 24 ч');
+context.document.documentElement.lang='en';
+assert.equal(context.formatPercent(1.234),'1.23% in 24h');
 console.log('Financial regression assertions passed');
 
 const paginationStart=script.indexOf('const tokenTransferSeenPages=new Set();');
