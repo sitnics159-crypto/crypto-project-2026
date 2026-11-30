@@ -65,3 +65,10 @@ test('payment service fails closed when RPC is unavailable',async()=>{
  await assert.rejects(service.confirm('invoice','0x'+'a'.repeat(64)),/RPC unavailable/);
  assert.equal(settlements,0);
 });
+
+test('rejects missing payer and legacy unbound invoices',()=>{
+ assert.throws(()=>createSandboxInvoice({...input,payer:undefined}),/Invalid payer/);
+ const invoice=createSandboxInvoice(input);
+ const evidence={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'a'.repeat(64),recipient:invoice.recipient,sender:invoice.payer,amountWei:invoice.amountWei,confirmations:12,timestamp:2000};
+ assert.equal(verifySandboxEvidence({...invoice,payer:undefined},evidence,3000),false);
+});
