@@ -20,3 +20,6 @@ test('sandbox lifecycle: invoice, rejected payment, confirmed payment',()=>{
  assert.equal(verifySandboxEvidence(invoice,{...evidence,confirmations:12},3000),true);
  assert.equal(verifySandboxEvidence({...invoice,status:'paid'},{...evidence,confirmations:12},3000),false);
 });
+
+// Include durable ledger tests in the existing CI entry point.
+import './payment-ledger.test.mjs';
