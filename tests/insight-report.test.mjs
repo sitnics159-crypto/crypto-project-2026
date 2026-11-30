@@ -117,3 +117,11 @@ test('comparison table localizes shares and preserves pagination',()=>{
  assert.ok(en.notes.some(s=>s.includes('not the full address history')));
  assert.throws(()=>comparisonTable([first,second],'fr'),TypeError);
 });
+
+import { readFileSync } from 'node:fs';
+test('inline report code matches tested modules',()=>{
+ const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
+ const expected=read('insight-report.mjs').replace(/^export /gm,'')+'\n'+read('insight-report-view.mjs').replace(/^import .*;\n/m,'').replace(/^export /gm,'').replace(/const translations =/,'const reportTranslations =').replace(/\btranslations\b/g,'reportTranslations').replace(/locale = 'ru'/g,"locale = document.documentElement.lang || 'ru'");
+ const html=read('index.html');
+ assert.equal(html.slice(html.indexOf('const validAddress = value =>'),html.indexOf('function clearInsightReport()')),expected+'\n');
+});
