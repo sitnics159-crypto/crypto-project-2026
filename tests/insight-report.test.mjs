@@ -92,3 +92,15 @@ test('report displays localized shares and empty history', () => {
   assert.ok(reportLines(report,'ru').includes('Доля — Входящие: '+new Intl.NumberFormat('ru-RU',{style:'percent',maximumFractionDigits:2}).format(1)));
   assert.ok(reportLines(createReportSnapshot({...snapshotInput,transfers:[]}),'en').includes('Share — Incoming: No data'));
 });
+
+import { compareAddressReports } from '../insight-report.mjs';
+test('comparison preserves scope and rejects duplicate or filtered addresses', () => {
+  const first = createReportSnapshot({...snapshotInput,filter:'all'});
+  const second = createReportSnapshot({...snapshotInput,address:b,filter:'all',transfers:[],hasMore:false});
+  const rows = compareAddressReports([first,second]);
+  assert.equal(rows[0].shares.incoming,100);
+  assert.equal(rows[0].hasMore,true);
+  assert.equal(rows[1].shares.incoming,null);
+  assert.throws(()=>compareAddressReports([first,first]),TypeError);
+  assert.throws(()=>compareAddressReports([first,{...second,filter:'incoming'}]),TypeError);
+});
