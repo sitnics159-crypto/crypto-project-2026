@@ -141,8 +141,10 @@ let locale="ru";
 function translateLocalizedElement(element) {
   if (!element || element.childElementCount !== 0) return;
   const key=element.dataset.i18n;
-  const dict=locale==="en"?en:ru;
-  if (key && Object.hasOwn(dict,key) && element.textContent!==dict[key]) element.textContent=dict[key];
+  if (!key || !Object.hasOwn(en,key) || !Object.hasOwn(ru,key)) return;
+  const source=locale==="en"?ru:en;
+  const target=locale==="en"?en:ru;
+  if (element.textContent===source[key]) element.textContent=target[key];
 }
 function translateTextNode(node) {
   const parent=node.parentElement;
