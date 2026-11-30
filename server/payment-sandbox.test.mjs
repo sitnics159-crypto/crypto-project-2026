@@ -12,3 +12,11 @@ test('validates trusted synthetic evidence and rejects mismatches',()=>{
  for(const patch of [{chainId:1},{success:false},{asset:'USDC'},{amountWei:'1'},{recipient:'0x'+'2'.repeat(40)},{confirmations:11},{timestamp:999},{hash:'bad'}]) assert.equal(verifySandboxEvidence(invoice,{...e,...patch},3000),false);
  assert.equal(verifySandboxEvidence(invoice,e,invoice.expiresAt+1),false);
 });
+
+test('sandbox lifecycle: invoice, rejected payment, confirmed payment',()=>{
+ const invoice=createSandboxInvoice(input);
+ const evidence={chainId:11155111,success:true,asset:'ETH',hash:'0x'+'b'.repeat(64),recipient:invoice.recipient,amountWei:invoice.amountWei,confirmations:0,timestamp:2000};
+ assert.equal(verifySandboxEvidence(invoice,evidence,3000),false);
+ assert.equal(verifySandboxEvidence(invoice,{...evidence,confirmations:12},3000),true);
+ assert.equal(verifySandboxEvidence({...invoice,status:'paid'},{...evidence,confirmations:12},3000),false);
+});
