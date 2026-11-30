@@ -41,3 +41,16 @@ export function directionPercentages(summary) {
   if (keys.reduce((sum,key)=>sum+BigInt(summary[key]),0n) !== BigInt(summary.loaded)) throw new TypeError('Inconsistent report summary');
   return Object.fromEntries(keys.map(key => [key, summary.loaded === 0 ? null : summary[key] / summary.loaded * 100]));
 }
+
+// Compare loaded samples, never infer complete address histories.
+export function compareAddressReports(reports) {
+  if (!Array.isArray(reports) || reports.length < 2 || reports.length > 10) throw new TypeError('Expected 2 to 10 reports');
+  const seen = new Set();
+  return reports.map(report => {
+    if (!report || !validAddress(report.address) || report.network !== 'Ethereum Sepolia' || report.source !== 'Blockscout' || report.scope !== 'loaded-token-transfer-records' || report.filter !== 'all' || typeof report.hasMore !== 'boolean' || typeof report.generatedAt !== 'string' || !Number.isFinite(Date.parse(report.generatedAt))) throw new TypeError('Invalid comparison report');
+    const address = report.address.toLowerCase();
+    if (seen.has(address)) throw new TypeError('Duplicate comparison address');
+    seen.add(address);
+    return {address,generatedAt:report.generatedAt,hasMore:report.hasMore,loaded:report.summary?.loaded,shares:directionPercentages(report.summary)};
+  });
+}
