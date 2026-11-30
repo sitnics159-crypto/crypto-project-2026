@@ -3,8 +3,8 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const html=readFileSync(new URL('../index.html',import.meta.url),'utf8');
 const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];
-const context=vm.createContext({latestEthUsdPrice:3000,usdFormat:new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'})});
-for(const name of ['parseUnsigned','weiToEth','validTokenDecimals','formatFeeDisplay']){
+const context=vm.createContext({latestEthUsdPrice:3000,document:{documentElement:{lang:'en'}}});
+for(const name of ['parseUnsigned','weiToEth','validTokenDecimals','formatUsd','formatFeeDisplay']){
  const start=script.indexOf('function '+name+'(');
  assert.ok(start>=0,name);
  const end=script.indexOf('\nfunction ',start+1);
@@ -20,6 +20,9 @@ assert.equal(context.weiToEth('1'),'0.000000000000000001 ETH');
 assert.equal(context.weiToEth('1000000000000000000'),'1 ETH');
 assert.match(context.formatFeeDisplay('1'),/< \$0\.01/);
 assert.match(context.formatFeeDisplay('0'),/\$0\.00/);
+assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
+context.document.documentElement.lang='ru';
+assert.equal(context.formatUsd(1234.5),new Intl.NumberFormat('ru-RU',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(1234.5));
 console.log('Financial regression assertions passed');
 
 const paginationStart=script.indexOf('const tokenTransferSeenPages=new Set();');
