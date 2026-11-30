@@ -89,3 +89,20 @@ assert.match(html, /id="market-status"[^>]*translate="no"/);
 const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 assert.ok(html.includes('sha256-'+createHash('sha256').update(inlineScript).digest('base64')));
 console.log('Market status RU/EN round-trip checks passed');
+
+assert.match(html, /status\.textContent=statusOf\(tx\)\.label/);
+const statusScript = html.match(/function statusOf\(tx\)\{[^\n]+/)[0];
+for (const [tx, label, english] of [
+  [{block_number:123,status:'ok'}, 'Выполнена', 'Successful'],
+  [{block_number:123,status:'error'}, 'Не выполнена', 'Failed']
+]) {
+  const actual = runInNewContext(statusScript+';statusOf(tx).label', {tx});
+  assert.equal(actual, label);
+  assert.equal(translateRuntime(actual, 'en'), english);
+  assert.equal(translateRuntime(english, 'ru'), label);
+}
+const compound = 'В поле суммы указан нулевой перевод ETH. Blockscout не вернул список событий переводов.';
+const translated = 'The amount field shows a zero ETH transfer. Blockscout did not return a list of transfer events.';
+assert.equal(translateRuntime(compound, 'en'), translated);
+assert.equal(translateRuntime(translated, 'ru'), compound);
+console.log('Compound localization and recent transaction status regression checks passed');
