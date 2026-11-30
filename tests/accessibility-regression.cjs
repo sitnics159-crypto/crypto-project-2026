@@ -287,6 +287,26 @@ const axe = require('axe-core');
       addressResultAudit, transactionPaginationLoadingAudit, tokenPaginationLoadingAudit, balanceMobileAudit
     }));
 
+    for (const width of [320, 375, 390]) {
+      await page.setViewportSize({ width, height: 740 });
+      for (const locale of ['en', 'ru']) {
+        await page.locator('#locale-toggle').click();
+        await page.waitForFunction(lang => document.documentElement.lang === lang, locale);
+        const state = await page.evaluate(() => ({
+          fits: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1,
+          axes: [...document.querySelectorAll('.market-chart-axis')].map(node => node.textContent),
+          pressed: document.querySelector('#locale-toggle').getAttribute('aria-pressed')
+        }));
+        const expected = locale === 'en' ? '24 hours agoNow' : '24 ч. назадСейчас';
+        if (!state.fits || state.axes.length !== 2 || state.axes.some(axis => axis !== expected) ||
+            state.pressed !== String(locale === 'en')) {
+          throw new Error('Mobile locale regression: ' + JSON.stringify({width, locale, state}));
+        }
+        await auditCurrentState('mobile ' + width + 'px ' + locale);
+      }
+    }
+    console.log('Mobile RU/EN layout, chart axes and accessibility passed at 320, 375 and 390px.');
+
     if (pageErrors.length) throw new Error('Browser runtime errors: ' + JSON.stringify(pageErrors));
     console.log('Responsive viewport and WCAG 2.2 AA baseline:', JSON.stringify(viewportResults));
     console.log('Validation-error accessibility audits:', JSON.stringify({ transactionErrorAudit, addressErrorAudit }));
