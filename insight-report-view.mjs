@@ -46,6 +46,7 @@ function validateReport(report) {
   for (const key of ['loaded','incoming','outgoing','self','unknown']) {
     if (!Number.isSafeInteger(report.summary[key]) || report.summary[key] < 0) throw new TypeError('Invalid report summary');
   }
+  if (['incoming','outgoing','self','unknown'].reduce((sum,key)=>sum+BigInt(report.summary[key]),0n) !== BigInt(report.summary.loaded)) throw new TypeError('Inconsistent report summary');
 }
 
 export function reportLines(report, locale = 'ru') {
