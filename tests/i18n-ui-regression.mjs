@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { en, ru } from '../i18n.mjs';
+import { en, ru, translateRuntime } from '../i18n.mjs';
 
 assert.deepEqual(Object.keys(en).sort(), Object.keys(ru).sort(), 'RU and EN dictionaries must have identical keys');
 for (const [locale, dictionary] of Object.entries({ en, ru })) {
@@ -14,6 +14,11 @@ assert.equal(en.txButton, 'Check transaction');
 assert.equal(ru.txButton, 'Проверить транзакцию');
 assert.equal(en.security.includes('wallet'), true);
 assert.equal(ru.security.includes('кошелёк'), true);
+assert.equal(translateRuntime('Выполнена', 'en'), 'Successful');
+assert.equal(translateRuntime('Не выполнена', 'en'), 'Failed');
+assert.equal(translateRuntime('Блок № 123', 'en'), 'Block # 123');
+assert.equal(translateRuntime('Showing the first 2 of 5 events.', 'ru'), 'Показаны первые 2 из 5 событий.');
+
 
 const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
 const moduleSource = await readFile(new URL('../i18n.mjs', import.meta.url), 'utf8');
