@@ -6,6 +6,11 @@ export function openSandboxLedger(path) {
  db.exec("CREATE TABLE IF NOT EXISTS invoices (id TEXT PRIMARY KEY, payload TEXT NOT NULL, payment_hash TEXT UNIQUE)");
  db.exec('CREATE TABLE IF NOT EXISTS sandbox_entitlements (invoice_id TEXT PRIMARY KEY, activated_at INTEGER NOT NULL)');
  return {
+  belongsToPayer(id,verifiedPayer) {
+   if(typeof verifiedPayer!=='string'||!/^0x[0-9a-f]{40}$/i.test(verifiedPayer)) return false;
+   const row=db.prepare('SELECT payload FROM invoices WHERE id=?').get(id);
+   return !!row && JSON.parse(row.payload).payer===verifiedPayer.toLowerCase();
+  },
   isActivated(id) { return !!db.prepare('SELECT invoice_id FROM sandbox_entitlements WHERE invoice_id=?').get(id); },
   add(invoice) {
    if(invoice.mode!=='sandbox'||invoice.chainId!==11155111||invoice.status!=='pending') throw new Error('Invalid sandbox invoice');
