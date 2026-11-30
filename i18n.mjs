@@ -11,6 +11,15 @@ addressTitle:"Sepolia address lookup", addressIntro:"View the test ETH balance a
 marketTitle:"Market overview", refresh:"Refresh", marketIntro:"Current BTC and ETH quotes against the US dollar on Kraken spot markets. Prices may differ on other exchanges.", loading:"Loading…", marketAxisBack:"24 hours ago", marketAxisNow:"Now", marketHigh:"24h high", marketLow:"24h low", marketLoading:"Loading public market data…", marketDisclaimer:"For information only; not investment advice. Source:" , krakenApi:"public Kraken API ↗", searchDataTitle:"Search data:", searchData:"Your browser sends the public transaction hash or address through the Crypto Project 2026 (Render) server to Blockscout Sepolia and adds it to this page's URL. Anyone you share the link with can see that hash or address. Market quotes are fetched separately from Kraken without the lookup hash or address.", securityTitle:"Security:", security:"this site does not connect to a wallet, request secret phrases, or submit transactions.", switchLabel:"Переключить на русский"
 };
 const runtimeRuToEn = {
+"В поле суммы указано 0 ETH, но транзакция вызвала смарт-контракт. Это само по себе не означает, что других действий не было; конкретный эффект по этим полям определить нельзя.":"The amount field shows 0 ETH, but the transaction called a smart contract. This does not mean no other actions occurred; these fields alone cannot establish the specific effect.",
+"В поле суммы указан нулевой перевод ETH.":"The amount field shows a zero ETH transfer.",
+"Blockscout не вернул список событий переводов.":"Blockscout did not return a list of transfer events.",
+"Не указано в данных":"Not specified in data",
+"Ещё не включена":"Not yet included",
+"Токен не распознан":"Token not recognized",
+"Blockscout помечает как потенциально мошеннический":"Blockscout flags as potentially fraudulent",
+"Метка Blockscout scam не показана; это не подтверждает безопасность адреса":"No Blockscout scam label is shown; this does not establish address safety",
+"Источник данных отвечает слишком долго. Повторите запрос позже.":"The data source is taking too long to respond. Try again later.",
 "Не удалось определить":"Unable to determine",
 "Ожидает подтверждения":"Pending confirmation",
 "Выполнена":"Successful",
@@ -83,8 +92,6 @@ const runtimeRuToEn = {
 "Изменение за 24 ч недоступно":"24h change unavailable",
 "Время (UTC)":"Time (UTC)",
 "Цена, USD":"Price, USD",
-"Время (UTC)":"Time (UTC)",
-"Цена, USD":"Price, USD",
 "Получаем публичные рыночные данные…":"Loading public market data…",
 "Графики BTC и ETH построены по часовым свечам.":"BTC and ETH charts are based on hourly candles.",
 "График BTC построен; график ETH временно недоступен.":"BTC chart is ready; the ETH chart is temporarily unavailable.",
@@ -110,6 +117,22 @@ const runtimeRuToEn = {
 "Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.":"This report does not confirm address safety and is not financial advice."
 };
 const runtimeFragments = [
+["Селектор ","Selector "],
+[" (имя метода не расшифровано)"," (method name not decoded)"],
+["В поле суммы указано ","The amount field shows "],
+[" Получатель — смарт-контракт, вызван его метод."," The recipient is a smart contract whose method was called."],
+[" по текущей цене ETH)"," at the current ETH price)"],
+["В данных Blockscout: событий перевода — ","Blockscout data: transfer events — "],
+[" Часть событий могла быть опущена."," Some events may have been omitted."],
+["Blockscout помечает ","Blockscout flags "],
+[" этой транзакции как потенциально мошеннический адрес. Это внешняя метка источника, а не доказательство; проверьте контекст в обозревателе."," in this transaction as a potentially fraudulent address. This is an external source label, not proof; check the context in the explorer."],
+[" этой транзакции как потенциально мошеннический адрес. Метка источника не является доказательством."," in this transaction as a potentially fraudulent address. The source label is not proof."],
+["Не рассчитано: decimals недоступен (исходное значение: ","Not calculated: decimals unavailable (raw value: "],
+["Количество не удалось прочитать (исходное значение: ","Could not read amount (raw value: "],
+["Контракт ","Contract "],
+["Событие журнала № ","Log event # "],
+[" — часовые значения закрытия за последние примерно 24 часа"," — hourly closing prices over approximately the last 24 hours"],
+[". Показанные значения могут быть устаревшими.",". Displayed values may be outdated."],
 ["От: ","From: "],["Кому: ","To: "],["Токен: ","Token: "],["Количество: ","Amount: "],
 ["Показаны первые ","Showing the first "],[" из "," of "],[" событий."," events."],
 ["Показано ","Showing "],[" загруженных переводов"," loaded transfers"],[" загруженных транзакций"," loaded transactions"],
