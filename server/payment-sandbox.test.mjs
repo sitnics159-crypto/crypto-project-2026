@@ -57,3 +57,11 @@ test('payer-bound invoice rejects foreign or missing sender',()=>{
  await assert.rejects(service.confirm(null,'0x'+'a'.repeat(64)),/Invalid payment request/);
  assert.equal(calls,0);
  });
+
+test('payment service fails closed when RPC is unavailable',async()=>{
+ const {createSandboxPaymentService}=await import('./payment-service.mjs');
+ let settlements=0;
+ const service=createSandboxPaymentService({endpoint:'https://rpc.example',ledger:{settle(){settlements++;}},fetcher:async()=>({ok:false,status:503})});
+ await assert.rejects(service.confirm('invoice','0x'+'a'.repeat(64)),/RPC unavailable/);
+ assert.equal(settlements,0);
+});
