@@ -10,18 +10,175 @@ txLabel:"Transaction hash", txButton:"Check transaction", txHint:"Public Sepolia
 addressTitle:"Sepolia address lookup", addressIntro:"View the test ETH balance and recent public transactions for an address.", addressLabel:"Public address", addressButton:"Check address", addressHint:"Sepolia test network only. You can save the lookup link; no wallet is needed.", loadingAddress:"Looking up address and recent transactions…", balance:"Sepolia ETH balance", type:"Type", tokens:"Tokens", scamLabel:"Blockscout label", tokenBalances:"ERC-20 token balances", loadBalances:"Load balances", recentTx:"Recent transactions", loadMoreTx:"Show more transactions", recentTransfers:"Recent token transfers (ERC-20)", transferFilter:"Token transfer filter", all:"All", incoming:"Incoming", outgoing:"Outgoing", exportCsv:"Download CSV of loaded transfers", createReport:"Create analytics report", savePdf:"Save PDF", loadMoreTransfers:"Show more transfers", addressNote:"Data is provided by Blockscout Sepolia. No transactions means the explorer returned no recent activity for this address.", explorerAddress:"Open address in explorer ↗",
 marketTitle:"Market overview", refresh:"Refresh", marketIntro:"Current BTC and ETH quotes against the US dollar on Kraken spot markets. Prices may differ on other exchanges.", loading:"Loading…", marketAxisBack:"24 hours ago", marketAxisNow:"Now", marketHigh:"24h high", marketLow:"24h low", marketLoading:"Loading public market data…", marketDisclaimer:"For information only; not investment advice. Source:" , krakenApi:"public Kraken API ↗", searchDataTitle:"Search data:", searchData:"Your browser sends the public transaction hash or address through the Crypto Project 2026 (Render) server to Blockscout Sepolia and adds it to this page's URL. Anyone you share the link with can see that hash or address. Market quotes are fetched separately from Kraken without the lookup hash or address.", securityTitle:"Security:", security:"this site does not connect to a wallet, request secret phrases, or submit transactions.", switchLabel:"Переключить на русский"
 };
+const runtimeRuToEn = {
+"Не удалось определить":"Unable to determine",
+"Ожидает подтверждения":"Pending confirmation",
+"Выполнена":"Successful",
+"Не выполнена":"Failed",
+"В блоке · статус не определён":"Included in block · status unknown",
+"Не указан в данных":"Not provided in data",
+"Создание смарт-контракта":"Contract creation",
+"Перевод токена":"Token transfer",
+"Вызов смарт-контракта":"Smart contract call",
+"Перевод ETH":"ETH transfer",
+"Транзакция на адрес":"Transaction to address",
+"Метод не определён":"Method not identified",
+"Не применимо":"Not applicable",
+"Транзакция включена в блок и отмечена источником как выполненная.":"The transaction is included in a block and marked as successful by the data source.",
+"Транзакция включена в блок, но источник отмечает её как неуспешную.":"The transaction is included in a block, but the data source marks it as failed.",
+"Транзакция найдена, но пока не включена в блок.":"The transaction was found but has not yet been included in a block.",
+"Транзакция включена в блок, но данных недостаточно, чтобы определить результат.":"The transaction is included in a block, but there is not enough data to determine its outcome.",
+"Сумма ETH в полученных данных не указана.":"The ETH amount was not provided in the returned data.",
+"Сумму ETH не удалось прочитать.":"Could not read the ETH amount.",
+"Причину неуспешного выполнения эти сведения не устанавливают.":"These details do not establish the reason for the failed execution.",
+"Количество не указано источником":"Amount not provided by the source",
+"ERC-20 токен не опознан":"Unrecognized ERC-20 token",
+"Введите хеш транзакции.":"Enter a transaction hash.",
+"Проверьте формат: хеш должен начинаться с 0x и содержать 64 шестнадцатеричных символа.":"Check the format: the hash must start with 0x and contain 64 hexadecimal characters.",
+"Источник данных отвечает слишком долго. Попробуйте повторить запрос.":"The data source is taking too long to respond. Please try again.",
+"Транзакция с таким хешем не найдена в Sepolia. Проверьте хеш или повторите поиск позже.":"No transaction with this hash was found on Sepolia. Check the hash or try again later.",
+"Слишком много запросов к источнику данных. Подождите немного и повторите.":"Too many requests to the data source. Wait a moment and try again.",
+"Источник вернул неполные данные. Попробуйте повторить запрос позже.":"The data source returned incomplete data. Please try again later.",
+"Не удалось связаться с источником данных. Проверьте соединение и повторите запрос.":"Could not reach the data source. Check your connection and try again.",
+"Открыть транзакцию":"Open transaction",
+"Внутренний перевод":"Internal transfer",
+"Исходящий перевод":"Outgoing transfer",
+"Входящий перевод":"Incoming transfer",
+"Перевод с участием адреса":"Address-related transfer",
+"Ожидает включения в блок":"Pending block inclusion",
+"Номер события не предоставлен":"Event number not provided",
+"Переводы ERC-20 не найдены.":"No ERC-20 transfers found.",
+"Для этого фильтра переводы не найдены.":"No transfers found for this filter.",
+"Загружаем переводы…":"Loading transfers…",
+"Запрос выполняется слишком долго. Повторите выбор фильтра.":"The request is taking too long. Try selecting the filter again.",
+"Blockscout ограничил частоту запросов. Попробуйте ещё раз чуть позже.":"Blockscout rate-limited the request. Please try again shortly.",
+"Не удалось загрузить переводы для выбранного фильтра. Повторите запрос.":"Could not load transfers for the selected filter. Please try again.",
+"Загружаем…":"Loading…",
+"Запрос выполняется слишком долго. Нажмите «Показать ещё» для повтора.":"The request is taking too long. Select “Show more” to retry.",
+"Не удалось загрузить следующую страницу переводов. Нажмите для повтора.":"Could not load the next page of transfers. Select to retry.",
+"Показать ещё переводы":"Show more transfers",
+"Включена в блок":"Included in block",
+"Блок ещё не назначен":"Block not yet assigned",
+"Недавние транзакции не найдены.":"No recent transactions found.",
+"Загружаем следующую страницу…":"Loading the next page…",
+"Запрос выполняется слишком долго. Нажмите «Показать ещё транзакции» для повтора.":"The request is taking too long. Select “Show more transactions” to retry.",
+"Не удалось загрузить следующую страницу. Нажмите для повтора.":"Could not load the next page. Select to retry.",
+"Показать ещё транзакции":"Show more transactions",
+"Введите адрес Sepolia: 0x и 40 шестнадцатеричных символов.":"Enter a Sepolia address: 0x followed by 40 hexadecimal characters.",
+"Запрос выполняется слишком долго. Повторите поиск адреса для загрузки этого раздела.":"The request is taking too long. Search for the address again to load this section.",
+"Не удалось загрузить этот раздел. Повторите поиск адреса.":"Could not load this section. Search for the address again.",
+"Blockscout ограничил частоту запросов для этого раздела. Повторите поиск адреса позже.":"Blockscout rate-limited this section. Search for the address again later.",
+"Источник вернул неполные данные для этого раздела. Повторите поиск адреса.":"The data source returned incomplete data for this section. Search for the address again.",
+"Источник вернул некорректные данные для этого раздела. Повторите поиск адреса.":"The data source returned invalid data for this section. Search for the address again.",
+"Смарт-контракт":"Smart contract",
+"Обычный адрес":"Standard address",
+"есть токены":"tokens present",
+"есть переводы токенов":"token transfers present",
+"не обнаружены обозревателем":"not detected by the explorer",
+"Обзор адреса готов.":"Address overview is ready.",
+"Адрес не найден в Sepolia. Проверьте ввод.":"Address not found on Sepolia. Check the input.",
+"Слишком много запросов. Подождите и повторите.":"Too many requests. Wait and try again.",
+"Источник вернул неполные данные. Попробуйте позже.":"The data source returned incomplete data. Please try again later.",
+"Не удалось получить данные Blockscout. Проверьте соединение и повторите.":"Could not retrieve Blockscout data. Check your connection and try again.",
+"Изменение за 24 ч недоступно":"24h change unavailable",
+"Время (UTC)":"Time (UTC)",
+"Цена, USD":"Price, USD",
+"Получаем публичные рыночные данные…":"Loading public market data…",
+"Графики BTC и ETH построены по часовым свечам.":"BTC and ETH charts are based on hourly candles.",
+"График BTC построен; график ETH временно недоступен.":"BTC chart is ready; the ETH chart is temporarily unavailable.",
+"График ETH построен; график BTC временно недоступен.":"ETH chart is ready; the BTC chart is temporarily unavailable.",
+"Графики BTC и ETH временно недоступны.":"BTC and ETH charts are temporarily unavailable.",
+"Изменение за 24 ч рассчитано относительно первой доступной часовой свечи в интервале запроса.":"The 24h change is calculated against the first available hourly candle in the requested interval.",
+"Данные для расчёта изменения за 24 ч временно недоступны.":"Data for calculating the 24h change is temporarily unavailable.",
+"Источник отвечает слишком долго. Нажмите «Обновить» для повтора.":"The source is taking too long to respond. Select “Refresh” to retry.",
+"Слишком много запросов к источнику. Подождите и повторите.":"Too many requests to the source. Wait and try again.",
+"Не удалось получить котировки. Нажмите «Обновить» для повтора.":"Could not retrieve quotes. Select “Refresh” to retry.",
+"Ethereum Sepolia — тестовая сеть, не реальные финансовые активы":"Ethereum Sepolia is a test network, not real financial assets",
+"Источник: Blockscout":"Source: Blockscout",
+"Дата формирования (UTC): ":"Generated at (UTC): ",
+"Фильтр: ":"Filter: ",
+"Загружено записей: ":"Records loaded: ",
+"Входящие: ":"Incoming: ",
+"Исходящие: ":"Outgoing: ",
+"Переводы на собственный адрес: ":"Self-transfers: ",
+"Не классифицировано: ":"Unclassified: ",
+"Есть дополнительные страницы.":"More pages are available.",
+"Источник не указал следующую страницу.":"The source did not provide a next page.",
+"Анализ только загруженных записей выбранного фильтра, не всей истории адреса.":"Analysis covers only the loaded records for the selected filter, not the full address history.",
+"Отчёт не подтверждает безопасность адреса и не является финансовой рекомендацией.":"This report does not confirm address safety and is not financial advice."
+};
+const runtimeFragments = [
+["От: ","From: "],["Кому: ","To: "],["Токен: ","Token: "],["Количество: ","Amount: "],
+["Показаны первые ","Showing the first "],[" из "," of "],[" событий."," events."],
+["Показано ","Showing "],[" загруженных переводов"," loaded transfers"],[" загруженных транзакций"," loaded transactions"],
+[" · есть следующая страница"," · next page available"],[" · доступна следующая страница"," · next page available"],
+["Блок № ","Block # "],["Сумма: ","Amount: "],["Обновлено ","Updated "],
+[" Последние успешные данные: "," Last successful data: "],["Файл готов: ","File ready: "],
+[" загруженных переводов ("," loaded transfers ("],["входящие","incoming"],["исходящие","outgoing"],
+["отправитель","sender"],["получатель","recipient"],["отправителя","sender"],["получателя","recipient"],
+["Blockscout также обнаружил ","Blockscout also detected "],
+[" записей о переводе токенов."," token transfer records."],
+["Количество не удалось прочитать. Исходное значение: ","Could not read the amount. Raw value: "],
+["Не удалось определить количество токенов: Blockscout не вернул decimals. Исходное значение: ","Could not determine the token amount: Blockscout did not return decimals. Raw value: "],
+["Количество не указано источником","Amount not provided by the source"]
+];
+function translateRuntime(value, target) {
+  if (target === "en") {
+    if (Object.hasOwn(runtimeRuToEn, value)) return runtimeRuToEn[value];
+    let result = value;
+    for (const [from, to] of runtimeFragments) result = result.split(from).join(to);
+    return result;
+  }
+  const reverse = Object.fromEntries(Object.entries(runtimeRuToEn).map(([from,to]) => [to,from]));
+  if (Object.hasOwn(reverse, value)) return reverse[value];
+  let result = value;
+  for (const [from, to] of [...runtimeFragments].reverse()) result = result.split(to).join(from);
+  return result;
+}
 if (typeof document !== "undefined") {
 const button=document.getElementById("locale-toggle");
 let locale="ru";
+function translateDynamicText(root=document.body) {
+  const walker=document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes=[];
+  while(walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const parent=node.parentElement;
+    if (!parent || parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) continue;
+    const translated=translateRuntime(node.nodeValue,locale);
+    if (translated!==node.nodeValue) node.nodeValue=translated;
+  }
+}
 function apply(next){
  locale=next; const dict=locale==="en"?en:ru; document.documentElement.lang=locale;
  document.querySelectorAll("[data-i18n]").forEach(node=>{const key=node.dataset.i18n;if(Object.hasOwn(dict,key))node.textContent=dict[key];});
  document.querySelectorAll("[data-i18n-placeholder]").forEach(node=>{const key=node.dataset.i18nPlaceholder;if(Object.hasOwn(dict,key))node.setAttribute("placeholder",dict[key]);});
-  document.querySelectorAll("[data-i18n-aria-label]").forEach(node=>{const key=node.dataset.i18nAriaLabel;if(Object.hasOwn(dict,key))node.setAttribute("aria-label",dict[key]);});
+ document.querySelectorAll("[data-i18n-aria-label]").forEach(node=>{const key=node.dataset.i18nAriaLabel;if(Object.hasOwn(dict,key))node.setAttribute("aria-label",dict[key]);});
+ translateDynamicText();
  document.title=locale==="en"?"Sepolia Transaction Lookup — Crypto Project 2026":"Проверка транзакции Sepolia — Crypto Project 2026";
  button.textContent=locale==="en"?"RU":"EN";button.setAttribute("aria-label",dict.switchLabel);button.setAttribute("aria-pressed",String(locale==="en"));
 }
+const observer=new MutationObserver(records=>{
+ for (const record of records) {
+   if (record.type==="characterData") {
+     const node=record.target,parent=node.parentElement;
+     if(parent&&!parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) {
+       const translated=translateRuntime(node.nodeValue,locale);
+       if(translated!==node.nodeValue) node.nodeValue=translated;
+     }
+   }
+   for (const added of record.addedNodes||[]) {
+     if(added.nodeType===Node.TEXT_NODE) {
+       const parent=added.parentElement;
+       if(parent&&!parent.closest("[data-i18n], #locale-toggle, script, style, noscript")) {
+         const translated=translateRuntime(added.nodeValue,locale);
+         if(translated!==added.nodeValue) added.nodeValue=translated;
+       }
+     } else if(added.nodeType===Node.ELEMENT_NODE && !added.closest("[data-i18n], #locale-toggle, script, style, noscript")) translateDynamicText(added);
+   }
+ }
+});
+observer.observe(document.body,{subtree:true,childList:true,characterData:true});
 button.addEventListener("click",()=>apply(locale==="ru"?"en":"ru"));apply("ru");
-
 }
-export {ru,en};
+export {ru,en,translateRuntime};
