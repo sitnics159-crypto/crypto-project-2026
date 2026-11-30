@@ -19,7 +19,7 @@ const transfer = {
   token: { address_hash: token, symbol: 'TEST' }, total: { value: '1234567' }
 };
 const mocks = new Map([
-  ['/transactions/' + hash, { hash, status: 'ok', block_number: 100, fee: { value: '21000000000000' } }],
+  ['/transactions/' + hash, { hash, status: 'ok', block_number: 100, timestamp: '2026-11-24T10:09:00Z', fee: { value: '21000000000000' } }],
   [addresses, { hash: address, coin_balance: '1000000000000000000' }],
   [addresses + '/transactions', { items: [{ hash, status: 'ok', block_number: 100 }], next_page_params: null }],
   [addresses + '/token-transfers', { items: [transfer], next_page_params: { block_number: 100, index: 0, items_count: 1 } }],
@@ -87,14 +87,18 @@ try {
   await page.locator('#result').waitFor();
   assert.equal(await page.locator('#r-hash').innerText(), hash);
   assert.equal(await page.locator('#r-fee').innerText(), '0.000021 ETH');
+  const russianTransactionTime = await page.locator('#r-time').innerText();
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
   assert.equal(await page.locator('#result h2').innerText(), 'Transaction details');
   await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Successful');
+  await page.waitForFunction(() => document.querySelector('#r-time')?.textContent !== '');
+  assert.notEqual(await page.locator('#r-time').innerText(), russianTransactionTime);
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
   assert.equal(await page.locator('#result h2').innerText(), 'Данные транзакции');
   await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Выполнена');
+  assert.equal(await page.locator('#r-time').innerText(), russianTransactionTime);
 
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
