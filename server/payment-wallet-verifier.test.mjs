@@ -31,3 +31,17 @@ test('server session rotates and binds payments to genuine signer',async()=>{
  assert.equal(await s.confirm(authenticated,'invoice','hash'),false);
  assert.equal(calls,1);
 });
+
+test('wallet cookies are secure, host-only and reject ambiguous values',async()=>{
+ const {sessionCookie,clearSessionCookie,readSessionCookie}=await import('./payment-session-cookie.mjs');
+ const id='a'.repeat(64),name='__Host-wallet_session';
+ const cookie=sessionCookie(id);
+ for(const attr of ['Path=/','Secure','HttpOnly','SameSite=Strict','Max-Age=900']) assert.ok(cookie.split('; ').includes(attr));
+ assert.ok(!/domain=/i.test(cookie));
+ assert.equal(readSessionCookie('other=1; '+name+'='+id),id);
+ assert.equal(readSessionCookie(name+'='+id+'; '+name+'='+id),null);
+ assert.equal(readSessionCookie(name+'=invalid'),null);
+ assert.equal(readSessionCookie(undefined),null);
+ assert.throws(()=>sessionCookie('bad'));
+ assert.ok(clearSessionCookie().includes('Max-Age=0'));
+});
