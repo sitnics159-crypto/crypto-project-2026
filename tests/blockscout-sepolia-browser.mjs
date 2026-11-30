@@ -31,7 +31,8 @@ const mocks = new Map([
 ]);
 const preview = buildProPreview(
   readFileSync(new URL('../index.html', import.meta.url), 'utf8'),
-  readFileSync(new URL('../token-balances.mjs', import.meta.url), 'utf8')
+  readFileSync(new URL('../token-balances.mjs', import.meta.url), 'utf8'),
+  readFileSync(new URL('../i18n.mjs', import.meta.url), 'utf8')
 );
 let time = 0;
 const server = createSepoliaHttpServer({
@@ -64,6 +65,9 @@ try {
   assert.equal((await fetch(balanceUrl, { method: 'POST' })).status, 405);
   assert.equal((await fetch(balanceUrl + '?apikey=client')).status, 400);
   assert.equal((await fetch(origin + '/unknown')).status, 404);
+  const localeModule = await fetch(origin + '/i18n.mjs');
+  assert.match(localeModule.headers.get('content-type'), /^text\\/javascript/);
+  assert.equal(await localeModule.text(), preview.localeModule);
   const module = await fetch(origin + '/token-balances.mjs');
   assert.match(module.headers.get('content-type'), /^text\/javascript/);
   assert.equal(module.headers.get('x-content-type-options'), 'nosniff');
@@ -83,6 +87,12 @@ try {
   await page.locator('#result').waitFor();
   assert.equal(await page.locator('#r-hash').innerText(), hash);
   assert.equal(await page.locator('#r-fee').innerText(), '0.000021 ETH');
+  await page.locator('#locale-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#result h2').innerText(), 'Transaction details');
+  await page.locator('#locale-toggle').click();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
+  assert.equal(await page.locator('#result h2').innerText(), 'Данные транзакции');
 
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
