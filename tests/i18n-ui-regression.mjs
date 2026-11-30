@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { en, ru } from '../i18n.mjs';
 
 assert.deepEqual(Object.keys(en).sort(), Object.keys(ru).sort(), 'RU and EN dictionaries must have identical keys');
@@ -20,6 +21,8 @@ const referenced = [...html.matchAll(/data-i18n="([^"]+)"/g)].map(match => match
 for (const key of referenced) assert.ok(Object.hasOwn(en, key), `Missing translation for data-i18n="${key}"`);
 assert.match(html, /id="locale-toggle"/);
 assert.match(html, /src="\.\/i18n\.mjs" integrity="sha256-/);
-assert.match(html, /script-src 'self'/);
+const moduleHash = 'sha256-' + createHash('sha256').update(moduleSource).digest('base64');
+assert.match(html, new RegExp(moduleHash.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\assert.match(html, /script-src 'self'/);')));
+assert.doesNotMatch(html.match(/script-src ([^;]+)/)?.[1] ?? '', /'self'/);
 assert.doesNotMatch(moduleSource, /innerHTML/);
 console.log('RU/EN interface localization regression checks passed');
