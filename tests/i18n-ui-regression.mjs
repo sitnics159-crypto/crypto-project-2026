@@ -60,3 +60,32 @@ assert.ok(html.includes(moduleHash), 'CSP and SRI must authorize the exact local
 assert.doesNotMatch(html.match(/script-src ([^;]+)/)?.[1] ?? '', /'self'/);
 assert.doesNotMatch(moduleSource, /innerHTML/);
 console.log('RU/EN interface localization regression checks passed');
+
+const { runInNewContext } = await import('node:vm');
+const marketScript = html.match(/function renderMarketStatus\(\)\{[\s\S]*?\n\}\n/)[0];
+const marketStatus = { textContent: '' };
+const context = { marketStatus, document: { documentElement: { lang: 'ru' } }, lastMarketSuccessAt: new Date('2026-11-30T08:00:00Z'), marketState: {} };
+for (const state of [
+ {kind:'loading'}, {kind:'success',btcChartReady:true,ethChartReady:true,changesReady:true},
+ {kind:'success',btcChartReady:false,ethChartReady:true,changesReady:false},
+ {kind:'success',btcChartReady:true,ethChartReady:false,changesReady:false},
+ {kind:'success',btcChartReady:false,ethChartReady:false,changesReady:false},
+ {kind:'timeout'}, {kind:'rate-limit'}, {kind:'error'}
+]) {
+ context.marketState = state;
+ context.document.documentElement.lang = 'ru';
+ runInNewContext(marketScript+'renderMarketStatus();', context);
+ const russian = marketStatus.textContent;
+ assert.match(russian, /[А-Яа-яЁё]/);
+ context.document.documentElement.lang = 'en';
+ runInNewContext(marketScript+'renderMarketStatus();', context);
+ assert.doesNotMatch(marketStatus.textContent, /[А-Яа-яЁё]/);
+ assert.notEqual(marketStatus.textContent, russian);
+ context.document.documentElement.lang = 'ru';
+ runInNewContext(marketScript+'renderMarketStatus();', context);
+ assert.equal(marketStatus.textContent, russian);
+}
+assert.match(html, /id="market-status"[^>]*translate="no"/);
+const inlineScript = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+assert.ok(html.includes('sha256-'+createHash('sha256').update(inlineScript).digest('base64')));
+console.log('Market status RU/EN round-trip checks passed');
