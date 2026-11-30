@@ -103,3 +103,15 @@ test('payer-scoped confirmation denies foreign and missing payer before RPC',asy
  assert.equal(ledger.belongsToPayer(invoice.id,invoice.payer),true);assert.equal(calls,0);assert.equal(ledger.isActivated(invoice.id),false);
  }finally{ledger.close();}
 });
+
+test('wallet challenge binds session, expires and cannot be replayed',async()=>{
+ const {createWalletChallenges}=await import('./payment-wallet-challenge.mjs');
+ let now=1000,calls=0;const payer='0x'+'a'.repeat(40),sig='0x'+'b'.repeat(130);
+ const challenges=createWalletChallenges({origin:'https://example.com',clock:()=>now,verifySignature:async()=>{calls++;return payer;}});
+ const a=challenges.issue(payer,'session');
+ assert.equal(await challenges.consume(a.nonce,sig,'foreign'),null);assert.equal(calls,0);
+ assert.equal(await challenges.consume(a.nonce,sig,'session'),payer);
+ assert.equal(await challenges.consume(a.nonce,sig,'session'),null);
+ const b=challenges.issue(payer,'session');now=b.expiresAt;
+ assert.equal(await challenges.consume(b.nonce,sig,'session'),null);assert.equal(calls,1);
+});
