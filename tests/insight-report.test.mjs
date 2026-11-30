@@ -78,3 +78,10 @@ test('rejects inconsistent report totals', () => {
   const report = createReportSnapshot(snapshotInput);
   for (const loaded of [0,2]) assert.throws(() => reportLines({...report,summary:{...report.summary,loaded}}), /Inconsistent report summary/);
 });
+
+import { directionPercentages } from '../insight-report.mjs';
+test('direction percentages use all loaded records as denominator', () => {
+  assert.deepEqual(directionPercentages({loaded:4,incoming:2,outgoing:1,self:0,unknown:1}),{incoming:50,outgoing:25,self:0,unknown:25});
+  assert.deepEqual(directionPercentages({loaded:0,incoming:0,outgoing:0,self:0,unknown:0}),{incoming:null,outgoing:null,self:null,unknown:null});
+  assert.throws(()=>directionPercentages({loaded:1,incoming:2,outgoing:0,self:0,unknown:0}),TypeError);
+});
