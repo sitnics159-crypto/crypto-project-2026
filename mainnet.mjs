@@ -23,7 +23,7 @@ $('csv').addEventListener('click',()=>{
  const rows=selectedTransfers(s);if(!rows.length)return;
  const header=['transaction_hash','log_index','from','to','amount_raw','decimals','token_symbol'];
  const csv=[header,...rows.map(t=>[t.transaction_hash,t.log_index,t.from?.hash,t.to?.hash,t.total?.value,t.total?.decimals??t.token?.decimals,t.token?.symbol])].map(row=>row.map(csvCell).join(',')).join('\r\n');
- const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+ const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='mainnet-'+s.q+'-'+$('transfer-filter').value+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 async function page(s){const p=s.next?new URLSearchParams(s.next).toString():'';const data=await get(s.path+'/token-transfers'+(p?'?'+p:''),s.signal);if(state!==s)return;if(!Array.isArray(data.items))throw Error('Incomplete transfers');s.items.push(...data.items);s.next=data.next_page_params||null;refreshTransfers(s);$('more').hidden=!s.next}
