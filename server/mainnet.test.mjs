@@ -33,3 +33,14 @@ test('HTTP routes isolate Mainnet and Sepolia',async()=>{
  assert.equal((await fetch(base+'/api/mainnet'+path,{method:'POST'})).status,405);
  }finally{server.close();await once(server,'close');}
 });
+
+test('shared HTTP quota across networks',async()=>{
+ const mock=async()=>Response.json({ok:true});
+ const server=createSepoliaHttpServer({apiKey:'test',fetchUpstream:mock,mainnet:{enabled:true,apiKey:'test',fetchUpstream:mock}});
+ server.listen(0,'127.0.0.1'); await once(server,'listening');
+ try {const base='http://127.0.0.1:'+server.address().port;
+ const results=await Promise.all(Array.from({length:6},(_,i)=>fetch(base+'/api/'+(i%2?'mainnet':'sepolia')+path)));
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,200,200,200,200,429]);
+ await Promise.all(results.map(r=>r.text()));
+ }finally{server.close();await once(server,'close');}
+});

@@ -8,8 +8,10 @@ import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
 
 export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
-  const handle = createBlockscoutHandler(options);
-  const handleMainnet = createMainnetHandler(mainnet);
+  let starts = [];
+  const reserveStart = () => { const now = (options.now ?? Date.now)(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
+  const handle = createBlockscoutHandler({ ...options, reserveStart });
+  const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   return createServer(async (incoming, outgoing) => {
     if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
@@ -76,7 +78,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() } });
+  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
