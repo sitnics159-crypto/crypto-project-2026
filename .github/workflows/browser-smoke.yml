@@ -45,6 +45,9 @@ jobs:
           done
           cat /tmp/preview-server.log
           exit 1
+      - name: Mainnet browser regression
+        run: node tests/mainnet-browser.cjs
+
       - name: Check the reserve preview without Kraken
         if: github.event_name == 'workflow_dispatch' || github.head_ref == 'release/snapshot-without-kraken-2026-11-27'
         run: |
