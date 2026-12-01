@@ -322,7 +322,7 @@ async function loadMoreTokenTransfers(){
  const requestAddress=tokenTransferAddress,requestId=++tokenTransferGeneration,nextPage={...tokenTransferNext};
  const controller=new AbortController();if(tokenTransferController)tokenTransferController.abort();tokenTransferController=controller;
  tokenTransferLoading=true;clearInsightReport();tokenTransferLoadError='';tokenLoadMore.disabled=true;tokenLoadMore.textContent='Загружаем…';
- const params=new URLSearchParams(nextPage);params.set('type','ERC-20');if(tokenTransferFilter!=='all')params.set('filter',tokenTransferFilter==='incoming'?'to':'from');
+ const params=new URLSearchParams();for(const [key,value] of Object.entries(nextPage))if(value!==null&&value!==undefined)params.set(key,String(value));params.set('type','ERC-20');if(tokenTransferFilter!=='all')params.set('filter',tokenTransferFilter==='incoming'?'to':'from');
  const timeout=setTimeout(()=>controller.abort(),15000);
  try{
   const response=await fetch(ADDRESS_API+encodeURIComponent(requestAddress)+'/token-transfers?'+params.toString(),{headers:{Accept:'application/json'},signal:controller.signal});
@@ -386,7 +386,7 @@ async function loadMoreAddressTx(){
  const requestAddress=addressTxCurrent,requestId=++addressTxGeneration,nextPage=addressTxNext;
  const controller=new AbortController();if(addressTxController)addressTxController.abort();addressTxController=controller;
  addressTxLoading=true;addressTxLoadMore.disabled=true;addressTxLoadMore.textContent='Загружаем…';addressTxStatus.textContent='Загружаем следующую страницу…';
- const params=new URLSearchParams();for(const [key,value] of Object.entries(nextPage))if(value!==null&&value!==undefined)params.set(key,String(value));
+ const params=new URLSearchParams(nextPage);
  const timeout=setTimeout(()=>controller.abort(),15000);
  try{
   const response=await fetch(ADDRESS_API+encodeURIComponent(requestAddress)+'/transactions?'+params.toString(),{headers:{Accept:'application/json'},signal:controller.signal});
