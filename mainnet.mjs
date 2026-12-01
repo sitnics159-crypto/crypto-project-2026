@@ -8,7 +8,7 @@ function tokenAmount(t){const v=t.total?.value,d=t.total?.decimals??t.token?.dec
 function renderTransfers(items){for(const t of items){const li=document.createElement('li');li.textContent=[t.transaction_hash,t.from?.hash,t.to?.hash,tokenAmount(t),t.token?.symbol].filter(Boolean).join(' | ');$('transfers').append(li)}}
 function selectedTransfers(s){
  const f=$('transfer-filter').value,q=s.q.toLowerCase();
- return s.items.filter(t=>{const from=t.from?.hash?.toLowerCase(),to=t.to?.hash?.toLowerCase();return f==='all'||(f==='incoming'?to===q&&from!==q:from===q&&to!==q)});
+ return s.items.filter(t=>{const from=t?.from?.hash,to=t?.to?.hash;if(f==='all')return true;if(typeof from!=='string'||typeof to!=='string'||!addr.test(from)||!addr.test(to))return false;return (f==='incoming'?to.toLowerCase()===q&&from.toLowerCase()!==q:from.toLowerCase()===q&&to.toLowerCase()!==q)});
 }
 function refreshTransfers(s){
  const items=s.isAddress?selectedTransfers(s):s.items;
@@ -29,14 +29,14 @@ $('csv').addEventListener('click',()=>{
 async function page(s){const p=s.next?new URLSearchParams(s.next).toString():'';const data=await get(s.path+'/token-transfers'+(p?'?'+p:''),s.signal);if(state!==s)return;if(!Array.isArray(data.items))throw Error('Incomplete transfers');s.items.push(...data.items);s.next=data.next_page_params||null;refreshTransfers(s);$('more').hidden=!s.next}
 $('lookup').addEventListener('submit',async e=>{e.preventDefault();controller?.abort();controller=new AbortController();const signal=controller.signal,g=++generation,q=$('query').value.trim();state=null;$('transfer-controls').hidden=true;$('transfer-filter').value='all';$('csv').disabled=true;clearReport();$('details').hidden=true;$('transfers').replaceChildren();$('more').hidden=true;$('more').disabled=false;$('report').disabled=true;if(!addr.test(q)&&!hash.test(q)){$('status').textContent='Invalid address or transaction hash';return}const isAddress=addr.test(q),path=(isAddress?'addresses/':'transactions/')+q; $('status').textContent='Loading…';try{const d=await get(path,signal);if(g!==generation)return;if(d.hash?.toLowerCase()!==q.toLowerCase())throw Error('Unexpected response');$('summary').textContent=isAddress?['Address: '+d.hash,'Balance: '+eth(d.coin_balance),'Block: '+(d.block_number_balance_updated_at??'—')].join('\n'):['Transaction: '+d.hash,'Status: '+(d.status??'—'),'From: '+(d.from?.hash??'—'),'To: '+(d.to?.hash??'—'),'Value: '+eth(d.value),'Fee: '+eth(d.fee?.value),'Block: '+(d.block_number??'—'),'Time: '+(d.timestamp??'—')].join('\n');$('explorer').href='https://eth.blockscout.com/'+(isAddress?'address/':'tx/')+q;$('details').hidden=false;const s={path,items:[],next:null,signal,q,isAddress};state=s;$('transfer-controls').hidden=!isAddress;await page(s);if(state!==s)return;$('report').disabled=!isAddress;$('status').textContent='OK — Ethereum Mainnet'}catch(err){if(g===generation)$('status').textContent='Request failed: '+err.message}});
 $('more').addEventListener('click',async()=>{const s=state;if(!s?.next)return;clearReport();$('more').disabled=true;$('report').disabled=true;try{await page(s);if(state===s)$('report').disabled=!s.isAddress}catch(e){if(state===s)$('status').textContent='Request failed: '+e.message}finally{if(state===s)$('more').disabled=false}});
-$('report').addEventListener('click',()=>{const s=state;if(!s?.isAddress)return;const r=createReportSnapshot({address:s.q,transfers:s.items,filter:'all',hasMore:!!s.next,loading:false,error:'',generatedAt:new Date().toISOString(),network:'Ethereum Mainnet'});if(!r)return;$('report-text').textContent=['Ethereum Mainnet — real public blockchain data','Source: Blockscout','Address: '+r.address,'UTC: '+r.generatedAt,...Object.entries(r.summary).map(([k,v])=>k+': '+v),'More pages: '+r.hasMore,'Loaded records only; not financial advice.'].join('\n');$('report-panel').hidden=false});$('print').onclick=()=>window.print();
+$('report').addEventListener('click',()=>{const s=state;if(!s?.isAddress)return;const r=createReportSnapshot({address:s.q,transfers:s.items,filter:$('transfer-filter').value,hasMore:!!s.next,loading:false,error:'',generatedAt:new Date().toISOString(),network:'Ethereum Mainnet'});if(!r)return;$('report-text').textContent=['Ethereum Mainnet — real public blockchain data','Source: Blockscout','Address: '+r.address,'UTC: '+r.generatedAt,'Filter: '+r.filter,'Shown: '+selectedTransfers(s).length,...Object.entries(r.summary).map(([k,v])=>k+': '+v),'More pages: '+r.hasMore,'Loaded records only; not financial advice.'].join('\n');$('report-panel').hidden=false});$('print').onclick=()=>window.print();
 
 const language=$('language');
 const translations={
 ru:['Сеть','Sepolia — тестовая сеть','Язык','Реальные публичные данные. Только чтение. Не финансовый совет.','Адрес или хеш транзакции','Проверить','Данные','Ещё','Аналитический отчёт','Сохранить PDF'],
 en:['Network','Sepolia — test network','Language','Real public data. Read-only. Not financial advice.','Address or transaction hash','Check','Details','More','Analytical report','Save PDF']
 };
-const dynamicLabels={"Address":"Адрес","Balance":"Баланс","Block":"Блок","Transaction":"Транзакция","Status":"Статус","From":"Отправитель","To":"Получатель","Value":"Сумма","Fee":"Комиссия","Time":"Время","Source":"Источник","More pages":"Есть ещё страницы","loaded":"Загружено","incoming":"Входящие","outgoing":"Исходящие","self":"Собственные","unknown":"Неопределённые"};
+const dynamicLabels={"Filter":"Фильтр","Shown":"Показано","Address":"Адрес","Balance":"Баланс","Block":"Блок","Transaction":"Транзакция","Status":"Статус","From":"Отправитель","To":"Получатель","Value":"Сумма","Fee":"Комиссия","Time":"Время","Source":"Источник","More pages":"Есть ещё страницы","loaded":"Загружено","incoming":"Входящие","outgoing":"Исходящие","self":"Собственные","unknown":"Неопределённые"};
 const phrases={
 'Invalid address or transaction hash':'Некорректный адрес или хеш транзакции',
 'Loading…':'Загрузка…',
@@ -59,6 +59,7 @@ function translateDynamic(){
  const canonical=Object.keys(dynamicLabels).find(k=>k===key||dynamicLabels[k]===key);
  let v=value;
  if(canonical==='More pages')v=language.value==='ru'?({true:'Да',false:'Нет'}[value]||value):({'Да':'true','Нет':'false'}[value]||value);
+ if(canonical==='Filter')v=language.value==='ru'?({all:'Все',incoming:'Входящие',outgoing:'Исходящие'}[value]||value):({'Все':'all','Входящие':'incoming','Исходящие':'outgoing'}[value]||value);
  if(canonical==='Status')v=language.value==='ru'?({ok:'Успешно',error:'Ошибка'}[value]||value):({'Успешно':'ok','Ошибка':'error'}[value]||value);
  return canonical?(language.value==='ru'?dynamicLabels[canonical]:canonical)+': '+v:localPhrase(line);
  }).join('\n');
