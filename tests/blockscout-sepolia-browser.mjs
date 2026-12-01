@@ -13,6 +13,7 @@ const key = 'mock-server-key';
 const secondHash = '0x' + 'e'.repeat(64);
 const addresses = '/addresses/' + address;
 const paths = new Set();
+let txPageRequests = 0;
 const transfer = {
   transaction_hash: hash, log_index: 0, token_type: 'ERC-20',
   from: { hash: sender }, to: { hash: address },
@@ -21,7 +22,7 @@ const transfer = {
 const mocks = new Map([
   ['/transactions/' + hash, { hash, status: 'ok', block_number: 100, timestamp: '2026-11-24T10:09:00Z', fee: { value: '21000000000000' } }],
   [addresses, { hash: address, coin_balance: '1000000000000000000' }],
-  [addresses + '/transactions', { items: [{ hash, status: 'ok', block_number: 100 }], next_page_params: null }],
+  [addresses + '/transactions', { items: [{ hash, status: 'ok', block_number: 100 }], next_page_params: { block_number: 100, index: 0 } }],
   [addresses + '/token-transfers', { items: [transfer], next_page_params: { block_number: 100, index: 0, items_count: 1 } }],
   ['/tokens/' + token, { decimals: '6' }],
   [addresses + '/token-balances', [{
@@ -45,6 +46,12 @@ const server = createSepoliaHttpServer({
     const path = url.pathname.replace(/^\/11155111\/api\/v2/, '');
     assert.ok(mocks.has(path), 'Unexpected upstream route: ' + path);
     paths.add(path);
+    if (path === addresses + '/transactions' && url.searchParams.has('block_number')) {
+      assert.equal(url.searchParams.get('block_number'), '100');
+      assert.equal(url.searchParams.get('index'), '0');
+      txPageRequests++;
+      return Response.json({ items: [{ hash }, { hash: secondHash }], next_page_params: txPageRequests === 1 ? { index: 0, block_number: 100 } : null });
+    }
     if (path.endsWith('/token-transfers') && url.searchParams.has('block_number')) {
       assert.equal(url.searchParams.get('block_number'), '100');
       assert.equal(url.searchParams.get('index'), '0');
@@ -104,6 +111,15 @@ try {
   await page.locator('#address-submit').click();
   await page.locator('#address-result').waitFor();
   assert.equal(await page.locator('#a-hash').innerText(), address);
+  time = 1000;
+  const txMore = page.locator('#address-tx-load-more');
+  await txMore.click();
+  await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('Не удалось загрузить следующую страницу'));
+  assert.equal(txPageRequests, 1);
+  assert.equal(await page.locator('#address-transactions').getByText(secondHash, { exact: true }).count(), 0);
+  await txMore.click();
+  await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('2 из 2'));
+  assert.equal(txPageRequests, 2);
   const row = page.locator('#address-token-transfers .token-transfer');
   await row.getByText(/1\.234567 TEST/).waitFor();
   await page.locator('#locale-toggle').click();
@@ -123,7 +139,7 @@ try {
   assert.equal(await balance.innerText(), 'TEST · ' + token + ' · 123456789012.34567890123456789');
   assert.ok(bridgeRequests.some(url => url.pathname === '/api/sepolia' + addresses + '/token-balances'));
   assert.equal(paths.size, mocks.size);
-  assert.equal(bridgeRequests.length, mocks.size + 1);
+  assert.equal(bridgeRequests.length, mocks.size + 3);
   assert.ok(bridgeRequests.every(url => !url.searchParams.has('apikey') && !url.href.includes(key)));
   assert.ok(!(await page.content()).includes(key));
   assert.deepEqual(pageErrors, []);
