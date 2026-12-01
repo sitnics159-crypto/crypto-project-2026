@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
-export function createSepoliaHttpServer({ preview, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, walletHttp, ...options } = {}) {
   const handle = createBlockscoutHandler(options);
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   return createServer(async (incoming, outgoing) => {
@@ -14,6 +14,22 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
         outgoing.setHeader('Access-Control-Allow-Origin', 'https://sitnics159-crypto.github.io');
       }
+    }
+    if (walletHttp && incoming.url?.startsWith('/sandbox/')) {
+      try {
+        const chunks=[]; let size=0;
+        for await (const chunk of incoming) {
+          size+=chunk.length;
+          if(size>8192){outgoing.writeHead(413,{'cache-control':'no-store'}).end();return;}
+          chunks.push(chunk);
+        }
+        const body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+        const result=await walletHttp({method:incoming.method,path:incoming.url,headers:incoming.headers,body});
+        outgoing.writeHead(result.status,{...result.headers,'x-content-type-options':'nosniff'}).end(JSON.stringify(result.body));
+      } catch {
+        if(!outgoing.destroyed) outgoing.writeHead(400,{'cache-control':'no-store'}).end();
+      }
+      return;
     }
     if (incoming.method !== 'GET') {
       outgoing.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' }).end();
@@ -72,7 +88,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview });
+  let walletHttp;
+  if(process.env.PAYMENT_SANDBOX_ENABLED==='true'){
+    const {createWalletSessions}=await import('./payment-wallet-session.mjs');
+    const {createWalletSessionHttp}=await import('./payment-session-http.mjs');
+    const origin='https://crypto-project-2026.onrender.com';
+    const sessions=await createWalletSessions({origin});
+    walletHttp=createWalletSessionHttp({sessions,origin});
+  }
+  const server = createSepoliaHttpServer({ walletHttp, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
