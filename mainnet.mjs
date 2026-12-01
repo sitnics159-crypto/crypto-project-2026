@@ -16,7 +16,39 @@ const translations={
 ru:['Сеть','Sepolia — тестовая сеть','Язык','Реальные публичные данные. Только чтение. Не финансовый совет.','Адрес или хеш транзакции','Проверить','Данные','Ещё','Аналитический отчёт','Сохранить PDF'],
 en:['Network','Sepolia — test network','Language','Real public data. Read-only. Not financial advice.','Address or transaction hash','Check','Details','More','Analytical report','Save PDF']
 };
+const dynamicLabels={"Address":"Адрес","Balance":"Баланс","Block":"Блок","Transaction":"Транзакция","Status":"Статус","From":"Отправитель","To":"Получатель","Value":"Сумма","Fee":"Комиссия","Time":"Время","Source":"Источник","More pages":"Есть ещё страницы","loaded":"Загружено","incoming":"Входящие","outgoing":"Исходящие","self":"Собственные","unknown":"Неопределённые"};
+const phrases={
+'Invalid address or transaction hash':'Некорректный адрес или хеш транзакции',
+'Loading…':'Загрузка…',
+'OK — Ethereum Mainnet':'Успешно — Ethereum Mainnet',
+'Ethereum Mainnet — real public blockchain data':'Ethereum Mainnet — реальные публичные данные блокчейна',
+'Loaded records only; not financial advice.':'Только загруженные записи; не финансовый совет.',
+'Request failed: ':'Ошибка запроса: ',
+'Incomplete transfers':'Неполные данные переводов',
+'Unexpected response':'Неожиданный ответ сервера'
+};
+function localPhrase(s){for(const [en,ru] of Object.entries(phrases)){if(s===en||s===ru)return language.value==='ru'?ru:en;if(en==='Request failed: '&&(s.startsWith(en)||s.startsWith(ru)))return (language.value==='ru'?ru:en)+localPhrase(s.slice(s.startsWith(en)?en.length:ru.length))}return s}
+function translateDynamic(){
+ const status=$('status');status.textContent=localPhrase(status.textContent);
+ $('report-panel').querySelector('h2').textContent=language.value==='ru'?'Аналитический отчёт Crypto Insight':'Crypto Insight Report';
+ for(const id of ['summary','report-text']){
+ const el=$(id);
+ el.textContent=el.textContent.split('\n').map(line=>{
+ const i=line.indexOf(': ');if(i<0)return localPhrase(line);
+ const key=line.slice(0,i),value=line.slice(i+2);
+ const canonical=Object.keys(dynamicLabels).find(k=>k===key||dynamicLabels[k]===key);
+ let v=value;
+ if(canonical==='More pages')v=language.value==='ru'?({true:'Да',false:'Нет'}[value]||value):({'Да':'true','Нет':'false'}[value]||value);
+ if(canonical==='Status')v=language.value==='ru'?({ok:'Успешно',error:'Ошибка'}[value]||value):({'Успешно':'ok','Ошибка':'error'}[value]||value);
+ return canonical?(language.value==='ru'?dynamicLabels[canonical]:canonical)+': '+v:localPhrase(line);
+ }).join('\n');
+ }
+}
+const observer=new MutationObserver(()=>{observer.disconnect();translateDynamic();watchDynamic()});
+function watchDynamic(){for(const id of ['summary','report-text','status'])observer.observe($(id),{childList:true,characterData:true,subtree:true})}
+watchDynamic();
 function applyLanguage(){
+ observer.disconnect();translateDynamic();watchDynamic();
  const t=translations[language.value]||translations.ru;
  document.documentElement.lang=language.value;
  document.querySelector('nav').setAttribute('aria-label',t[0]);

@@ -17,6 +17,10 @@ const {chromium} = require('playwright');
  assert.match(await page.title(),/Sepolia/);
  await page.locator('#network-mainnet').click();
  await page.waitForURL('**/mainnet.html');
+ await page.locator('#language').selectOption('en');
+ await page.reload();
+ assert.equal(await page.locator('#language').inputValue(),'en');
+ assert.equal(await page.locator('#lookup button').innerText(),'Check');
  // A deliberately non-abortable mocked transport tests generation guards independently of cancellation.
  await page.evaluate(({a,b,h})=>{
   window.pendingOld=null;window.pendingPage=null;
@@ -41,6 +45,14 @@ const {chromium} = require('playwright');
  await page.locator('#report').click();
  const report=await page.locator('#report-text').innerText();
  assert.match(report,/Ethereum Mainnet/);assert.ok(report.includes(a));assert.match(report,/loaded: 1/);assert.match(report,/outgoing: 1/);
+ await page.locator('#language').selectOption('ru');
+ assert.match(await page.locator('#summary').innerText(),/Баланс: 1\.000000000000000001 ETH/);
+ assert.match(await page.locator('#report-text').innerText(),/Загружено: 1/);
+ assert.match(await page.locator('#report-text').innerText(),/Исходящие: 1/);
+ assert.match(await page.locator('#report-text').innerText(),/Есть ещё страницы: Да/);
+ assert.equal(await page.locator('#status').innerText(),'Успешно — Ethereum Mainnet');
+ await page.locator('#language').selectOption('en');
+ assert.equal(await page.locator('#report-text').innerText(),report);
  await page.locator('#print').click();assert.equal(await page.evaluate(()=>window.printCalls),1);
  await page.emulateMedia({media:'print'});
  assert.equal(await page.locator('#report-panel').isVisible(),true);
@@ -64,6 +76,12 @@ const {chromium} = require('playwright');
  await submit(h);await ready();
  assert.match(await page.locator('#summary').innerText(),/Fee: 0\.000000000000000001 ETH/);
  assert.equal(await page.locator('#report').isDisabled(),true);
+ await page.locator('#language').selectOption('ru');
+ assert.match(await page.locator('#summary').innerText(),/Комиссия: 0\.000000000000000001 ETH/);
+ await submit('invalid');
+ await page.waitForFunction(()=>document.querySelector('#status').textContent==='Некорректный адрес или хеш транзакции');
+ await page.locator('#language').selectOption('en');
+ assert.equal(await page.locator('#status').innerText(),'Invalid address or transaction hash');
  assert.deepEqual(errors,[]);
  console.log('Mainnet network navigation, exact ETH/ERC20, report, print PDF and stale lookup/pagination checks passed');
  }finally{await browser.close()}
