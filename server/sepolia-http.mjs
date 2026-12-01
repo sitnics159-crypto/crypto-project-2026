@@ -9,6 +9,7 @@ import { createMainnetHandler } from './blockscout-mainnet.mjs';
 
 export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
   let starts = [];
+  let active = 0;
   const reserveStart = () => { const now = (options.now ?? Date.now)(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
   const handle = createBlockscoutHandler({ ...options, reserveStart });
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
@@ -48,6 +49,11 @@ export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
       outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
       return;
     }
+    if (active >= 10) {
+      outgoing.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '2', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ error: 'Service busy' }));
+      return;
+    }
+    active++;
     const client = new AbortController();
     outgoing.once('close', () => {
       if (!outgoing.writableFinished) client.abort();
@@ -63,6 +69,8 @@ export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
     } catch {
       if (outgoing.destroyed) return;
       outgoing.writeHead(502, { 'cache-control': 'no-store' }).end();
+    } finally {
+      active--;
     }
   });
 }
