@@ -62,3 +62,18 @@ test('bounded JSON rejects oversized and invalid UTF-8 responses', async () => {
   await assert.rejects(readBoundedJson(new Response(new Uint8Array([255]))));
   await assert.rejects(readBoundedJson(new Response('{')));
 });
+
+test('client rate guard isolates clients and expires bounded state', async () => {
+  const { createClientRateGuard } = await import('../server/client-rate-guard.mjs');
+  let time = 0;
+  const allow = createClientRateGuard({now:()=>time,limit:2,windowMs:100,maxClients:2});
+  assert.equal(allow('a'),true);
+  assert.equal(allow('a'),true);
+  assert.equal(allow('a'),false);
+  assert.equal(allow('b'),true);
+  assert.equal(allow('c'),false);
+  assert.equal(allow(undefined),false);
+  time = 100;
+  assert.equal(allow('c'),true);
+  assert.equal(allow('a'),true);
+});
