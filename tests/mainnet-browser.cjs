@@ -29,6 +29,7 @@ const {chromium} = require('playwright');
    if(parts[2]!=='mainnet')throw Error('Wrong network');
    const json=x=>new Response(JSON.stringify(x),{headers:{'content-type':'application/json'}});
    if(parts[5]==='token-transfers'){
+    if(q===h&&u.search){if(u.searchParams.get('index')!=='1')throw Error('Unexpected transaction cursor');return json({items:[{transaction_hash:h,log_index:2}],next_page_params:null})}
     if(q===b&&u.search&&window.badCursor)return json({items:[],next_page_params:window.badCursor});
     if(q===b&&u.search&&window.duplicatePage)return json({items:[{transaction_hash:'0x'+h.slice(2).toUpperCase(),log_index:'0001'},{transaction_hash:h,log_index:2}],next_page_params:null});
     if(q===b&&u.search)return json(window.badPage?{items:[null],next_page_params:null}:{items:[],next_page_params:null});
@@ -117,6 +118,7 @@ const {chromium} = require('playwright');
  await page.waitForFunction(()=>document.querySelector('#summary').textContent.includes('1.000000000000000001 ETH'));
  assert.ok((await page.locator('#summary').innerText()).includes(b));
  await submit(h);await ready();
+ await page.locator('#more').click();await ready();await page.waitForFunction(()=>document.querySelector('#transfers').children.length===2);assert.equal(await page.locator('#more').isVisible(),false);
  assert.match(await page.locator('#summary').innerText(),/Fee: 0\.000000000000000001 ETH/);
  assert.equal(await page.locator('#report').isDisabled(),true);
  await page.locator('#language').selectOption('ru');
