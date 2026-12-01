@@ -47,3 +47,26 @@ test('two Sepolia handlers share a five-request rolling limit and fail closed', 
     rmSync(directory, { recursive: true });
   }
 });
+
+
+test('both networks cancel unused provider error bodies and recover', async () => {
+  const { createBlockscoutHandler } = await import('../server/blockscout-sepolia.mjs');
+  const { createMainnetHandler } = await import('../server/blockscout-mainnet.mjs');
+  for (const factory of [createBlockscoutHandler, createMainnetHandler]) {
+    let cancelled = 0;
+    let status = 404;
+    const handler = factory({ enabled: true, apiKey: 'test-key', reserveStart: () => true, fetchUpstream: async () => status === 200 ? Response.json({ ok: true }) : new Response(new ReadableStream({ cancel() { cancelled++; } }), { status, headers: { 'retry-after': '3' } }) });
+    for (const code of [404, 429, 500]) {
+      status = code;
+      const response = await handler(new Request('http://localhost/addresses/0x' + 'a'.repeat(40)));
+      assert.equal(response.status, code === 500 ? 502 : code);
+      if (code === 429) assert.equal(response.headers.get('retry-after'), '3');
+      await response.text();
+    }
+    assert.equal(cancelled, 3);
+    status = 200;
+    const response = await handler(new Request('http://localhost/addresses/0x' + 'a'.repeat(40)));
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true });
+  }
+});
