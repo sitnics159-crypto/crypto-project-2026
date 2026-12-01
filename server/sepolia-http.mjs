@@ -16,7 +16,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
   const handle = createBlockscoutHandler({ ...options, reserveStart });
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
-  return createServer(async (incoming, outgoing) => {
+  const server = createServer(async (incoming, outgoing) => {
     if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
@@ -87,6 +87,11 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
       active--;
     }
   });
+  // Bound slow clients and idle sockets without affecting upstream fetch timeouts.
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
