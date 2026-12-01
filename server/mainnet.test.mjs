@@ -65,13 +65,13 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
   await once(socket,'connect');
   let response='';
   socket.on('data',chunk=>{response+=chunk.toString('latin1');});
-  socket.write('GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nX-Slow: ');
+  socket.write('GET /healthz HTTP/1.1\r\nHost: localhost\r\nX-Slow: ');
   await new Promise((resolve,reject)=>{
    const timer=setTimeout(()=>reject(new Error('slow headers were not timed out')),3000);
    socket.once('close',()=>{clearTimeout(timer);resolve();});
    socket.once('error',err=>{clearTimeout(timer);reject(err);});
   });
-  assert.match(response,/HTTP\\/1\\.1 408/);
+  assert.ok(response.includes('HTTP/1.1 408'), 'server should return 408 for slow headers');
   const health=await fetch('http://127.0.0.1:'+address.port+'/healthz');
   assert.equal(health.status,200);
   await health.text();
