@@ -54,3 +54,11 @@ test('HTTP API caps concurrent work and recovers capacity', async (t) => {
   assert.ok(responses.every(r=>r.status===200));
   assert.equal((await fetch(base+path)).status,200);
 });
+
+test('bounded JSON rejects oversized and invalid UTF-8 responses', async () => {
+  const { readBoundedJson } = await import('../server/bounded-json.mjs');
+  assert.deepEqual(await readBoundedJson(Response.json({symbol:'Ω∞ 臭企鹅'})),{symbol:'Ω∞ 臭企鹅'});
+  await assert.rejects(readBoundedJson(new Response('12345'),4),/too large/);
+  await assert.rejects(readBoundedJson(new Response(new Uint8Array([255]))));
+  await assert.rejects(readBoundedJson(new Response('{')));
+});
