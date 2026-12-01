@@ -97,3 +97,23 @@ test('HTTP client guard ignores spoofed forwarding headers with socket identity'
   assert.equal(health.status, 200);
   await health.text();
 });
+
+
+test('oversized request targets are rejected before upstream work', async t => {
+  let calls = 0;
+  const server = createSepoliaHttpServer({ apiKey: 'test-key', fetchUpstream: async () => { calls++; return Response.json({}); }, mainnet: { enabled: true, apiKey: 'test-key', fetchUpstream: async () => { calls++; return Response.json({}); } } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  for (const network of ['sepolia', 'mainnet']) {
+    const path = '/api/' + network + '/addresses/0x' + 'a'.repeat(40) + '?q=';
+    const r = await fetch(base + path + 'x'.repeat(4097 - path.length));
+    assert.equal(r.status, 414);
+    assert.equal(r.headers.get('cache-control'), 'no-store');
+    await r.text();
+  }
+  assert.equal(calls, 0);
+  const health = await fetch(base + '/healthz');
+  assert.equal(health.status, 200);
+  await health.text();
+});

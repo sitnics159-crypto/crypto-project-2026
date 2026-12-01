@@ -28,6 +28,10 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
       return;
     }
     const target = incoming.url;
+    if (target && Buffer.byteLength(target, 'utf8') > 4096) {
+      outgoing.writeHead(414, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end();
+      return;
+    }
     const path = target?.split('?', 1)[0];
     if (path === '/healthz') {
       outgoing.writeHead(200, {
