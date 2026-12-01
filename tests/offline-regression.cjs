@@ -615,7 +615,7 @@ const path = require('node:path');
             const target = String(url);
             if (target.endsWith('/transactions') && failingEndpoint === 'transactions') return makeResponse(503, {});
             if (target.includes('/token-transfers') && failingEndpoint === 'token-transfers') return makeResponse(429, {});
-            if (target.endsWith('/transactions')) return makeResponse(200, { items: [{ hash: address + '-tx' }], next_page_params: null });
+            if (target.endsWith('/transactions')) return makeResponse(200, { items: [{ hash: address + '3'.repeat(24) }], next_page_params: null });
             if (target.includes('/token-transfers')) return makeResponse(200, { items: [{ transaction_hash: address + '-token', token_type: 'ERC-20' }], next_page_params: null });
             return makeResponse(200, { hash: address, coin_balance: '0', is_contract: false });
           };
