@@ -72,6 +72,10 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         redirect: 'error',
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
       });
+      if (!response.ok && response.body) {
+        // Release unused upstream bodies without delaying the error response.
+        void response.body.cancel().catch(() => {});
+      }
       if (response.status === 404) return failure(404, 'Data not found');
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
