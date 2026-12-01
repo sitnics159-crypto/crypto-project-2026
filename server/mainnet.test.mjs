@@ -48,6 +48,7 @@ test('shared HTTP quota across networks',async()=>{
 
 test('HTTP server applies bounded slow-client timeouts',async()=>{
  const server=createSepoliaHttpServer();
+ assert.equal(server.connectionsCheckingInterval,1_000);
  assert.equal(server.headersTimeout,10_000);
  assert.equal(server.requestTimeout,15_000);
  assert.equal(server.keepAliveTimeout,5_000);
@@ -57,7 +58,7 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
  const server=createSepoliaHttpServer({apiKey:'test'});
  server.headersTimeout=100;
  server.requestTimeout=200;
- server.connectionsCheckingInterval=25;
+ // Keep the production scan interval; only shorten the timeout thresholds.
  server.listen(0,'127.0.0.1'); await once(server,'listening');
  const address=server.address();
  try {
