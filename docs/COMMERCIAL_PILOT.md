@@ -1,6 +1,6 @@
 # Commercial pilot — Roadmap 2.0
 
-Owner targets: launch 25 December 2026 (reserve 31 December), first commercial month USD 1,500, sixth USD 6,500, first 111 paying customers, external cash funding USD 25,000 including USD 3,000 equipment. No new spending without owner approval. Moldova excluded from target markets; seller eligibility is a separate question.
+Owner targets: launch 25 December 2026 (reserve 31 December), first commercial month USD 1,500, sixth USD 6,500, first 111 paying customers, minimum external cash funding target USD 25,000 (owner decision, 1 December 2026), including USD 3,000 equipment and USD 22,000 development. This is a fundraising floor, not a proven minimum launch cost or a prerequisite for launch. Reassess costs against documented estimates; no new obligations without approval. No new spending without owner approval. Moldova excluded from target markets; seller eligibility is a separate question.
 
 ## Proposed pilot (not achieved or approved pricing)
 Free USD 0; Professional USD 19/month; Business USD 99/month; Enterprise custom. Existing public features are not retroactively restricted. Paid differentiation, quotas and support must be validated before sale. 40 Professional and 8 Business subscriptions yield USD 1,552 gross monthly; 100 Professional and 47 Business yield USD 6,553. These are scenarios, not forecasts or profit.
