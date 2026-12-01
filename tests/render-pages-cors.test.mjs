@@ -27,3 +27,30 @@ test('Sepolia API CORS is restricted to the Pages origin', async (t) => {
   assert.equal(rejected.headers.get('access-control-allow-origin'), allowed);
   await rejected.text();
 });
+
+test('HTTP API caps concurrent work and recovers capacity', async (t) => {
+  let calls = 0;
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const server = createSepoliaHttpServer({
+    apiKey: 'test-key',
+    now: () => ++calls * 1000,
+    fetchUpstream: async () => { await gate; return Response.json({}); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { release(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const path = '/api/sepolia/addresses/0x' + 'a'.repeat(40);
+  const pending = Array.from({length: 10}, () => fetch(base + path));
+  try {
+    for (let i=0; calls<10 && i<200; i++) await new Promise(resolve=>setTimeout(resolve,10));
+    assert.ok(calls>=10);
+    const busy = await fetch(base + path);
+    assert.equal(busy.status,503);
+    assert.equal(busy.headers.get('retry-after'),'2');
+    assert.equal((await fetch(base+'/healthz')).status,200);
+  } finally { release(); }
+  const responses = await Promise.all(pending);
+  assert.ok(responses.every(r=>r.status===200));
+  assert.equal((await fetch(base+path)).status,200);
+});
