@@ -29,6 +29,7 @@ const {chromium} = require('playwright');
    if(parts[2]!=='mainnet')throw Error('Wrong network');
    const json=x=>new Response(JSON.stringify(x),{headers:{'content-type':'application/json'}});
    if(parts[5]==='token-transfers'){
+    if(q===b&&u.search)return json(window.badPage?{items:[null],next_page_params:null}:{items:[],next_page_params:null});
     if(q===a&&u.search)return new Promise(resolve=>window.pendingPage=()=>resolve(json({items:[],next_page_params:null})));
     return json({items:[{transaction_hash:h,from:{hash:q},to:{hash:q===a?b:a},total:{value:'9007199254740993123456',decimals:'6'},token:{symbol:'=TEST Ω∞ 臭企鹅'}}],next_page_params:{index:1}});
    }
@@ -86,6 +87,17 @@ const {chromium} = require('playwright');
  assert.equal(await page.locator('#more').isEnabled(),true);
  assert.equal(await page.locator('#report-panel').isVisible(),false);
  assert.ok((await page.locator('#summary').innerText()).includes(b));
+ await page.evaluate(()=>window.badPage=true);
+ await page.locator('#more').click();
+ await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('Incomplete transfers'));
+ assert.equal(await page.locator('#transfers li').count(),1);
+ assert.equal(await page.locator('#report').isEnabled(),true);
+ await page.locator('#report').click();
+ assert.match(await page.locator('#report-text').innerText(),/loaded: 1/);
+ await page.evaluate(()=>window.badPage=false);
+ await page.locator('#more').click();await ready();
+ assert.equal(await page.locator('#more').isVisible(),false);
+ assert.equal(await page.locator('#transfers li').count(),1);
  await page.evaluate(()=>window.delayOld=true);
  await submit(a);await page.waitForFunction(()=>!!window.pendingOld);
  await submit(b);await ready();
