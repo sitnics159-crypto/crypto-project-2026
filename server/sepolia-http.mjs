@@ -9,7 +9,7 @@ import { createMainnetHandler } from './blockscout-mainnet.mjs';
 
 export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
   let starts = [];
-  const reserveStart = () => { const now = Date.now(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
+  const reserveStart = () => { const now = (options.now ?? Date.now)(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
   const handle = createBlockscoutHandler({ ...options, reserveStart });
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
