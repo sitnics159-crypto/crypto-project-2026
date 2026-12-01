@@ -10,3 +10,24 @@ async function page(s){const p=s.next?new URLSearchParams(s.next).toString():'';
 $('lookup').addEventListener('submit',async e=>{e.preventDefault();controller?.abort();controller=new AbortController();const signal=controller.signal,g=++generation,q=$('query').value.trim();state=null;clearReport();$('details').hidden=true;$('transfers').replaceChildren();$('more').hidden=true;$('more').disabled=false;$('report').disabled=true;if(!addr.test(q)&&!hash.test(q)){$('status').textContent='Invalid address or transaction hash';return}const isAddress=addr.test(q),path=(isAddress?'addresses/':'transactions/')+q; $('status').textContent='Loading…';try{const d=await get(path,signal);if(g!==generation)return;if(d.hash?.toLowerCase()!==q.toLowerCase())throw Error('Unexpected response');$('summary').textContent=isAddress?['Address: '+d.hash,'Balance: '+eth(d.coin_balance),'Block: '+(d.block_number_balance_updated_at??'—')].join('\n'):['Transaction: '+d.hash,'Status: '+(d.status??'—'),'From: '+(d.from?.hash??'—'),'To: '+(d.to?.hash??'—'),'Value: '+eth(d.value),'Fee: '+eth(d.fee?.value),'Block: '+(d.block_number??'—'),'Time: '+(d.timestamp??'—')].join('\n');$('explorer').href='https://eth.blockscout.com/'+(isAddress?'address/':'tx/')+q;$('details').hidden=false;const s={path,items:[],next:null,signal,q,isAddress};state=s;await page(s);if(state!==s)return;$('report').disabled=!isAddress;$('status').textContent='OK — Ethereum Mainnet'}catch(err){if(g===generation)$('status').textContent='Request failed: '+err.message}});
 $('more').addEventListener('click',async()=>{const s=state;if(!s?.next)return;clearReport();$('more').disabled=true;$('report').disabled=true;try{await page(s);if(state===s)$('report').disabled=!s.isAddress}catch(e){if(state===s)$('status').textContent='Request failed: '+e.message}finally{if(state===s)$('more').disabled=false}});
 $('report').addEventListener('click',()=>{const s=state;if(!s?.isAddress)return;const r=createReportSnapshot({address:s.q,transfers:s.items,filter:'all',hasMore:!!s.next,loading:false,error:'',generatedAt:new Date().toISOString(),network:'Ethereum Mainnet'});if(!r)return;$('report-text').textContent=['Ethereum Mainnet — real public blockchain data','Source: Blockscout','Address: '+r.address,'UTC: '+r.generatedAt,...Object.entries(r.summary).map(([k,v])=>k+': '+v),'More pages: '+r.hasMore,'Loaded records only; not financial advice.'].join('\n');$('report-panel').hidden=false});$('print').onclick=()=>window.print();
+
+const language=$('language');
+const translations={
+ru:['Сеть','Sepolia — тестовая сеть','Язык','Реальные публичные данные. Только чтение. Не финансовый совет.','Адрес или хеш транзакции','Проверить','Данные','Ещё','Аналитический отчёт','Сохранить PDF'],
+en:['Network','Sepolia — test network','Language','Real public data. Read-only. Not financial advice.','Address or transaction hash','Check','Details','More','Analytical report','Save PDF']
+};
+function applyLanguage(){
+ const t=translations[language.value]||translations.ru;
+ document.documentElement.lang=language.value;
+ document.querySelector('nav').setAttribute('aria-label',t[0]);
+ document.querySelector('nav a').textContent=t[1];
+ document.querySelector('label[for="language"]').textContent=t[2];
+ document.querySelector('main > p').textContent=t[3];
+ document.querySelector('label[for="query"]').textContent=t[4];
+ document.querySelector('#lookup button').textContent=t[5];
+ document.querySelector('#details h2').textContent=t[6];
+ $('more').textContent=t[7];$('report').textContent=t[8];$('print').textContent=t[9];
+}
+try{const saved=localStorage.getItem('crypto-mainnet-language');if(saved==='ru'||saved==='en')language.value=saved}catch{}
+language.addEventListener('change',()=>{try{localStorage.setItem('crypto-mainnet-language',language.value)}catch{}applyLanguage()});
+applyLanguage();
