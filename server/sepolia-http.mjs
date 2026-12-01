@@ -88,6 +88,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
     }
   });
   // Bound slow clients and idle sockets without affecting upstream fetch timeouts.
+  server.connectionsCheckingInterval = 1_000;
   server.headersTimeout = 10_000;
   server.requestTimeout = 15_000;
   server.keepAliveTimeout = 5_000;
