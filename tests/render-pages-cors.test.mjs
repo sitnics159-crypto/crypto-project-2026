@@ -77,3 +77,23 @@ test('client rate guard isolates clients and expires bounded state', async () =>
   assert.equal(allow('c'),true);
   assert.equal(allow('a'),true);
 });
+
+test('HTTP client guard ignores spoofed forwarding headers with socket identity', async (t) => {
+  const server = createSepoliaHttpServer({ apiKey: '', clientIdentity: req => req.socket.remoteAddress });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const path = '/api/sepolia/transactions/invalid';
+  for (let i = 0; i < 30; i++) {
+    const response = await fetch(base + path);
+    assert.notEqual(response.status, 429);
+    await response.text();
+  }
+  const blocked = await fetch(base + path, {headers: {'x-forwarded-for':'192.0.2.1','x-real-ip':'192.0.2.2','cf-connecting-ip':'192.0.2.3'}});
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '10');
+  await blocked.text();
+  const health = await fetch(base + '/healthz');
+  assert.equal(health.status, 200);
+  await health.text();
+});
