@@ -62,3 +62,38 @@ test('bounded JSON rejects oversized and invalid UTF-8 responses', async () => {
   await assert.rejects(readBoundedJson(new Response(new Uint8Array([255]))));
   await assert.rejects(readBoundedJson(new Response('{')));
 });
+
+test('client rate guard isolates clients and expires bounded state', async () => {
+  const { createClientRateGuard } = await import('../server/client-rate-guard.mjs');
+  let time = 0;
+  const allow = createClientRateGuard({now:()=>time,limit:2,windowMs:100,maxClients:2});
+  assert.equal(allow('a'),true);
+  assert.equal(allow('a'),true);
+  assert.equal(allow('a'),false);
+  assert.equal(allow('b'),true);
+  assert.equal(allow('c'),false);
+  assert.equal(allow(undefined),false);
+  time = 100;
+  assert.equal(allow('c'),true);
+  assert.equal(allow('a'),true);
+});
+
+test('HTTP client guard ignores spoofed forwarding headers with socket identity', async (t) => {
+  const server = createSepoliaHttpServer({ apiKey: '', clientIdentity: req => req.socket.remoteAddress });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const path = '/api/sepolia/transactions/invalid';
+  for (let i = 0; i < 30; i++) {
+    const response = await fetch(base + path);
+    assert.notEqual(response.status, 429);
+    await response.text();
+  }
+  const blocked = await fetch(base + path, {headers: {'x-forwarded-for':'192.0.2.1','x-real-ip':'192.0.2.2','cf-connecting-ip':'192.0.2.3'}});
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '10');
+  await blocked.text();
+  const health = await fetch(base + '/healthz');
+  assert.equal(health.status, 200);
+  await health.text();
+});

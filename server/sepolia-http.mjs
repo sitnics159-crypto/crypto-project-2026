@@ -1,4 +1,5 @@
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
+import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,9 +8,10 @@ import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
 
-export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
   let starts = [];
   let active = 0;
+  const allowClient = createClientRateGuard();
   const reserveStart = () => { const now = (options.now ?? Date.now)(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
   const handle = createBlockscoutHandler({ ...options, reserveStart });
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
@@ -48,6 +50,14 @@ export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
     if (!target?.startsWith(prefix + '/') || target.includes('\\')) {
       outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
       return;
+    }
+    if (clientIdentity) {
+      let allowed = false;
+      try { allowed = allowClient(clientIdentity(incoming)); } catch {}
+      if (!allowed) {
+        outgoing.writeHead(429, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '10', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ message: 'Client request limit reached' }));
+        return;
+      }
     }
     if (active >= 10) {
       outgoing.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '2', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ error: 'Service busy' }));
