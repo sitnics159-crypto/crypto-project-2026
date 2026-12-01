@@ -3,7 +3,7 @@ export const trackingParameters = new Set(['utm_source', 'utm_medium', 'utm_camp
 
 export const routes = [
   { pattern: new RegExp('^/transactions/0x[0-9a-fA-F]{64}$'), query: [] },
-  { pattern: new RegExp('^/transactions/0x[0-9a-fA-F]{64}/token-transfers$'), query: ['type'] },
+  { pattern: new RegExp('^/transactions/0x[0-9a-fA-F]{64}/token-transfers$'), query: ['type', 'block_number', 'index', 'log_index', 'items_count'] },
   { pattern: new RegExp('^/transactions/0x[0-9a-fA-F]{64}/logs$'), query: [] },
   { pattern: new RegExp('^/addresses/' + address + '$'), query: [] },
   { pattern: new RegExp('^/addresses/' + address + '/transactions$'), query: ['block_number', 'index', 'items_count', 'fee', 'hash', 'inserted_at', 'value'] },
