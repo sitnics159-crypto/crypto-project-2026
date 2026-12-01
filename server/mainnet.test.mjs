@@ -44,3 +44,10 @@ test('shared HTTP quota across networks',async()=>{
  await Promise.all(results.map(r=>r.text()));
  }finally{server.close();await once(server,'close');}
 });
+
+test('HTTP server applies bounded slow-client timeouts',async()=>{
+ const server=createSepoliaHttpServer();
+ assert.equal(server.headersTimeout,10_000);
+ assert.equal(server.requestTimeout,15_000);
+ assert.equal(server.keepAliveTimeout,5_000);
+});
