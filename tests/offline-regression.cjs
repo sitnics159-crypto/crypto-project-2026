@@ -122,6 +122,17 @@ const path = require('node:path');
       throw new Error('Visible language-toggle keyboard focus regression: ' + JSON.stringify(localeFocus));
     }
     await page.keyboard.press('Tab');
+    const networkFocus = await page.evaluate(() => ({
+      id: document.activeElement?.id || '',
+      outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+      outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+    }));
+    if (networkFocus.id !== 'network-mainnet' ||
+        networkFocus.outlineStyle === 'none' ||
+        networkFocus.outlineWidth === '0px') {
+      throw new Error('Visible network-switch keyboard focus regression: ' + JSON.stringify(networkFocus));
+    }
+    await page.keyboard.press('Tab');
     const keyboardFocus = await page.evaluate(() => ({
       id: document.activeElement?.id || '',
       outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
