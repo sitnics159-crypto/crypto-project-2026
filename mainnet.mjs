@@ -16,7 +16,23 @@ const translations={
 ru:['Сеть','Sepolia — тестовая сеть','Язык','Реальные публичные данные. Только чтение. Не финансовый совет.','Адрес или хеш транзакции','Проверить','Данные','Ещё','Аналитический отчёт','Сохранить PDF'],
 en:['Network','Sepolia — test network','Language','Real public data. Read-only. Not financial advice.','Address or transaction hash','Check','Details','More','Analytical report','Save PDF']
 };
+const dynamicLabels={"Address":"Адрес","Balance":"Баланс","Block":"Блок","Transaction":"Транзакция","Status":"Статус","From":"Отправитель","To":"Получатель","Value":"Сумма","Fee":"Комиссия","Time":"Время","Source":"Источник","More pages":"Есть ещё страницы","loaded":"Загружено","incoming":"Входящие","outgoing":"Исходящие","self":"Собственные","unknown":"Неопределённые"};
+function translateDynamic(){
+ for(const id of ['summary','report-text']){
+ const el=$(id);
+ el.textContent=el.textContent.split('\n').map(line=>{
+ const i=line.indexOf(': ');if(i<0)return line;
+ const key=line.slice(0,i),value=line.slice(i+2);
+ const canonical=Object.keys(dynamicLabels).find(k=>k===key||dynamicLabels[k]===key);
+ return canonical?(language.value==='ru'?dynamicLabels[canonical]:canonical)+': '+value:line;
+ }).join('\n');
+ }
+}
+const observer=new MutationObserver(()=>{observer.disconnect();translateDynamic();watchDynamic()});
+function watchDynamic(){for(const id of ['summary','report-text'])observer.observe($(id),{childList:true,characterData:true,subtree:true})}
+watchDynamic();
 function applyLanguage(){
+ observer.disconnect();translateDynamic();watchDynamic();
  const t=translations[language.value]||translations.ru;
  document.documentElement.lang=language.value;
  document.querySelector('nav').setAttribute('aria-label',t[0]);
