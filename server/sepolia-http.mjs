@@ -5,11 +5,14 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
-export function createSepoliaHttpServer({ preview, ...options } = {}) {
+import { createMainnetHandler } from './blockscout-mainnet.mjs';
+
+export function createSepoliaHttpServer({ preview, mainnet, ...options } = {}) {
   const handle = createBlockscoutHandler(options);
+  const handleMainnet = createMainnetHandler(mainnet);
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   return createServer(async (incoming, outgoing) => {
-    if (incoming.url?.startsWith('/api/sepolia/')) {
+    if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
         outgoing.setHeader('Access-Control-Allow-Origin', 'https://sitnics159-crypto.github.io');
@@ -38,7 +41,8 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       }).end(isModule ? modules.get(path) : preview.indexHtml);
       return;
     }
-    if (!target?.startsWith('/api/sepolia/') || target.includes('\\')) {
+    const prefix = target?.startsWith('/api/mainnet/') ? '/api/mainnet' : '/api/sepolia';
+    if (!target?.startsWith(prefix + '/') || target.includes('\\')) {
       outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
       return;
     }
@@ -47,10 +51,10 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       if (!outgoing.writableFinished) client.abort();
     });
     try {
-      const request = new Request('http://localhost' + target.slice('/api/sepolia'.length), {
+      const request = new Request('http://localhost' + target.slice(prefix.length), {
         signal: client.signal
       });
-      const response = await handle(request);
+      const response = await (prefix === '/api/mainnet' ? handleMainnet : handle)(request);
       const body = await response.text();
       if (outgoing.destroyed) return;
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(body);
@@ -72,7 +76,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview });
+  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
