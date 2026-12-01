@@ -31,7 +31,7 @@ function cursor(raw){
  if(typeof raw!=='object'||Array.isArray(raw))throw Error('Invalid pagination cursor');
  const entries=Object.entries(raw);
  if(!entries.length||entries.some(([k,v])=>!['block_number','index','log_index','items_count'].includes(k)||!((typeof v==='string'&&/^\d{1,20}$/.test(v))||(typeof v==='number'&&Number.isSafeInteger(v)&&v>=0))))throw Error('Invalid pagination cursor');
- return new URLSearchParams(entries.sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,String(v)])).toString();
+ return new URLSearchParams(entries.sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,BigInt(v).toString()])).toString();
 }
 async function page(s){
  const p=s.next||'',data=await get(s.path+'/token-transfers'+(p?'?'+p:''),s.signal);
@@ -39,8 +39,13 @@ async function page(s){
  if(!Array.isArray(data.items)||data.items.some(t=>!t||typeof t!=='object'||Array.isArray(t)))throw Error('Incomplete transfers');
  const next=cursor(data.next_page_params);
  if(next&&(next===p||s.seenPages.has(next)))throw Error('Repeated pagination cursor');
- const seen=new Set(s.items.filter(t=>hash.test(t.transaction_hash)&&t.log_index!=null).map(t=>t.transaction_hash.toLowerCase()+':'+String(t.log_index)));
- const fresh=data.items.filter(t=>{if(!hash.test(t.transaction_hash)||t.log_index==null)return true;const key=t.transaction_hash.toLowerCase()+':'+String(t.log_index);if(seen.has(key))return false;seen.add(key);return true});
+ const transferKey=t=>{
+  const h=t.transaction_hash,i=t.log_index;
+  if(typeof h!=='string'||!hash.test(h)||!((typeof i==='string'&&/^\d{1,20}$/.test(i))||(typeof i==='number'&&Number.isSafeInteger(i)&&i>=0)))return null;
+  return h.toLowerCase()+':'+BigInt(i).toString();
+ };
+ const seen=new Set(s.items.map(transferKey).filter(k=>k!==null));
+ const fresh=data.items.filter(t=>{const key=transferKey(t);if(key===null)return true;if(seen.has(key))return false;seen.add(key);return true});
  if(p)s.seenPages.add(p);
  s.items.push(...fresh);s.next=next;s.pageError=false;refreshTransfers(s);$('more').hidden=!s.next;
 }
