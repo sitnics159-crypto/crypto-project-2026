@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import net from 'node:net';
 import { createSepoliaHttpServer } from './sepolia-http.mjs';
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
 const hash='0x'+'a'.repeat(64);
@@ -50,4 +51,32 @@ test('HTTP server applies bounded slow-client timeouts',async()=>{
  assert.equal(server.headersTimeout,10_000);
  assert.equal(server.requestTimeout,15_000);
  assert.equal(server.keepAliveTimeout,5_000);
+});
+
+test('slow incomplete HTTP headers are rejected and server remains healthy',async()=>{
+ const server=createSepoliaHttpServer({apiKey:'test'});
+ server.headersTimeout=100;
+ server.requestTimeout=200;
+ server.connectionsCheckingInterval=25;
+ server.listen(0,'127.0.0.1'); await once(server,'listening');
+ const address=server.address();
+ try {
+  const socket=net.createConnection(address.port,'127.0.0.1');
+  await once(socket,'connect');
+  let response='';
+  socket.on('data',chunk=>{response+=chunk.toString('latin1');});
+  socket.write('GET /healthz HTTP/1.1\\r\\nHost: localhost\\r\\nX-Slow: ');
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error('slow headers were not timed out')),3000);
+   socket.once('close',()=>{clearTimeout(timer);resolve();});
+   socket.once('error',err=>{clearTimeout(timer);reject(err);});
+  });
+  assert.match(response,/HTTP\\/1\\.1 408/);
+  const health=await fetch('http://127.0.0.1:'+address.port+'/healthz');
+  assert.equal(health.status,200);
+  await health.text();
+ } finally {
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
 });
