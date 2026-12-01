@@ -1,3 +1,4 @@
+import { readBoundedJson } from './bounded-json.mjs';
 const upstreamBase = 'https://api.blockscout.com/11155111/api/v2';
 const address = '0x[0-9a-fA-F]{40}';
 const trackingParameters = new Set(['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']);
@@ -78,7 +79,7 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
         return failure(429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
       if (!response.ok) return failure(502, 'Provider request failed');
-      return Response.json(await response.json(), { headers: { 'cache-control': 'no-store' } });
+      return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
       return failure(502, 'Provider response unavailable');
     }
