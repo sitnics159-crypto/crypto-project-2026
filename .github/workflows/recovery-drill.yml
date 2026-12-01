@@ -1,0 +1,31 @@
+name: Recovery drill
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 10475eb5f27d4b2157aa5cf2f2e1a111db7fecdb
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Archive and restore source
+        run: |
+          git archive HEAD > "$RUNNER_TEMP/recovery.tar"
+          mkdir "$RUNNER_TEMP/restored"
+          tar -xf "$RUNNER_TEMP/recovery.tar" -C "$RUNNER_TEMP/restored"
+          git ls-tree -r --name-only HEAD | while IFS= read -r path; do
+            cmp "$path" "$RUNNER_TEMP/restored/$path"
+          done
+      - name: Test restored API offline
+        run: |
+          cd "$RUNNER_TEMP/restored"
+          node --test tests/render-pages-cors.test.mjs tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs
