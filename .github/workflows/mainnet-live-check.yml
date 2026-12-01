@@ -1,0 +1,38 @@
+name: Mainnet live read-only check
+on:
+  push:
+    branches: [feature/mainnet-interface]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check mainnet.mjs
+      - run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='https://crypto-project-2026.onrender.com';
+          const address='0x000000000000000000000000000000000000dEaD';
+          async function get(path){const r=await fetch(base+path,{signal:AbortSignal.timeout(90000)});assert.equal(r.status,200,path);return r.json()}
+          assert.equal((await get('/healthz')).status,'ok');
+          for(const network of ['mainnet','sepolia']){
+            const prefix='/api/'+network;
+            const a=await get(prefix+'/addresses/'+address);
+            assert.equal(a.hash.toLowerCase(),address.toLowerCase());
+            assert.match(a.coin_balance,/^\d+$/);
+            console.log(network,'balance wei',a.coin_balance,'block',a.block_number_balance_updated_at);
+            const transfers=await get(prefix+'/addresses/'+address+'/token-transfers');
+            assert.ok(Array.isArray(transfers.items)&&transfers.items.length>0);
+            const h=transfers.items.find(x=>/^0x[0-9a-f]{64}$/i.test(x.transaction_hash))?.transaction_hash;
+            assert.ok(h);
+            const tx=await get(prefix+'/transactions/'+h);
+            assert.equal(tx.hash.toLowerCase(),h.toLowerCase());
+            console.log(network,'ERC20 records',transfers.items.length,'transaction',tx.hash,'block',tx.block_number);
+          }
+          JS
