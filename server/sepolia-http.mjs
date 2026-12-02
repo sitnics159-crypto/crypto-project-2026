@@ -29,6 +29,10 @@ export function createNetworkStartLimits(now = Date.now) {
 }
 
 export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
+  // Fixed vocabulary only: never log request URLs, headers, bodies or exception text.
+  const report = (network, status, reason) => {
+    try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
+  };
   let active = 0;
   const allowClient = createClientRateGuard();
   const reserveStart = createNetworkStartLimits(options.now ?? Date.now);
@@ -74,15 +78,18 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
       outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
       return;
     }
+    const network = prefix === '/api/mainnet' ? 'mainnet' : 'sepolia';
     if (clientIdentity) {
       let allowed = false;
       try { allowed = allowClient(clientIdentity(incoming)); } catch {}
       if (!allowed) {
+        report(network, 429, 'CLIENT_LIMIT');
         outgoing.writeHead(429, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '10', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ message: 'Client request limit reached' }));
         return;
       }
     }
     if (active >= 10) {
+      report(network, 503, 'ACTIVE_LIMIT');
       outgoing.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '2', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ error: 'Service busy' }));
       return;
     }
@@ -98,9 +105,13 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
       const response = await (prefix === '/api/mainnet' ? handleMainnet : handle)(request);
       const body = await response.text();
       if (outgoing.destroyed) return;
+      if ([429, 502, 503, 504].includes(response.status)) {
+        report(network, response.status, 'HANDLER_FAILURE');
+      }
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(body);
     } catch {
       if (outgoing.destroyed) return;
+      report(network, 502, 'HTTP_HANDLER_EXCEPTION');
       outgoing.writeHead(502, { 'cache-control': 'no-store' }).end();
     } finally {
       active--;
