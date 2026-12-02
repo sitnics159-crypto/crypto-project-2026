@@ -243,3 +243,43 @@ jobs:
           echo "Sandbox restore and verification duration: ${elapsed}s"
           test "$elapsed" -le 1800
           echo 'Sandbox backup restore and financial record comparison passed; payment replay was idempotent.'
+
+      - name: Verify checkout uniqueness and concurrent reservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/019_checkout_attempts.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO commercial.users(id) VALUES ('00000000-0000-4000-8000-000000000091');
+          INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at)
+          SELECT id,'00000000-0000-4000-8000-000000000091','pro',999,'USD',now()+interval '1 day'
+          FROM unnest(ARRAY['00000000-0000-4000-8000-000000000092','00000000-0000-4000-8000-000000000093','00000000-0000-4000-8000-000000000094']::uuid[]) AS t(id);
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,idempotency_key,provider_payment_id)
+          VALUES ('00000000-0000-4000-8000-000000000092','stripe','card','00000000-0000-4000-8000-000000000095','fixture-payment');
+          DO $test$ BEGIN
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method) VALUES ('00000000-0000-4000-8000-000000000092','adyen','card');
+          RAISE EXCEPTION 'Duplicate invoice accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,idempotency_key) VALUES ('00000000-0000-4000-8000-000000000093','stripe','card','00000000-0000-4000-8000-000000000095');
+          RAISE EXCEPTION 'Duplicate idempotency key accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,provider_payment_id) VALUES ('00000000-0000-4000-8000-000000000093','stripe','card','fixture-payment');
+          RAISE EXCEPTION 'Duplicate provider payment accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          END $test$;
+          SQL
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          reserve="INSERT INTO commercial.checkout_attempts(invoice_id,provider,method) VALUES ('00000000-0000-4000-8000-000000000094','stripe','card') ON CONFLICT (invoice_id) DO NOTHING RETURNING invoice_id"
+          psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1 -c "$reserve" > "$tmp/a" &
+          a=$!
+          psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1 -c "$reserve" > "$tmp/b" &
+          b=$!
+          wait "$a"
+          wait "$b"
+          test "$(cat "$tmp/a" "$tmp/b" | grep -c '^00000000-0000-4000-8000-000000000094$')" = 1
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.checkout_attempts WHERE invoice_id='00000000-0000-4000-8000-000000000094'")" = 1
+          echo 'Checkout uniqueness and concurrent reservation regression passed.'
