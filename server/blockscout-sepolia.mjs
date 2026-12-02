@@ -48,11 +48,13 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     }
     upstream.searchParams.set('apikey', apiKey);
 
+    const deadline = AbortSignal.timeout(10000);
+    const signal = AbortSignal.any([request.signal, deadline]);
     try {
       const response = await fetchUpstream(upstream, {
         headers: { accept: 'application/json' },
         redirect: 'error',
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(10000)])
+        signal
       });
       if (!response.ok && response.body) {
         // Release unused upstream bodies without delaying the error response.
@@ -67,7 +69,9 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
       if (!response.ok) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
-      return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
+      const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
+        ? 'PROVIDER_TIMEOUT' : request.signal.aborted ? 'REQUEST_CANCELLED' : 'PROVIDER_RESPONSE_UNAVAILABLE';
+      return diagnosticFailure(reason, 502, 'Provider response unavailable');
     }
   };
 }
