@@ -6,6 +6,12 @@ function failure(status, message, headers = {}) {
   return Response.json({ message }, { status, headers: { ...headers, 'cache-control': 'no-store' } });
 }
 
+// Log only fixed diagnostic categories, never provider payloads or request data.
+function diagnosticFailure(reason, ...args) {
+  try { console.warn(JSON.stringify({ event: 'api_failure_detail', network: 'sepolia', status: args[0], reason })); } catch {}
+  return failure(...args);
+}
+
 export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = Date.now, reserveStart } = {}) {
   let recentRequests = [];
 
@@ -27,17 +33,17 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
 
     if (input.pathname.endsWith('/token-transfers')) upstream.searchParams.set('type', 'ERC-20');
 
-    if (!apiKey) return failure(503, 'Data service is not configured');
+    if (!apiKey) return diagnosticFailure('NOT_CONFIGURED', 503, 'Data service is not configured');
     if (reserveStart) {
       try {
-        if (!await reserveStart()) return failure(429, 'Try again shortly', { 'retry-after': '1' });
+        if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
       } catch {
-        return failure(503, 'Request limit service unavailable');
+        return diagnosticFailure('LIMIT_SERVICE_UNAVAILABLE', 503, 'Request limit service unavailable');
       }
     } else {
       const time = now();
       recentRequests = recentRequests.filter(started => time - started < 1000);
-      if (recentRequests.length >= 5) return failure(429, 'Try again shortly', { 'retry-after': '1' });
+      if (recentRequests.length >= 5) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
       recentRequests.push(time);
     }
     upstream.searchParams.set('apikey', apiKey);
@@ -56,12 +62,12 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
         const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) : 1;
-        return failure(429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
+        return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
-      if (!response.ok) return failure(502, 'Provider request failed');
+      if (!response.ok) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
-      return failure(502, 'Provider response unavailable');
+      return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
     }
   };
 }
