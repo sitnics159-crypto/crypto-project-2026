@@ -308,3 +308,18 @@ jobs:
           END $check$;
           ROLLBACK;
           SQL
+
+      - name: Verify guarded 49/51 period close
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SELECT commercial.set_test_recovery_gate(coalesce((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),0),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id));
+          INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by)
+          VALUES(tstzrange('2031-01-01T00:00Z','2031-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer');
+          INSERT INTO commercial.test_period_closes(period,approved_profit_cents)
+          VALUES(tstzrange('2031-01-01T00:00Z','2031-02-01T00:00Z','[)'),0);
+          DO $check$ BEGIN
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE lower(period)='2031-01-01T00:00Z' AND allocation_policy='49/51' AND owner_cents=0 AND development_cents=0 AND developer_reserve_cents=0) THEN RAISE EXCEPTION 'Guarded close mismatch'; END IF;
+          END $check$;
+          ROLLBACK;
+          SQL
