@@ -84,13 +84,42 @@ if (typeof document !== 'undefined') {
   const status = document.querySelector('#token-balances-status');
   const list = document.querySelector('#token-balances-list');
   let pending;
+  let loaded = [], shown = 0;
+  const more = document.createElement('button');
+  more.type = 'button';
+  more.className = 'button';
+  more.hidden = true;
+  list.after(more);
+  function showMore() {
+    const end = Math.min(shown + 50, loaded.length);
+    const fragment = document.createDocumentFragment();
+    for (const balance of loaded.slice(shown, end)) {
+      const row = document.createElement('li');
+      const identifier = document.createElement('span');
+      identifier.setAttribute('translate', 'no');
+      identifier.textContent = [balance.symbol || balance.name, balance.address].filter(Boolean).join(' · ');
+      row.append(identifier, document.createTextNode(' · ' + (balance.amount ?? 'баланс недоступен')));
+      fragment.append(row);
+    }
+    list.append(fragment);
+    shown = end;
+    more.hidden = shown >= loaded.length;
+    more.textContent = 'Показать ещё балансы (' + shown + '/' + loaded.length + ')';
+  }
+  function resetList() {
+    loaded = [];
+    shown = 0;
+    more.hidden = true;
+    list.replaceChildren();
+  }
+  more.addEventListener('click', showMore);
 
   document.querySelector('#address-form').addEventListener('submit', () => {
     pending?.abort();
     pending = undefined;
     button.disabled = false;
     status.textContent = '';
-    list.replaceChildren();
+    resetList();
   });
 
   button.addEventListener('click', async () => {
@@ -99,17 +128,13 @@ if (typeof document !== 'undefined') {
     pending = controller;
     const timeout = setTimeout(() => controller.abort(), 15000);
     button.disabled = true;
-    list.replaceChildren();
+    resetList();
     status.textContent = 'Загружаем балансы…';
     try {
       const { balances, incomplete } = await fetchTokenBalances(address, { signal: controller.signal });
       if (pending !== controller) return;
-      for (const balance of balances) {
-        const row = document.createElement('li');
-        row.textContent = [balance.symbol || balance.name, balance.address,
-          balance.amount ?? 'баланс недоступен'].filter(Boolean).join(' · ');
-        list.append(row);
-      }
+      loaded = balances;
+      showMore();
       status.textContent = incomplete ? 'Blockscout вернул неполные данные о балансах.'
         : balances.length ? 'Балансы загружены.' : 'Blockscout не вернул балансы ERC‑20.';
     } catch (error) {

@@ -1,0 +1,83 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import net from 'node:net';
+import { createSepoliaHttpServer } from './sepolia-http.mjs';
+import { createMainnetHandler } from './blockscout-mainnet.mjs';
+const hash='0x'+'a'.repeat(64);
+const path='/transactions/'+hash;
+test('disabled by default, rejects writes and unknown operations',async()=>{
+ const h=createMainnetHandler({apiKey:'test',fetchUpstream:()=>assert.fail('unexpected upstream')});
+ assert.equal((await h(new Request('http://localhost'+path))).status,503);
+ assert.equal((await h(new Request('http://localhost'+path,{method:'POST'}))).status,405);
+ assert.equal((await h(new Request('http://localhost/unknown'))).status,404);
+ assert.equal((await h(new Request('http://localhost'+path+'?apikey=bad'))).status,400);
+});
+test('fixed upstream, no redirects, rate limit',async()=>{
+ let calls=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',now:()=>1000,fetchUpstream:async(url,options)=>{
+  calls++; assert.equal(url.origin,'https://api.blockscout.com'); assert.equal(url.pathname,'/1/api/v2'+path); assert.equal(options.redirect,'error'); return Response.json({hash});
+ }});
+ for(let i=0;i<2;i++) assert.equal((await h(new Request('http://localhost'+path))).status,200);
+ assert.equal((await h(new Request('http://localhost'+path))).status,429);
+ assert.equal(calls,2);
+});
+test('HTTP routes isolate Mainnet and Sepolia',async()=>{
+ const mock=(chain)=>async(url)=>{assert.equal(url.pathname,'/'+chain+'/api/v2'+path);return Response.json({chain});};
+ const server=createSepoliaHttpServer({apiKey:'test',fetchUpstream:mock('11155111'),mainnet:{enabled:true,apiKey:'test',fetchUpstream:mock('1')}});
+ server.listen(0,'127.0.0.1'); await once(server,'listening');
+ try {
+ const base='http://127.0.0.1:'+server.address().port;
+ for(const [network,chain] of [['mainnet','1'],['sepolia','11155111']]){
+ const r=await fetch(base+'/api/'+network+path);assert.equal(r.status,200);assert.deepEqual(await r.json(),{chain});
+ }
+ assert.equal((await fetch(base+'/api/mainnet'+path,{method:'POST'})).status,405);
+ }finally{server.close();await once(server,'close');}
+});
+
+test('shared HTTP quota across networks',async()=>{
+ const mock=async()=>Response.json({ok:true});
+ const server=createSepoliaHttpServer({apiKey:'test',fetchUpstream:mock,mainnet:{enabled:true,apiKey:'test',fetchUpstream:mock}});
+ server.listen(0,'127.0.0.1'); await once(server,'listening');
+ try {const base='http://127.0.0.1:'+server.address().port;
+ const results=await Promise.all(Array.from({length:6},(_,i)=>fetch(base+'/api/'+(i%2?'mainnet':'sepolia')+path)));
+ assert.deepEqual(results.map(r=>r.status).sort(),[200,200,200,200,200,429]);
+ await Promise.all(results.map(r=>r.text()));
+ }finally{server.close();await once(server,'close');}
+});
+
+test('HTTP server applies bounded slow-client timeouts',async()=>{
+ const server=createSepoliaHttpServer();
+ assert.equal(server.connectionsCheckingInterval,1_000);
+ assert.equal(server.headersTimeout,10_000);
+ assert.equal(server.requestTimeout,15_000);
+ assert.equal(server.keepAliveTimeout,5_000);
+});
+
+test('slow incomplete HTTP headers are rejected and server remains healthy',async()=>{
+ const server=createSepoliaHttpServer({apiKey:'test'});
+ server.headersTimeout=100;
+ server.requestTimeout=200;
+ // Keep the production scan interval; only shorten the timeout thresholds.
+ server.listen(0,'127.0.0.1'); await once(server,'listening');
+ const address=server.address();
+ try {
+  const socket=net.createConnection(address.port,'127.0.0.1');
+  await once(socket,'connect');
+  let response='';
+  socket.on('data',chunk=>{response+=chunk.toString('latin1');});
+  socket.write('GET /healthz HTTP/1.1\r\nHost: localhost\r\nX-Slow: ');
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(new Error('slow headers were not timed out')),3000);
+   socket.once('close',()=>{clearTimeout(timer);resolve();});
+   socket.once('error',err=>{clearTimeout(timer);reject(err);});
+  });
+  assert.ok(response.includes('HTTP/1.1 408'), 'server should return 408 for slow headers');
+  const health=await fetch('http://127.0.0.1:'+address.port+'/healthz');
+  assert.equal(health.status,200);
+  await health.text();
+ } finally {
+  server.closeAllConnections();
+  await new Promise(resolve=>server.close(resolve));
+ }
+});

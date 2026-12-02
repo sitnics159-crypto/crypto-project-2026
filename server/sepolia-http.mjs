@@ -1,14 +1,42 @@
+import { createSepoliaRpc } from './chainstack-sepolia.mjs';
+import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
+
+// Only use the proxy header on the public Render ingress. Never fall back to X-Forwarded-For.
+export function renderClientIdentity(request) {
+  const values = request.headersDistinct?.['cf-connecting-ip'];
+  if (!Array.isArray(values) || values.length !== 1 || !isIP(values[0])) return null;
+  return new URL(`http://${isIP(values[0]) === 6 ? '[' + values[0] + ']' : values[0]}`).hostname;
+}
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
-export function createSepoliaHttpServer({ preview, ...options } = {}) {
-  const handle = createBlockscoutHandler(options);
-  const modules = new Map([['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
-  return createServer(async (incoming, outgoing) => {
-    if (incoming.url?.startsWith('/api/sepolia/')) {
+import { createMainnetHandler } from './blockscout-mainnet.mjs';
+
+export function createNetworkStartLimits(now = Date.now) {
+  let starts = [];
+  return network => {
+    const time = now();
+    starts = starts.filter(entry => time - entry.time < 1000);
+    const limit = network === 'mainnet' ? 2 : network === 'sepolia' ? 3 : 0;
+    if (starts.length >= 5 || starts.filter(entry => entry.network === network).length >= limit) return false;
+    starts.push({ time, network });
+    return true;
+  };
+}
+
+export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
+  let active = 0;
+  const allowClient = createClientRateGuard();
+  const reserveStart = createNetworkStartLimits(options.now ?? Date.now);
+  const handle = createBlockscoutHandler({ ...options, reserveStart: () => reserveStart('sepolia') });
+  const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart: () => reserveStart('mainnet') });
+  const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
+  const server = createServer(async (incoming, outgoing) => {
+    if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
         outgoing.setHeader('Access-Control-Allow-Origin', 'https://sitnics159-crypto.github.io');
@@ -19,6 +47,10 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       return;
     }
     const target = incoming.url;
+    if (target && Buffer.byteLength(target, 'utf8') > 4096) {
+      outgoing.writeHead(414, { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end();
+      return;
+    }
     const path = target?.split('?', 1)[0];
     if (path === '/healthz') {
       outgoing.writeHead(200, {
@@ -37,27 +69,49 @@ export function createSepoliaHttpServer({ preview, ...options } = {}) {
       }).end(isModule ? modules.get(path) : preview.indexHtml);
       return;
     }
-    if (!target?.startsWith('/api/sepolia/') || target.includes('\\')) {
+    const prefix = target?.startsWith('/api/mainnet/') ? '/api/mainnet' : '/api/sepolia';
+    if (!target?.startsWith(prefix + '/') || target.includes('\\')) {
       outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
       return;
     }
+    if (clientIdentity) {
+      let allowed = false;
+      try { allowed = allowClient(clientIdentity(incoming)); } catch {}
+      if (!allowed) {
+        outgoing.writeHead(429, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '10', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ message: 'Client request limit reached' }));
+        return;
+      }
+    }
+    if (active >= 10) {
+      outgoing.writeHead(503, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '2', 'x-content-type-options': 'nosniff' }).end(JSON.stringify({ error: 'Service busy' }));
+      return;
+    }
+    active++;
     const client = new AbortController();
     outgoing.once('close', () => {
       if (!outgoing.writableFinished) client.abort();
     });
     try {
-      const request = new Request('http://localhost' + target.slice('/api/sepolia'.length), {
+      const request = new Request('http://localhost' + target.slice(prefix.length), {
         signal: client.signal
       });
-      const response = await handle(request);
+      const response = await (prefix === '/api/mainnet' ? handleMainnet : handle)(request);
       const body = await response.text();
       if (outgoing.destroyed) return;
       outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(body);
     } catch {
       if (outgoing.destroyed) return;
       outgoing.writeHead(502, { 'cache-control': 'no-store' }).end();
+    } finally {
+      active--;
     }
   });
+  // Bound slow clients and idle sockets without affecting upstream fetch timeouts.
+  server.connectionsCheckingInterval = 1_000;
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -67,11 +121,20 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const preview = directory ? {
     indexHtml: readFileSync(join(directory, 'index.html')),
     balanceModule: readFileSync(join(directory, 'token-balances.mjs')),
+    localeModule: readFileSync(join(directory, 'i18n.mjs')),
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview });
+  const server = createSepoliaHttpServer({ clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
+    if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
+      Promise.resolve().then(async () => {
+        const rpc = createSepoliaRpc({ endpoint: process.env.CHAINSTACK_SEPOLIA_RPC_URL?.trim() });
+        if (!rpc) { console.log('Chainstack startup probe disabled: missing configuration'); return; }
+        await rpc.verifyNetwork();
+        console.log('Chainstack startup probe: Sepolia verified');
+      }).catch(() => console.warn('Chainstack startup probe failed; Blockscout remains active'));
+    }
   });
 }

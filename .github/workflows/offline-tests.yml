@@ -17,7 +17,7 @@ permissions:
 jobs:
   offline-tests:
     name: offline-tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -27,9 +27,17 @@ jobs:
         with:
           node-version: 22
       - name: Run Blockscout server unit tests
-        run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs
+        run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs tests/render-client-identity.test.mjs
+      - name: Run Chainstack Sepolia RPC unit tests
+        run: node --test tests/chainstack-sepolia.test.mjs tests/chainstack-probe.test.mjs tests/chainstack-startup.test.mjs
       - name: Run Insight Report unit tests
         run: node --test tests/insight-report.test.mjs
+      - name: Run RU/EN interface localization regression tests
+        run: node tests/i18n-ui-regression.mjs
+      - name: Run locale preference and ERC-20 pagination regression tests
+        run: node --test tests/locale-preference.test.mjs tests/erc20-pagination.test.mjs
+      - name: Run Cloudflare R2 audit adapter unit tests
+        run: node --test tests/cloudflare-r2-audit-adapter.test.mjs tests/cloudflare-r2-s3-binding.test.mjs
       - name: Install pinned Playwright
         run: |
           npm ci --ignore-scripts
