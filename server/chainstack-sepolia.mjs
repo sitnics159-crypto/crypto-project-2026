@@ -1,3 +1,4 @@
+import { readBoundedJson } from './bounded-json.mjs';
 // Optional server-only RPC adapter. Never expose endpoint credentials to clients.
 const METHODS = new Set(['eth_chainId','eth_blockNumber','eth_getBalance','eth_getTransactionByHash','eth_getTransactionReceipt']);
 export function createSepoliaRpc({endpoint, fetchImpl=globalThis.fetch, timeoutMs=10000}={}){
@@ -10,7 +11,7 @@ export function createSepoliaRpc({endpoint, fetchImpl=globalThis.fetch, timeoutM
   try{
    const response=await fetchImpl(url,{method:'POST',redirect:'error',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),signal:controller.signal});
    if(!response.ok)throw new Error('RPC unavailable');
-   const data=await response.json();
+   const data=await readBoundedJson(response);
    if(data?.jsonrpc!=='2.0'||data.id!==1||data.error||!Object.hasOwn(data,'result'))throw new Error('Invalid RPC response');
    return data.result;
   }catch{throw new Error('Sepolia RPC request failed')}finally{clearTimeout(timer)}
