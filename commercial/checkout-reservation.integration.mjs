@@ -1,0 +1,32 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import pg from 'pg';
+import {reserveCheckout} from './checkout-reservation.mjs';
+test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  for(const file of ['001_initial.sql','019_checkout_attempts.sql']){
+   await pool.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
+  }
+  const userId=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  const other=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  const invoiceId=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[userId])).rows[0].id;
+  const input={userId,invoiceId,provider:'stripe',country:'DE'};
+  assert.equal((await reserveCheckout(pool,{...input,userId:other})).action,'reconcile_or_denied');
+  const clients=await Promise.all(Array.from({length:10},()=>pool.connect()));
+  let results;
+  try{results=await Promise.all(clients.map((c,i)=>reserveCheckout(c,{...input,provider:i%2?'stripe':'adyen'})));}
+  finally{for(const c of clients)c.release();}
+  const winners=results.filter(r=>r.action==='reserved_sandbox');
+  assert.equal(winners.length,1);
+  assert.equal(results.filter(r=>r.action==='reconcile_or_denied').length,9);
+  const saved=await pool.query('SELECT idempotency_key,provider FROM commercial.checkout_attempts WHERE invoice_id=$1',[invoiceId]);
+  assert.equal(saved.rowCount,1);
+  assert.equal(saved.rows[0].idempotency_key,winners[0].idempotency_key);
+  assert.equal(saved.rows[0].provider,winners[0].provider);
+  assert.equal((await reserveCheckout(pool,input)).action,'reconcile_or_denied');
+ }finally{await pool.end();}
+});
