@@ -70,3 +70,22 @@ test('both networks cancel unused provider error bodies and recover', async () =
     assert.deepEqual(await response.json(), { ok: true });
   }
 });
+
+
+test('network quotas reserve capacity for both networks and reset on rolling boundary', async () => {
+ const { createNetworkStartLimits } = await import('../server/sepolia-http.mjs');
+ let time = 1000;
+ for (const [first, second, cap1, cap2] of [['sepolia','mainnet',3,2],['mainnet','sepolia',2,3]]) {
+  const reserve = createNetworkStartLimits(() => time);
+  for(let i=0;i<cap1;i++) assert.equal(reserve(first),true);
+  assert.equal(reserve(first),false);
+  for(let i=0;i<cap2;i++) assert.equal(reserve(second),true);
+  assert.equal(reserve(second),false);
+  time += 999;
+  assert.equal(reserve(first),false);
+  time++;
+  assert.equal(reserve(first),true);
+  assert.equal(reserve(second),true);
+  assert.equal(reserve('unknown'),false);
+ }
+});

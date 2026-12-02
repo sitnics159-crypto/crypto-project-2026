@@ -8,13 +8,24 @@ import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
 
-export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
+export function createNetworkStartLimits(now = Date.now) {
   let starts = [];
+  return network => {
+    const time = now();
+    starts = starts.filter(entry => time - entry.time < 1000);
+    const limit = network === 'mainnet' ? 2 : network === 'sepolia' ? 3 : 0;
+    if (starts.length >= 5 || starts.filter(entry => entry.network === network).length >= limit) return false;
+    starts.push({ time, network });
+    return true;
+  };
+}
+
+export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
   let active = 0;
   const allowClient = createClientRateGuard();
-  const reserveStart = () => { const now = (options.now ?? Date.now)(); starts = starts.filter(t => now - t < 1000); if (starts.length >= 5) return false; starts.push(now); return true; };
-  const handle = createBlockscoutHandler({ ...options, reserveStart });
-  const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart });
+  const reserveStart = createNetworkStartLimits(options.now ?? Date.now);
+  const handle = createBlockscoutHandler({ ...options, reserveStart: () => reserveStart('sepolia') });
+  const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart: () => reserveStart('mainnet') });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   const server = createServer(async (incoming, outgoing) => {
     if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
