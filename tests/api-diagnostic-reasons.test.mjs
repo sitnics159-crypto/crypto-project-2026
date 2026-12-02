@@ -34,3 +34,31 @@ test('fixed diagnostic codes and no sensitive request data', async () => {
     }
   } finally { console.warn = original; }
 });
+
+test('provider timeout preserves HTTP contract and emits fixed reason', async () => {
+  const originalWarn = console.warn;
+  const originalTimeout = AbortSignal.timeout;
+  const records = [];
+  console.warn = line => records.push(JSON.parse(line));
+  // Replace the deadline with an already-expired signal, without sleeping or network.
+  AbortSignal.timeout = ms => {
+    assert.equal(ms, 10000);
+    return AbortSignal.abort(new DOMException('synthetic private detail', 'TimeoutError'));
+  };
+  try {
+    for (const [network, create] of [['sepolia', createBlockscoutHandler], ['mainnet', createMainnetHandler]]) {
+      const handler = create({
+        enabled: true, apiKey: 'synthetic-secret',
+        fetchUpstream: async (_url, {signal}) => { signal.throwIfAborted(); }
+      });
+      const response = await handler(new Request('http://localhost/addresses/0x' + 'ab'.repeat(20)));
+      assert.equal(response.status, 502);
+      assert.deepEqual(await response.json(), {message: 'Provider response unavailable'});
+      assert.deepEqual(records.pop(), {event: 'api_failure_detail', network, status: 502, reason: 'PROVIDER_TIMEOUT'});
+      assert.equal(records.length, 0);
+    }
+  } finally {
+    AbortSignal.timeout = originalTimeout;
+    console.warn = originalWarn;
+  }
+});
