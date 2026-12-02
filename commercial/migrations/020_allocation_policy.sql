@@ -8,6 +8,7 @@ ALTER TABLE commercial.test_period_closes ADD CONSTRAINT allocation_policy_amoun
  AND developer_reserve_cents = CASE WHEN allocation_policy='49/51' THEN 0 ELSE greatest(approved_profit_cents,0)/4 END
  AND development_cents = greatest(approved_profit_cents,0)-owner_cents-developer_reserve_cents
 );
+ALTER TABLE commercial.test_period_closes ALTER COLUMN owner_cents SET NOT NULL, ALTER COLUMN developer_reserve_cents SET NOT NULL, ALTER COLUMN development_cents SET NOT NULL;
 CREATE FUNCTION commercial.assign_test_allocation() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,commercial AS $allocation$
 BEGIN
  IF NEW.allocation_policy IS DISTINCT FROM '49/51' THEN RAISE EXCEPTION 'Legacy allocation policy cannot be used for new closes'; END IF;
