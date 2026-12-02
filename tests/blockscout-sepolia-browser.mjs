@@ -107,11 +107,14 @@ try {
   await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Выполнена');
   assert.equal(await page.locator('#r-time').innerText(), russianTransactionTime);
 
+  time = 1000;
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
   await page.locator('#address-result').waitFor();
   assert.equal(await page.locator('#a-hash').innerText(), address);
-  time = 1000;
+  const row = page.locator('#address-token-transfers .token-transfer');
+  await row.getByText(/1\.234567 TEST/).waitFor();
+  time = 2000;
   const txMore = page.locator('#address-tx-load-more');
   await txMore.click();
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('Не удалось загрузить следующую страницу'));
@@ -120,11 +123,9 @@ try {
   await txMore.click();
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('2 из 2'));
   assert.equal(txPageRequests, 2);
-  const row = page.locator('#address-token-transfers .token-transfer');
-  await row.getByText(/1\.234567 TEST/).waitFor();
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  time = 1000;
+  time = 3000;
   await page.locator('#token-load-more').click();
   await page.waitForFunction(() => document.querySelectorAll('#address-token-transfers .token-transfer').length === 2);
   await page.waitForFunction(() => document.querySelector('#token-load-more')?.textContent === 'Show more transfers');
@@ -132,7 +133,7 @@ try {
   const csv = readFileSync(await download.path(), 'utf8');
   assert.match(csv, /"1\.234567","1234567","6"/);
   assert.ok(csv.includes(hash) && csv.includes(secondHash));
-  time = 2000;
+  time = 4000;
   await page.getByRole('button', { name: 'Load balances' }).click();
   const balance = page.locator('#token-balances-list li');
   await balance.waitFor();
