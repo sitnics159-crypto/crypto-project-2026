@@ -28,5 +28,15 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal(saved.rows[0].idempotency_key,winners[0].idempotency_key);
   assert.equal(saved.rows[0].provider,winners[0].provider);
   assert.equal((await reserveCheckout(pool,input)).action,'reconcile_or_denied');
+  const second=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[userId])).rows[0].id;
+  const uncertain={...input,invoiceId:second};
+  const lostResponse={async query(sql,args){await pool.query(sql,args);throw new Error('simulated lost acknowledgement after commit');}};
+  assert.equal((await reserveCheckout(lostResponse,uncertain)).action,'reconcile_or_denied');
+  const retries=await Promise.all(Array.from({length:10},()=>reserveCheckout(pool,{...uncertain,provider:'adyen'})));
+  assert.ok(retries.every(r=>r.action==='reconcile_or_denied'));
+  const persisted=await pool.query('SELECT provider,idempotency_key FROM commercial.checkout_attempts WHERE invoice_id=$1',[second]);
+  assert.equal(persisted.rowCount,1);
+  assert.equal(persisted.rows[0].provider,'stripe');
+  assert.ok(persisted.rows[0].idempotency_key);
  }finally{await pool.end();}
 });
