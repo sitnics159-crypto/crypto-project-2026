@@ -62,3 +62,52 @@ test('provider timeout preserves HTTP contract and emits fixed reason', async ()
     console.warn = originalWarn;
   }
 });
+
+test('HTTP server rejects excess active requests and recovers', {timeout: 15000}, async () => {
+  const { createSepoliaHttpServer } = await import('../server/sepolia-http.mjs');
+  const records = [];
+  const original = console.warn;
+  let tick = 0;
+  let started = 0;
+  let release;
+  let ready;
+  const gate = new Promise(resolve => { release = resolve; });
+  const allStarted = new Promise(resolve => { ready = resolve; });
+  const server = createSepoliaHttpServer({
+    apiKey: 'synthetic-secret',
+    now: () => (tick += 1000),
+    fetchUpstream: async () => {
+      if (++started === 10) ready();
+      await gate;
+      return Response.json({ok: true});
+    }
+  });
+  console.warn = line => records.push(JSON.parse(line));
+  const pending = [];
+  try {
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const url = 'http://127.0.0.1:' + server.address().port + '/api/sepolia/addresses/0x' + 'ab'.repeat(20);
+    for (let i = 0; i < 10; i++) pending.push(fetch(url, {signal: AbortSignal.timeout(12000)}));
+    await Promise.race([allStarted, new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(Error('Requests did not reach upstream')), 5000);
+      timer.unref();
+    })]);
+    const excess = await fetch(url);
+    assert.equal(excess.status, 503);
+    assert.equal(excess.headers.get('retry-after'), '2');
+    assert.deepEqual(await excess.json(), {error: 'Service busy'});
+    assert.deepEqual(records, [{event: 'api_failure', network: 'sepolia', status: 503, reason: 'ACTIVE_LIMIT'}]);
+    release();
+    for (const response of await Promise.all(pending)) {
+      assert.equal(response.status, 200);
+      await response.text();
+    }
+    assert.equal((await fetch(url)).status, 200);
+  } finally {
+    release();
+    await Promise.allSettled(pending);
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+    console.warn = original;
+  }
+});
