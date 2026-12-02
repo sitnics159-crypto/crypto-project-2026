@@ -1,6 +1,14 @@
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
+import { isIP } from 'node:net';
+
+// Only use the proxy header on the public Render ingress. Never fall back to X-Forwarded-For.
+export function renderClientIdentity(request) {
+  const values = request.headersDistinct?.['cf-connecting-ip'];
+  if (!Array.isArray(values) || values.length !== 1 || !isIP(values[0])) return null;
+  return new URL(`http://${isIP(values[0]) === 6 ? '[' + values[0] + ']' : values[0]}`).hostname;
+}
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -106,7 +114,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  const server = createSepoliaHttpServer({ clientIdentity: process.env.RENDER === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
