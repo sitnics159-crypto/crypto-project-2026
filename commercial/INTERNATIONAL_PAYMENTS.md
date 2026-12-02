@@ -18,7 +18,7 @@ Candidates (not approved): Stripe, Paddle, PayPal, Adyen, Checkout.com. Google P
 
 ## Financial policy
 
-Approved distributable net profit after taxes and obligatory expenses: 25% owner, 25% developer, 50% project development. No distribution on losses. Revenue targets: USD 1500 first commercial month, USD 6500 sixth commercial month.
+Approved distributable net profit after taxes and obligatory expenses: 49% owner, 51% project development. Fractional cents remain with the project. Separate personal and project accounting; no separate developer allocation. No distribution on losses. Revenue targets: USD 1500 first commercial month, USD 6500 sixth commercial month.
 
 ## Release gates
 
