@@ -414,3 +414,8 @@ jobs:
 
       - name: Verify sandbox session issuance and revocation
         run: node commercial/test-session-issuance-integration.mjs
+
+      - name: Verify restricted sandbox session database role
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/023_test_session_privileges.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/test-session-privileges.sql
