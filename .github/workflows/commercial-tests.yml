@@ -411,3 +411,6 @@ jobs:
         run: |
           npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund pg@8.16.3
           node commercial/test-session-integration.mjs
+
+      - name: Verify sandbox session issuance and revocation
+        run: node commercial/test-session-issuance-integration.mjs
