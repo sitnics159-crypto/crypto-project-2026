@@ -83,6 +83,13 @@ try {
   const page = await browser.newPage({ acceptDownloads: true });
   const pageErrors = [];
   const bridgeRequests = [];
+  let metadataThrottled = 0;
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/sepolia/tokens/' + token && response.status() === 429) {
+      metadataThrottled++;
+      time = 2000;
+    }
+  });
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -107,11 +114,15 @@ try {
   await page.waitForFunction(() => document.querySelector('#r-status')?.textContent === 'Выполнена');
   assert.equal(await page.locator('#r-time').innerText(), russianTransactionTime);
 
+  time = 1000;
   await page.locator('#address-input').fill(address);
   await page.locator('#address-submit').click();
   await page.locator('#address-result').waitFor();
   assert.equal(await page.locator('#a-hash').innerText(), address);
-  time = 1000;
+  const row = page.locator('#address-token-transfers .token-transfer');
+  await row.getByText(/1\.234567 TEST/).waitFor();
+  assert.equal(metadataThrottled, 1);
+  time = 3000;
   const txMore = page.locator('#address-tx-load-more');
   await txMore.click();
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('Не удалось загрузить следующую страницу'));
@@ -120,11 +131,9 @@ try {
   await txMore.click();
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('2 из 2'));
   assert.equal(txPageRequests, 2);
-  const row = page.locator('#address-token-transfers .token-transfer');
-  await row.getByText(/1\.234567 TEST/).waitFor();
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  time = 1000;
+  time = 4000;
   await page.locator('#token-load-more').click();
   await page.waitForFunction(() => document.querySelectorAll('#address-token-transfers .token-transfer').length === 2);
   await page.waitForFunction(() => document.querySelector('#token-load-more')?.textContent === 'Show more transfers');
@@ -132,14 +141,14 @@ try {
   const csv = readFileSync(await download.path(), 'utf8');
   assert.match(csv, /"1\.234567","1234567","6"/);
   assert.ok(csv.includes(hash) && csv.includes(secondHash));
-  time = 2000;
+  time = 5000;
   await page.getByRole('button', { name: 'Load balances' }).click();
   const balance = page.locator('#token-balances-list li');
   await balance.waitFor();
   assert.equal(await balance.innerText(), 'TEST · ' + token + ' · 123456789012.34567890123456789');
   assert.ok(bridgeRequests.some(url => url.pathname === '/api/sepolia' + addresses + '/token-balances'));
   assert.equal(paths.size, mocks.size);
-  assert.equal(bridgeRequests.length, mocks.size + 3);
+  assert.equal(bridgeRequests.length, mocks.size + 4);
   assert.ok(bridgeRequests.every(url => !url.searchParams.has('apikey') && !url.href.includes(key)));
   assert.ok(!(await page.content()).includes(key));
   assert.deepEqual(pageErrors, []);
