@@ -2,13 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import pg from 'pg';
+import {createHmac} from 'node:crypto';
+import {receiveSandboxWebhook} from './sandbox-webhook-inbox.mjs';
 import {reserveCheckout} from './checkout-reservation.mjs';
 test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},async()=>{
  const connectionString=process.env.CHECKOUT_TEST_DATABASE;
  assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
  const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
  try{
-  for(const file of ['001_initial.sql','019_checkout_attempts.sql']){
+  for(const file of ['001_initial.sql','019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql']){
    await pool.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
   }
   const userId=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
@@ -38,5 +40,14 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal(persisted.rowCount,1);
   assert.equal(persisted.rows[0].provider,'stripe');
   assert.ok(persisted.rows[0].idempotency_key);
+  const key=Buffer.alloc(32,7),timestamp='1796238000',now=Number(timestamp);
+  const signed=body=>({body,key,timestamp,now,signature:createHmac('sha256',key).update('crypto-sandbox-webhook-v1.').update(timestamp).update('.').update(body).digest('hex')});
+  const notification=signed(Buffer.from('{"eventId":"fixture-1","type":"payment"}'));
+  const receipts=await Promise.all(Array.from({length:10},()=>receiveSandboxWebhook(pool,notification)));
+  assert.equal(receipts.filter(r=>r.action==='recorded').length,1);
+  assert.equal(receipts.filter(r=>r.action==='duplicate').length,9);
+  assert.equal((await receiveSandboxWebhook(pool,signed(Buffer.from('{"eventId":"fixture-1","type":"changed"}')))).action,'reconcile');
+  assert.equal((await receiveSandboxWebhook(pool,{...notification,signature:'00'.repeat(32)})).action,'rejected');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox')).rows[0].n,1);
  }finally{await pool.end();}
 });
