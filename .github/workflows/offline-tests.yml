@@ -28,6 +28,8 @@ jobs:
           node-version: 22
       - name: Run Blockscout server unit tests
         run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs tests/render-client-identity.test.mjs
+      - name: Verify API diagnostic reason codes and privacy
+        run: node --test tests/api-diagnostic-reasons.test.mjs
       - name: Run Chainstack Sepolia RPC unit tests
         run: node --test tests/chainstack-sepolia.test.mjs tests/chainstack-probe.test.mjs tests/chainstack-startup.test.mjs
       - name: Run Insight Report unit tests
