@@ -10,7 +10,7 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
  assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
  const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
  try{
-  for(const file of ['001_initial.sql','019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql']){
+  for(const file of ['001_initial.sql','002_test_payments.sql','003_sandbox_activation.sql','004_test_ledger.sql','019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql']){
    await pool.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
   }
   const userId=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
@@ -49,5 +49,16 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal((await receiveSandboxWebhook(pool,signed(Buffer.from('{"eventId":"fixture-1","type":"changed"}')))).action,'reconcile');
   assert.equal((await receiveSandboxWebhook(pool,{...notification,signature:'00'.repeat(32)})).action,'rejected');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox')).rows[0].n,1);
+  // Existing sandbox activation must be idempotent even across independent sessions.
+  const payment=(await pool.query("INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES($1,'sandbox','activation-fixture',999,'USD') RETURNING id",[invoiceId])).rows[0].id;
+  const activations=await Promise.all(Array.from({length:10},()=>pool.query('SELECT commercial.activate_test_payment($1) AS sid',[payment])));
+  const sid=activations[0].rows[0].sid;
+  assert.ok(sid);
+  assert.ok(activations.every(r=>r.rows[0].sid===sid));
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[invoiceId])).rows[0].n,1);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[userId])).rows[0].n,1);
+  const ledger=(await pool.query('SELECT count(*)::int AS n,sum(amount_cents)::text AS total FROM commercial.test_ledger WHERE payment_id=$1',[payment])).rows[0];
+  assert.deepEqual(ledger,{n:1,total:'999'});
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[invoiceId])).rows[0].status,'paid');
  }finally{await pool.end();}
 });
