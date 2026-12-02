@@ -5,6 +5,10 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: production-live-api-checks
+  queue: max
+
 permissions:
   contents: read
 jobs:
