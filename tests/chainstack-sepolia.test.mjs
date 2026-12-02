@@ -7,7 +7,7 @@ function mock(chain='0xaa36a7'){
  const fetchImpl=async(url,options)=>{
   const request=JSON.parse(options.body);calls.push(request.method);
   assert.equal(options.redirect,'error');
-  return {ok:true,json:async()=>({jsonrpc:'2.0',id:1,result:request.method==='eth_chainId'?chain:'0x10'})};
+  return Response.json({jsonrpc:'2.0',id:1,result:request.method==='eth_chainId'?chain:'0x10'});
  };
  return {calls,fetchImpl};
 }
@@ -30,5 +30,10 @@ test('reject writes',async()=>{
 });
 test('sanitize upstream errors',async()=>{
  const rpc=createSepoliaRpc({endpoint,fetchImpl:async()=>{throw new Error(endpoint)}});
+ await assert.rejects(rpc.verifyNetwork(),{message:'Sepolia RPC request failed'});
+});
+
+test('reject oversized RPC response',async()=>{
+ const rpc=createSepoliaRpc({endpoint,fetchImpl:async()=>new Response('x'.repeat(4*1024*1024+1))});
  await assert.rejects(rpc.verifyNetwork(),{message:'Sepolia RPC request failed'});
 });
