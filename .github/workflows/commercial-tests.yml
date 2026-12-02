@@ -283,3 +283,28 @@ jobs:
           test "$(cat "$tmp/a" "$tmp/b" | grep -c '^00000000-0000-4000-8000-000000000094$')" = 1
           test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.checkout_attempts WHERE invoice_id='00000000-0000-4000-8000-000000000094'")" = 1
           echo 'Checkout uniqueness and concurrent reservation regression passed.'
+
+      - name: Verify versioned allocation policy after restore
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/020_allocation_policy.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          DO $check$ BEGIN
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z' AND allocation_policy='25/25/50' AND owner_cents=0 AND developer_reserve_cents=0 AND development_cents=0) THEN RAISE EXCEPTION 'Historical close missing'; END IF;
+          END $check$;
+          CREATE TEMP TABLE allocation_fixture (LIKE commercial.test_period_closes INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
+          CREATE TRIGGER assign_allocation BEFORE INSERT ON allocation_fixture FOR EACH ROW EXECUTE FUNCTION commercial.assign_test_allocation();
+          INSERT INTO allocation_fixture(period,approved_profit_cents)
+          SELECT tstzrange('2030-01-01T00:00Z','2030-02-01T00:00Z','[)'),n FROM generate_series(-1,10000) n;
+          INSERT INTO allocation_fixture(period,approved_profit_cents) VALUES(tstzrange('2030-01-01T00:00Z','2030-02-01T00:00Z','[)'),9223372036854775807);
+          DO $check$ BEGIN
+          IF EXISTS(SELECT 1 FROM allocation_fixture WHERE allocation_policy<>'49/51' OR owner_cents IS NULL OR development_cents IS NULL OR developer_reserve_cents IS DISTINCT FROM 0 OR owner_cents<>trunc(greatest(approved_profit_cents,0)::numeric*49/100) OR owner_cents::numeric+development_cents<>greatest(approved_profit_cents,0)) THEN RAISE EXCEPTION 'Allocation mismatch'; END IF;
+          BEGIN
+          INSERT INTO allocation_fixture(period,approved_profit_cents,allocation_policy) VALUES(tstzrange('2030-01-01T00:00Z','2030-02-01T00:00Z','[)'),100,'25/25/50');
+          RAISE EXCEPTION 'Legacy policy accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM<>'Legacy allocation policy cannot be used for new closes' THEN RAISE; END IF;
+          END;
+          END $check$;
+          ROLLBACK;
+          SQL
