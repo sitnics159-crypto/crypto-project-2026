@@ -1,0 +1,285 @@
+name: Commercial module tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/*.test.mjs
+
+  database:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: commercial_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d commercial_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/001_initial.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_initial.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/002_test_payments.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_payments.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/003_sandbox_activation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_activation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/004_test_ledger.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_ledger.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/005_reconciliation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/006_test_periods.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_periods.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/007_test_audit.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_audit.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/008_test_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/009_recovery_reconciliation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_recovery_reconciliation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/010_close_guard.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_close_guard.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/011_financial_serialization.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/012_profit_approval.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/013_approval_roles.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/014_approval_challenges.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/015_key_registry.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/016_key_rotation.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/017_challenge_key_binding.sql
+      - name: Verify public key lifecycle
+        run: |
+          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000021','fixture',decode('302a300506032b6570032100'||repeat('ab',32),'hex'));
+          SELECT commercial.rotate_test_key('00000000-0000-4000-8000-000000000021','00000000-0000-4000-8000-000000000022',decode('302a300506032b6570032100'||repeat('cd',32),'hex'));
+          DO $keys$ BEGIN
+          IF (SELECT count(*) FROM commercial.test_active_public_keys WHERE reviewer='fixture')<>1 OR EXISTS(SELECT 1 FROM commercial.test_active_public_keys WHERE id='00000000-0000-4000-8000-000000000021') THEN RAISE EXCEPTION 'Revocation failed'; END IF;
+          IF has_table_privilege('commercial_test_reviewer','commercial.test_public_keys','INSERT') OR has_table_privilege('commercial_test_key_admin','commercial.test_key_revocations','DELETE') THEN RAISE EXCEPTION 'Key permissions failed'; END IF;
+          BEGIN
+          DELETE FROM commercial.test_key_revocations;
+          RAISE EXCEPTION 'Revocation deletion accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN NULL;
+          END;
+          END $keys$;
+          ROLLBACK;
+          SQL
+      - name: Verify independent approval roles
+        run: |
+          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          CREATE ROLE fixture_preparer LOGIN;
+          CREATE ROLE fixture_reviewer LOGIN;
+          GRANT commercial_test_preparer TO fixture_preparer;
+          GRANT commercial_test_reviewer TO fixture_reviewer;
+          SET SESSION AUTHORIZATION fixture_preparer;
+          INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),0,0,0);
+          RESET SESSION AUTHORIZATION;
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000031','fixture_reviewer',decode('302a300506032b6570032100'||repeat('ef',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000001',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000031');
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at) VALUES
+          ('00000000-0000-4000-8000-000000000002',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()-interval '6 minutes'),
+          ('00000000-0000-4000-8000-000000000003',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'other_reviewer',clock_timestamp()),
+          ('00000000-0000-4000-8000-000000000004',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp()+interval '1 hour');
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000041','fixture_reviewer',decode('302a300506032b6570032100'||repeat('34',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000042',tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'fixture_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000041');
+          INSERT INTO commercial.test_key_revocations(key_id,reason) VALUES('00000000-0000-4000-8000-000000000041','simulated compromise');
+          SET SESSION AUTHORIZATION fixture_reviewer;
+          DO $compromise$ BEGIN
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000042');
+          RAISE EXCEPTION 'Revoked key accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END $compromise$;
+          DO $negative$ DECLARE cid uuid; BEGIN
+          FOREACH cid IN ARRAY ARRAY['00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004','00000000-0000-4000-8000-000000000099']::uuid[] LOOP
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),cid);
+          RAISE EXCEPTION 'Invalid challenge accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END LOOP;
+          END $negative$;
+          SELECT commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000001');
+          DO $replay$ BEGIN
+          BEGIN
+          PERFORM commercial.approve_test_profit_once(tstzrange('2028-01-01T00:00Z','2028-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000001');
+          RAISE EXCEPTION 'Replay accepted' USING ERRCODE='XX000';
+          EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM <> 'Invalid or consumed approval challenge' THEN RAISE; END IF;
+          END;
+          END $replay$;
+          RESET SESSION AUTHORIZATION;
+          DO $check$ BEGIN
+          IF EXISTS(SELECT 1 FROM commercial.test_approval_challenges WHERE id='00000000-0000-4000-8000-000000000042' AND consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'Rejected challenge consumed'; END IF;
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_approval_challenges WHERE consumed_at IS NOT NULL) THEN RAISE EXCEPTION 'Challenge not consumed'; END IF;
+          IF has_function_privilege('fixture_reviewer','commercial.approve_test_profit(tstzrange)','EXECUTE') THEN RAISE EXCEPTION 'Legacy approval bypass'; END IF;
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_profit_approvals WHERE prepared_by='fixture_preparer' AND approved_by='fixture_reviewer') THEN RAISE EXCEPTION 'Identity binding failed'; END IF;
+          IF has_function_privilege('fixture_preparer','commercial.approve_test_profit(tstzrange)','EXECUTE') OR has_table_privilege('fixture_reviewer','commercial.test_profit_approvals','INSERT') THEN RAISE EXCEPTION 'Privilege separation failed'; END IF;
+          END $check$;
+          ROLLBACK;
+          SQL
+      - name: Verify sandbox backup and restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',200,'backup:fixture');"
+          psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 <<'SQL'
+          DO $backup$
+          DECLARE uid uuid; iid uuid; pid uuid;
+          BEGIN
+            INSERT INTO commercial.users DEFAULT VALUES RETURNING id INTO uid;
+            INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES(uid,'pro',999,'USD',now()+interval '1 day') RETURNING id INTO iid;
+            INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES(iid,'sandbox','backup:payment',999,'USD') RETURNING id INTO pid;
+            PERFORM commercial.activate_test_payment(pid);
+          END $backup$;
+          SQL
+          docker exec ${{ job.services.postgres.id }} pg_dump -U test -d commercial_test -Fc > "$tmp/financial.dump"
+          node --input-type=module - "$tmp" <<'JS'
+          import {readFileSync,writeFileSync,unlinkSync} from 'node:fs';
+          import {randomBytes} from 'node:crypto';
+          import assert from 'node:assert/strict';
+          import {encryptBackup,decryptBackup} from './commercial/backup-crypto.mjs';
+          const dir=process.argv[2],key=randomBytes(32),original=readFileSync(dir+'/financial.dump');
+          const encrypted=encryptBackup(original,key);
+          writeFileSync(dir+'/financial.enc',encrypted,{mode:0o600});
+          unlinkSync(dir+'/financial.dump');
+          const stored=readFileSync(dir+'/financial.enc'),damaged=Buffer.from(stored);
+          damaged[damaged.length-1]^=1;
+          assert.throws(()=>decryptBackup(damaged,key));
+          assert.throws(()=>decryptBackup(stored,randomBytes(32)));
+          assert.throws(()=>decryptBackup(stored.subarray(0,stored.length-1),key));
+          const restored=decryptBackup(stored,key);
+          assert.deepEqual(restored,original);
+          writeFileSync(dir+'/financial.dump',restored,{mode:0o600});
+          console.log('Authenticated backup round trip passed; damaged archive rejected.');
+          JS
+          sha256sum "$tmp/financial.dump" > "$tmp/checksum"
+          sha256sum -c "$tmp/checksum"
+          recovery_start=$SECONDS
+          createdb -h localhost -U test commercial_restore
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_restore --exit-on-error < "$tmp/financial.dump"
+          for db in commercial_test commercial_restore; do
+            psql -h localhost -U test -d "$db" -At -v ON_ERROR_STOP=1 <<'SQL' > "$tmp/$db.txt"
+          SELECT format('SELECT %L, count(*), jsonb_agg(to_jsonb(t) ORDER BY to_jsonb(t)::text) FROM %I.%I t;',tablename,schemaname,tablename) FROM pg_tables WHERE schemaname='commercial' ORDER BY tablename
+          \gexec
+          SELECT * FROM commercial.test_financial_summary;
+          SELECT * FROM commercial.test_recovery_issues ORDER BY issue,object_id;
+          SELECT to_jsonb(t) FROM commercial.test_reconciliation t ORDER BY to_jsonb(t)::text;
+          SQL
+          done
+          diff -u "$tmp/commercial_test.txt" "$tmp/commercial_restore.txt"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_roles.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          DO $recovery$
+          DECLARE pid uuid; sid uuid; before_count bigint;
+          BEGIN
+            SELECT id INTO STRICT pid FROM commercial.test_payments WHERE external_event_id='backup:payment';
+            SELECT subscription_id INTO STRICT sid FROM commercial.test_activations WHERE payment_id=pid;
+            SELECT count(*) INTO before_count FROM commercial.test_ledger;
+            IF commercial.activate_test_payment(pid) IS DISTINCT FROM sid THEN RAISE EXCEPTION 'Replay changed subscription'; END IF;
+            IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
+          END $recovery$;
+          SQL
+          # Two concurrent attempts to close the same period: exactly one must succeed.
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer')"
+          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0)"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close1.log" 2>&1 &
+          first=$!
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close2.log" 2>&1 &
+          second=$!
+          a=0; b=0
+          wait "$first" || a=$?
+          wait "$second" || b=$?
+          test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
+          grep -q 'conflicting key value violates exclusion constraint' "$tmp/close1.log" "$tmp/close2.log"
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z'")" = 1
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE concurrent_preparer LOGIN;
+          CREATE ROLE concurrent_reviewer LOGIN;
+          GRANT commercial_test_preparer TO concurrent_preparer;
+          GRANT commercial_test_reviewer TO concurrent_reviewer;
+          SET SESSION AUTHORIZATION concurrent_preparer;
+          INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);
+          RESET SESSION AUTHORIZATION;
+          INSERT INTO commercial.test_public_keys(id,reviewer,public_key_der) VALUES('00000000-0000-4000-8000-000000000032','concurrent_reviewer',decode('302a300506032b6570032100'||repeat('12',32),'hex'));
+          INSERT INTO commercial.test_approval_challenges(id,period,reviewer,verified_at,key_id) VALUES('00000000-0000-4000-8000-000000000010',tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'concurrent_reviewer',clock_timestamp(),'00000000-0000-4000-8000-000000000032');
+          SQL
+          approve_sql="SET SESSION AUTHORIZATION concurrent_reviewer; SELECT commercial.approve_test_profit_once(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),'00000000-0000-4000-8000-000000000010')"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$approve_sql" > "$tmp/approve1.log" 2>&1 &
+          first=$!
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$approve_sql" > "$tmp/approve2.log" 2>&1 &
+          second=$!
+          a=0; b=0
+          wait "$first" || a=$?
+          wait "$second" || b=$?
+          test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
+          grep -q 'Invalid or consumed approval challenge' "$tmp/approve1.log" "$tmp/approve2.log"
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_profit_approvals WHERE approved_by='concurrent_reviewer'")" = 1
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_approval_challenges WHERE id='00000000-0000-4000-8000-000000000010' AND consumed_at IS NOT NULL")" = 1
+          echo 'Concurrent approval challenge regression passed.'
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/018_recovery_gate.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_recovery_gate.sql
+          echo 'Emergency recovery gate regression passed.'
+          elapsed=$((SECONDS-recovery_start))
+          echo "Sandbox restore and verification duration: ${elapsed}s"
+          test "$elapsed" -le 1800
+          echo 'Sandbox backup restore and financial record comparison passed; payment replay was idempotent.'
+
+      - name: Verify checkout uniqueness and concurrent reservation
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/019_checkout_attempts.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO commercial.users(id) VALUES ('00000000-0000-4000-8000-000000000091');
+          INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at)
+          SELECT id,'00000000-0000-4000-8000-000000000091','pro',999,'USD',now()+interval '1 day'
+          FROM unnest(ARRAY['00000000-0000-4000-8000-000000000092','00000000-0000-4000-8000-000000000093','00000000-0000-4000-8000-000000000094']::uuid[]) AS t(id);
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,idempotency_key,provider_payment_id)
+          VALUES ('00000000-0000-4000-8000-000000000092','stripe','card','00000000-0000-4000-8000-000000000095','fixture-payment');
+          DO $test$ BEGIN
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method) VALUES ('00000000-0000-4000-8000-000000000092','adyen','card');
+          RAISE EXCEPTION 'Duplicate invoice accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,idempotency_key) VALUES ('00000000-0000-4000-8000-000000000093','stripe','card','00000000-0000-4000-8000-000000000095');
+          RAISE EXCEPTION 'Duplicate idempotency key accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          BEGIN
+          INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,provider_payment_id) VALUES ('00000000-0000-4000-8000-000000000093','stripe','card','fixture-payment');
+          RAISE EXCEPTION 'Duplicate provider payment accepted';
+          EXCEPTION WHEN unique_violation THEN NULL; END;
+          END $test$;
+          SQL
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          reserve="INSERT INTO commercial.checkout_attempts(invoice_id,provider,method) VALUES ('00000000-0000-4000-8000-000000000094','stripe','card') ON CONFLICT (invoice_id) DO NOTHING RETURNING invoice_id"
+          psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1 -c "$reserve" > "$tmp/a" &
+          a=$!
+          psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1 -c "$reserve" > "$tmp/b" &
+          b=$!
+          wait "$a"
+          wait "$b"
+          test "$(cat "$tmp/a" "$tmp/b" | grep -c '^00000000-0000-4000-8000-000000000094$')" = 1
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.checkout_attempts WHERE invoice_id='00000000-0000-4000-8000-000000000094'")" = 1
+          echo 'Checkout uniqueness and concurrent reservation regression passed.'

@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {routePayment} from './payment-routing.mjs';
+const base={invoiceId:'invoice-1',provider:'stripe',country:'DE',method:'google_pay'};
+test('Google Pay routes to processor in sandbox only',()=>assert.deepEqual(routePayment(base),{action:'prepare_sandbox',provider:'stripe',method:'google_pay',invoiceId:'invoice-1'}));
+test('excluded market and unknown provider rejected',()=>{assert.throws(()=>routePayment({...base,country:'MD'}));assert.throws(()=>routePayment({...base,provider:'google_pay'}));});
+test('uncertain attempt never switches processor',()=>{for(const status of ['pending','unknown','created'])assert.deepEqual(routePayment({...base,provider:'adyen',attempt:{invoiceId:base.invoiceId,provider:'stripe',status}}),{action:'reconcile',provider:'stripe'});});
+test('paid invoice never creates new checkout',()=>assert.equal(routePayment({...base,attempt:{invoiceId:base.invoiceId,provider:'stripe',status:'paid'}}).action,'already_paid'));
+test('failed or unexpected status requires review',()=>{for(const status of ['failed','unexpected'])assert.equal(routePayment({...base,attempt:{invoiceId:base.invoiceId,provider:'stripe',status}}).action,'manual_review');});
+test('mismatched invoice rejected',()=>assert.throws(()=>routePayment({...base,attempt:{invoiceId:'other',provider:'stripe',status:'pending'}})));
