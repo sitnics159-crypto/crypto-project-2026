@@ -323,3 +323,33 @@ jobs:
           END $check$;
           ROLLBACK;
           SQL
+
+      - name: Verify positive profit through sandbox payment and guarded close
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          DO $positive$
+          DECLARE uid uuid; iid uuid; pid uuid; p tstzrange; revenue bigint; expense bigint; profit bigint;
+          BEGIN
+          IF NOT commercial.set_test_recovery_gate(1,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)) THEN RAISE EXCEPTION 'Gate opening failed'; END IF;
+          p := tstzrange(clock_timestamp(),'infinity'::timestamptz,'[)');
+          INSERT INTO commercial.users DEFAULT VALUES RETURNING id INTO uid;
+          INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES(uid,'business',4900,'USD',now()+interval '1 day') RETURNING id INTO iid;
+          INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES(iid,'sandbox','allocation:positive',4900,'USD') RETURNING id INTO pid;
+          PERFORM commercial.activate_test_payment(pid);
+          INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',700,'allocation:expense');
+          p := tstzrange(lower(p),clock_timestamp()+interval '1 second','[)');
+          SELECT coalesce(sum(amount_cents) FILTER(WHERE kind='revenue'),0),coalesce(sum(amount_cents) FILTER(WHERE kind='expense'),0) INTO revenue,expense FROM commercial.test_ledger WHERE p @> recorded_at;
+          profit := revenue-expense-200;
+          IF revenue<>4900 OR expense<>700 OR profit<>4000 THEN RAISE EXCEPTION 'Unexpected fixture totals'; END IF;
+          INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(p,revenue,expense,200,'fixture-preparer','fixture-reviewer');
+          INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(p,profit);
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE period=p AND allocation_policy='49/51' AND owner_cents=1960 AND development_cents=2040 AND developer_reserve_cents=0) THEN RAISE EXCEPTION 'Positive allocation mismatch'; END IF;
+          BEGIN
+          INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(p,profit);
+          RAISE EXCEPTION 'Duplicate close accepted';
+          EXCEPTION WHEN exclusion_violation THEN NULL;
+          END;
+          END $positive$;
+          ROLLBACK;
+          SQL
