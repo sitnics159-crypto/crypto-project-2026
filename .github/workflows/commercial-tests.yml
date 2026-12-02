@@ -353,3 +353,26 @@ jobs:
           END $positive$;
           ROLLBACK;
           SQL
+
+      - name: Verify launch catalog migration and disabled checkout
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/021_launch_catalog.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          DO $catalog$ BEGIN
+          IF (SELECT count(*) FROM commercial.launch_catalog)<>5 OR EXISTS(SELECT 1 FROM commercial.launch_catalog WHERE checkout_enabled) THEN RAISE EXCEPTION 'Catalog mismatch'; END IF;
+          IF (SELECT price_cents FROM commercial.plans WHERE id='business') IS DISTINCT FROM 4900 OR (SELECT price_cents FROM commercial.plans WHERE id='pro') IS DISTINCT FROM 999 THEN RAISE EXCEPTION 'Legacy prices changed'; END IF;
+          IF (SELECT minimum_cents FROM commercial.launch_catalog WHERE plan_id='enterprise') IS DISTINCT FROM 29900 THEN RAISE EXCEPTION 'Enterprise quote mismatch'; END IF;
+          BEGIN
+          UPDATE commercial.launch_catalog SET checkout_enabled=true WHERE plan_id='basic';
+          RAISE EXCEPTION 'Checkout enabled unexpectedly';
+          EXCEPTION WHEN check_violation THEN NULL;
+          END;
+          BEGIN
+          UPDATE commercial.launch_catalog SET price_cents=NULL WHERE plan_id='basic';
+          RAISE EXCEPTION 'Missing price accepted';
+          EXCEPTION WHEN check_violation THEN NULL;
+          END;
+          END $catalog$;
+          ROLLBACK;
+          SQL
