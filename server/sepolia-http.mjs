@@ -1,3 +1,4 @@
+import { verifyCommercialPersistence } from './commercial-db-persistence.mjs';
 import { probeCommercialDatabase } from './commercial-db.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
@@ -141,7 +142,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.DATABASE_URL) {
-      probeCommercialDatabase().then(status => console.log(JSON.stringify({ event: 'commercial_database_probe', status }))).catch(() => console.warn('Commercial database probe failed'));
+      probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); }).catch(() => console.warn('Commercial database probe failed'));
     }
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
       Promise.resolve().then(async () => {
