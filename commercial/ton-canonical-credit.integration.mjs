@@ -17,5 +17,7 @@ try{
  assert.equal(results.filter(x=>x.status==='credited').length,1);
  assert.equal(results.filter(x=>x.status==='already_credited').length,9);
  await assert.rejects(reconcileCanonicalTonCredit(pool,{...input,amount:'1000001'},opts));
+ await assert.rejects(reconcileCanonicalTonCredit(pool,{...input,reference:'ef'.repeat(32)},{expectedOwner:owner,verifyEvidence:async r=>({...await verifyEvidence(r),inboundMessageHash:'94'.repeat(32),outboundMessageHash:'94'.repeat(32)})}),{code:'23505'});
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.ton_canonical_credits')).rows[0].n,1);
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.inbox WHERE receipt_key=$1',['ton:mainnet:'+'ef'.repeat(32)])).rows[0].n,0);
 }finally{await pool.end();}
