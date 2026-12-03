@@ -260,7 +260,14 @@ jobs:
               // Playwright's API request context; the dedicated CORS regression verifies
               // that the published Pages origin remains the only browser origin allowed.
               await page.route('https://crypto-project-2026.onrender.com/api/sepolia/**', async route => {
-                const upstream = await route.fetch();
+                let upstream = await route.fetch();
+                for (let attempt = 0; upstream.status() === 429 && attempt < 3; attempt++) {
+                  const retryAfter = Number(upstream.headers()['retry-after']);
+                  const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 5000) : 1200 * (attempt + 1);
+                  await upstream.dispose();
+                  await new Promise(resolve => setTimeout(resolve, delay));
+                  upstream = await route.fetch();
+                }
                 await route.fulfill({ response: upstream });
               });
             }
