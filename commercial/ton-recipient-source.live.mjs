@@ -15,7 +15,7 @@ assert.ok(response.ok);
 const data=await readBoundedJson(response);
 console.log('Candidate count:',data.transactions.length);
 const predicates={
- account:t=>/^0:[0-9a-f]{64}$/ii.test(t.account),
+ account:t=>/^0:[0-9a-f]{64}$/i.test(t.account),
  destination:t=>t.in_msg?.destination===t.account,
  source:t=>!!t.in_msg?.source,
  bounced:t=>t.in_msg?.bounced===false,
