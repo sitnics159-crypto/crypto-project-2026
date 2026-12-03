@@ -10,6 +10,9 @@ export function normalizeReceipt(input) {
   } else if (channel === 'ethereum') {
     if (currency !== 'ETH' || typeof reference !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(reference) || input.chainId !== 1) throw new Error('Invalid Ethereum receipt');
     key = 'ethereum:1:' + reference.toLowerCase();
+  } else if (channel === 'ton') {
+    if (currency !== 'USDT' || input.network !== 'mainnet' || typeof reference !== 'string' || !/^[0-9a-fA-F]{64}$/.test(reference)) throw new Error('Invalid TON receipt');
+    key = 'ton:mainnet:' + reference.toLowerCase();
   } else throw new Error('Unsupported channel');
   return Object.freeze({key, channel, currency, amount, status:'unverified'});
 }
