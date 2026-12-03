@@ -7,12 +7,13 @@ async function pacedFetch(url,options){
  for(let i=0;i<3;i++){
  await sleep(i===0?1500:3000*i);
  const r=await fetch(url,options);
+ console.log('Public API',new URL(url).hostname,new URL(url).pathname.replace(/[0-9a-f]{64}/gi,'[hash]').replace(/\/accounts\/[^/]+/,'/accounts/[owner]'),r.status);
  if(![429,502,503,504].includes(r.status)||i===2)return r;
  await r.body?.cancel();
  }
 }
 const u=new URL('https://toncenter.com/api/v3/jetton/transfers');
-u.search=new URLSearchParams({jetton_master:USDT_MASTER,end_utime:String(Math.floor(Date.now()/1000)-600),limit:'20'});
+u.search=new URLSearchParams({jetton_master:USDT_MASTER,end_utime:String(Math.floor(Date.now()/1000)-120),limit:'20'});
 const r=await pacedFetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)});
 assert.ok(r.ok,'Public transfer index unavailable');
 const data=await readBoundedJson(r);
