@@ -9,6 +9,7 @@ export async function installCanonicalTonCredits(db){
  receipt_key text NOT NULL UNIQUE REFERENCES commercial_receipts.inbox(receipt_key),
  recipient_transaction_hash text NOT NULL CHECK(recipient_transaction_hash ~ '^[0-9a-f]{64}$'),
  amount numeric(36,0) NOT NULL CHECK(amount>0))`);
+ await db.query('CREATE UNIQUE INDEX IF NOT EXISTS ton_canonical_recipient_tx_unique ON commercial_receipts.ton_canonical_credits(recipient_transaction_hash)');
 }
 export async function reconcileCanonicalTonCredit(pool,input,{verifyEvidence,expectedOwner}={}){
  const snapshot=Object.freeze({channel:input.channel,currency:input.currency,network:input.network,reference:input.reference,amount:input.amount});
