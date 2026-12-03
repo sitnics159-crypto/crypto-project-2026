@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {installSubscriptionSchema} from '../server/commercial-db-subscriptions.mjs';
 import pg from 'pg';
 import {confirmSandboxPayment} from './sandbox-payment-confirmation.mjs';
 import {createHmac} from 'node:crypto';
@@ -11,9 +11,8 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
  assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
  const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
  try{
-  for(const file of ['001_initial.sql','002_test_payments.sql','003_sandbox_activation.sql','004_test_ledger.sql','019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql']){
-   await pool.query(await readFile(new URL('./migrations/'+file,import.meta.url),'utf8'));
-  }
+  assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
+  assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
   const userId=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const other=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const invoiceId=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[userId])).rows[0].id;
