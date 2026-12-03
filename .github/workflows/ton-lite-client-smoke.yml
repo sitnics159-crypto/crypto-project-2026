@@ -8,7 +8,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Download and verify official release asset
         shell: bash
@@ -67,7 +67,19 @@ jobs:
           filehex=$(printf '%s' "$file" | base64 -d | xxd -p -c 256)
           [[ "$roothex" =~ ^[a-f0-9]{64}$ && "$filehex" =~ ^[a-f0-9]{64}$ ]]
           from="(-1,8000000000000000,$seq):$roothex:$filehex"
-          timeout 120 ./lite-client -C global.json -c "blkproofchain $from" > chain.log 2>&1 || { cat chain.log; exit 1; }
+          verified=0
+          for attempt in 1 2 3; do
+            jq --argjson n "$attempt" '.liteservers |= (.[($n - 1):] + .[:($n - 1)])' global.json > attempt.json
+            if timeout 65 ./lite-client -C attempt.json -c "blkproofchain $from" > chain.log 2>&1; then
+              if grep -Eq 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log && ! grep -Eiq 'invalid proof|proof.*(failed|error)' chain.log; then
+                verified=1
+                break
+              fi
+            fi
+            cat chain.log
+            grep -Eq 'Error : 651.*not found|timeout|timed out' chain.log || exit 1
+          done
+          test "$verified" = 1
           cat chain.log
           grep -E 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log
           if grep -Ei 'invalid proof|proof.*(failed|error)' chain.log; then exit 1; fi
