@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Pool} from 'pg';
+import {installReceiptInbox,recordReceipt} from './dual-channel-persistence.mjs';
+test('persistent receipt replay across independent sessions',async()=>{
+ const url=process.env.RECEIPT_TEST_DATABASE_URL;
+ assert.equal(url,'postgres://test:test@127.0.0.1:5432/receipt_test');
+ const pool=new Pool({connectionString:url,max:10});
+ try {
+  await installReceiptInbox(pool);
+  await installReceiptInbox(pool);
+  const fiat={channel:'paynet',currency:'EUR',amount:'1234',reference:'fixture-1'};
+  const eth={channel:'ethereum',currency:'ETH',amount:'1000000000000000000',reference:'0x'+'ab'.repeat(32),chainId:1};
+  for(const receipt of [fiat,eth]){
+   const rows=await Promise.all(Array.from({length:10},()=>recordReceipt(pool,receipt)));
+   assert.ok(rows.every(r=>r.status==='unverified'&&r.amount===receipt.amount));
+   await assert.rejects(recordReceipt(pool,{...receipt,amount:'1'}),/Conflicting receipt/);
+  }
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.inbox')).rows[0].n,2);
+ } finally {await pool.end();}
+});
