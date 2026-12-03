@@ -1,4 +1,5 @@
 import {installReceiptInbox} from '../commercial/dual-channel-persistence.mjs';
+import {installCanonicalTonCredits} from '../commercial/ton-canonical-credit.mjs';
 export async function initializeReceiptInbox({url=process.env.DATABASE_URL,localTest=false}={}){
  if(!url)return 'not_configured';
  let pool,db;
@@ -14,6 +15,8 @@ export async function initializeReceiptInbox({url=process.env.DATABASE_URL,local
   await db.query('BEGIN');
   await db.query('SELECT pg_advisory_xact_lock(20261203,3)');
   await installReceiptInbox(db);
+  await installCanonicalTonCredits(db);
+  await db.query('SELECT message_hash,receipt_key,recipient_transaction_hash,amount FROM commercial_receipts.ton_canonical_credits LIMIT 0');
   await db.query('SELECT receipt_key,channel,currency,amount,status FROM commercial_receipts.inbox LIMIT 0');
   await db.query('COMMIT');
   return 'ready';
