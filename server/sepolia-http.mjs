@@ -1,3 +1,4 @@
+import { initializeReceiptInbox } from './commercial-db-receipts.mjs';
 import { installSubscriptionSchema } from './commercial-db-subscriptions.mjs';
 import { verifyCommercialPersistence } from './commercial-db-persistence.mjs';
 import { probeCommercialDatabase } from './commercial-db.mjs';
@@ -143,7 +144,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.DATABASE_URL) {
-      probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') { console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); console.log(JSON.stringify({ event: 'commercial_subscription_schema', status: await installSubscriptionSchema() })); } }).catch(() => console.warn('Commercial database probe failed'));
+      probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') { console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); console.log(JSON.stringify({ event: 'commercial_subscription_schema', status: await installSubscriptionSchema() })); console.log(JSON.stringify({ event: 'commercial_receipt_inbox', status: await initializeReceiptInbox() })); } }).catch(() => console.warn('Commercial database probe failed'));
     }
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
       Promise.resolve().then(async () => {
