@@ -6,7 +6,13 @@ const input={channel:'ethereum',currency:'ETH',amount:'100',reference:hash,chain
 test('read-only RPC evidence and failure',async()=>{
  const values=['0x1',{hash,to,value:'0x64',input:'0x',blockNumber:'0x10',blockHash},{transactionHash:hash,to,status:'0x1',blockNumber:'0x10',blockHash},{number:'0x11'},{number:'0x10',hash:blockHash}];
  let i=0;
- const fetcher=async(url,options)=>{assert.equal(url,'https://ethereum-rpc.publicnode.com');const q=JSON.parse(options.body);assert.match(q.method,/^eth_(chainId|getTransactionByHash|getTransactionReceipt|getBlockByNumber)$/);return {ok:true,json:async()=>({jsonrpc:'2.0',id:q.id,result:values[i++]})};};
+ const fetcher=async(url,options)=>{assert.equal(url,'https://ethereum-rpc.publicnode.com');const q=JSON.parse(options.body);assert.match(q.method,/^eth_(chainId|getTransactionByHash|getTransactionReceipt|getBlockByNumber)$/);return new Response(JSON.stringify({jsonrpc:'2.0',id:q.id,result:values[i++]}));};
  assert.equal(await verifyMainnetReceipt(input,to,{fetcher}),true);
  assert.equal(await verifyMainnetReceipt(input,to,{fetcher:async()=>{throw Error('offline');}}),false);
+});
+
+test('reject malformed and oversized RPC responses',async()=>{
+ for(const body of ['{',JSON.stringify({jsonrpc:'2.0',id:1,result:'x'.repeat(5*1024*1024)})]){
+  assert.equal(await verifyMainnetReceipt(input,to,{fetcher:async()=>new Response(body)}),false);
+ }
 });
