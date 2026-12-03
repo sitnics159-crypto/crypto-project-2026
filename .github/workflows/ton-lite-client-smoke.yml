@@ -40,6 +40,21 @@ jobs:
           cat proof-help.log
           grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
           echo 'Proof command discovery only; no transaction finality asserted.'
+      - name: Cross-check TON mainnet configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --max-time 30 https://raw.githubusercontent.com/ton-blockchain/ton-blockchain.github.io/main/global.config.json -o mirror.json
+          curl --fail --silent --show-error --max-time 30 https://ton-blockchain.github.io/testnet-global.config.json -o testnet.json
+          for f in global.json mirror.json; do
+            jq -e '.validator.zero_state | .workchain == -1 and .seqno == 0 and .root_hash == "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk=" and .file_hash == "XplPz01CXAps5qeSWUtxcyBfdAo5zVb1N979KLSKD24="' "$f"
+            jq -S '.validator | {zero_state,init_block,hardforks}' "$f" > "$f.anchor"
+          done
+          diff -u global.json.anchor mirror.json.anchor
+          jq -e '.validator.zero_state.root_hash != "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk="' testnet.json
+          echo 'Mainnet genesis and published checkpoint agree across official distribution channels; testnet differs.'
+          cat global.json.anchor
       - name: Verify masterchain proof from configured checkpoint
         shell: bash
         run: |
