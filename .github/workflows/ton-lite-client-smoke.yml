@@ -1,0 +1,33 @@
+name: TON lite-client isolated smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ton-lite-client-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download and verify official release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --max-time 30 https://api.github.com/repos/ton-blockchain/ton/releases/tags/v2026.11 -o release.json
+          digest=$(jq -er '.assets[] | select(.name=="lite-client-linux-x86_64") | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' release.json)
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/ton-blockchain/ton/releases/download/v2026.11/lite-client-linux-x86_64 -o lite-client
+          printf '%s  lite-client\n' "$digest" | sha256sum --check
+          chmod 700 lite-client
+          curl --fail --silent --show-error --location --max-time 30 https://ton.org/global.config.json -o global.json
+          jq -e '.liteservers | length > 0' global.json
+      - name: Read public masterchain block
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          timeout 90 ./lite-client -C global.json -c last > lite.log 2>&1 || { cat lite.log; exit 1; }
+          cat lite.log
+          grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log
+          echo 'Read-only connectivity only; not proof of transaction finality.'
