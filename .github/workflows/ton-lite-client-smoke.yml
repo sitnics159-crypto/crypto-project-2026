@@ -40,3 +40,19 @@ jobs:
           cat proof-help.log
           grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
           echo 'Proof command discovery only; no transaction finality asserted.'
+      - name: Verify masterchain proof from configured checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          checkpoint=$(jq -er '.validator.init_block | select(.workchain == -1 and .seqno > 0) | [.workchain,.seqno,.root_hash,.file_hash] | @tsv' global.json)
+          IFS=$'\t' read -r wc seq root file <<< "$checkpoint"
+          roothex=$(printf '%s' "$root" | base64 -d | xxd -p -c 256)
+          filehex=$(printf '%s' "$file" | base64 -d | xxd -p -c 256)
+          [[ "$roothex" =~ ^[a-f0-9]{64}$ && "$filehex" =~ ^[a-f0-9]{64}$ ]]
+          from="(-1,8000000000000000,$seq):$roothex:$filehex"
+          timeout 120 ./lite-client -C global.json -c "blkproofchain $from" > chain.log 2>&1 || { cat chain.log; exit 1; }
+          cat chain.log
+          grep -Ei 'proof chain.*(valid|complete|success)|proof.*(successfully checked|successfully validated)' chain.log
+          if grep -Ei 'proof.*(invalid|failed|error)' chain.log; then exit 1; fi
+          echo 'Checkpoint-based proof probe only; transaction inclusion and independent checkpoint trust pending.'
