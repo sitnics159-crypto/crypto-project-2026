@@ -1,3 +1,4 @@
+import { probeCommercialDatabase } from './commercial-db.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
@@ -139,6 +140,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const server = createSepoliaHttpServer({ clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
+    if (process.env.DATABASE_URL) {
+      probeCommercialDatabase().then(status => console.log(JSON.stringify({ event: 'commercial_database_probe', status }))).catch(() => console.warn('Commercial database probe failed'));
+    }
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
       Promise.resolve().then(async () => {
         const rpc = createSepoliaRpc({ endpoint: process.env.CHAINSTACK_SEPOLIA_RPC_URL?.trim() });

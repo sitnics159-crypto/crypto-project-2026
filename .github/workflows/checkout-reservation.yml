@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'commercial/**'
+      - 'server/commercial-db*'
+      - 'server/sepolia-http.mjs'
       - '.github/workflows/checkout-reservation.yml'
 permissions:
   contents: read
@@ -34,6 +36,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false --ignore-scripts pg@8.16.3
+      - run: node --test server/commercial-db.test.mjs
       - run: node --test commercial/checkout-reservation.test.mjs
       - run: node --test commercial/checkout-reservation.integration.mjs
         env:
