@@ -8,7 +8,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - name: Download and verify official release asset
         shell: bash
@@ -27,16 +27,33 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          timeout 90 ./lite-client -C global.json -c last > lite.log 2>&1 || { cat lite.log; exit 1; }
-          cat lite.log
-          grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log
+          connected=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > probe.json
+            if timeout 25 ./lite-client -C probe.json -c last > lite.log 2>&1 && grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log; then
+              connected=1
+              cp probe.json connected.json
+              break
+            fi
+            cat lite.log
+          done
+          test "$connected" = 1
           echo 'Read-only connectivity only; not proof of transaction finality.'
       - name: Inspect proof verification command support
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          timeout 60 ./lite-client -C global.json -c help > proof-help.log 2>&1
+          supported=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > help.json
+            if timeout 25 ./lite-client -C help.json -c help > proof-help.log 2>&1 && grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log; then
+              supported=1
+              break
+            fi
+            cat proof-help.log
+          done
+          test "$supported" = 1
           cat proof-help.log
           grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
           echo 'Proof command discovery only; no transaction finality asserted.'
@@ -71,15 +88,20 @@ jobs:
           for attempt in 1 2 3 4 5 6; do
             jq --argjson n "$attempt" '.liteservers |= [.[($n - 1)]]' global.json > attempt.json
             echo "Testing explicit liteserver index $((attempt - 1))"
+            rc=0
             if timeout 65 ./lite-client -C attempt.json -c "blkproofchain $from" > chain.log 2>&1; then
               if grep -Eq 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log && ! grep -Eiq 'invalid proof|proof.*(failed|error)' chain.log; then
                 verified=1
                 break
               fi
+            else
+              rc=$?
             fi
             cat chain.log
             if grep -Eiq 'invalid proof|proof.*(verification failed|signature.*invalid)' chain.log; then exit 1; fi
-            grep -Eiq 'Error : 651.*not found|Connection refused|Error : 653|timeout|timed out' chain.log || exit 1
+            if [[ "$rc" != 124 ]]; then
+              grep -Eiq 'Error : 651.*not found|Connection refused|Error : 653|timeout|timed out' chain.log || exit 1
+            fi
           done
           test "$verified" = 1
           cat chain.log
