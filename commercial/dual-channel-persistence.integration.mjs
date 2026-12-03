@@ -12,11 +12,12 @@ test('persistent receipt replay across independent sessions',async()=>{
   assert.equal(await initializeReceiptInbox({url,localTest:true}),'ready');
   const fiat={channel:'paynet',currency:'EUR',amount:'1234',reference:'fixture-1'};
   const eth={channel:'ethereum',currency:'ETH',amount:'1000000000000000000',reference:'0x'+'ab'.repeat(32),chainId:1};
-  for(const receipt of [fiat,eth]){
+  const ton={channel:'ton',currency:'USDT',amount:'1000000',reference:'cd'.repeat(32),network:'mainnet'};
+  for(const receipt of [fiat,eth,ton]){
    const rows=await Promise.all(Array.from({length:10},()=>recordReceipt(pool,receipt)));
    assert.ok(rows.every(r=>r.status==='unverified'&&r.amount===receipt.amount));
    await assert.rejects(recordReceipt(pool,{...receipt,amount:'1'}),/Conflicting receipt/);
   }
-  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.inbox')).rows[0].n,2);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.inbox')).rows[0].n,3);
  } finally {await pool.end();}
 });
