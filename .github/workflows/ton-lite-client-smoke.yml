@@ -31,3 +31,12 @@ jobs:
           cat lite.log
           grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log
           echo 'Read-only connectivity only; not proof of transaction finality.'
+      - name: Inspect proof verification command support
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          timeout 60 ./lite-client -C global.json -c help > proof-help.log 2>&1
+          cat proof-help.log
+          grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
+          echo 'Proof command discovery only; no transaction finality asserted.'
