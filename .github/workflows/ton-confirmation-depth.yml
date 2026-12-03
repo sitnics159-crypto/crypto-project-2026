@@ -15,3 +15,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --test commercial/ton-confirmation-depth.test.mjs
+      - run: node commercial/ton-confirmation-depth.live.mjs
