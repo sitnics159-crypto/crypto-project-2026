@@ -15,3 +15,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --test commercial/ton-usdt-wallet-identity.test.mjs
+      - run: node commercial/ton-usdt-wallet-identity.live.mjs
