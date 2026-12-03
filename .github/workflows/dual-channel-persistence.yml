@@ -4,6 +4,7 @@ on:
     paths:
       - 'commercial/dual-channel-*'
       - 'commercial/ton-credit-ledger*'
+      - 'commercial/ton-canonical-credit*'
       - '.github/workflows/dual-channel-persistence.yml'
 permissions:
   contents: read
@@ -33,3 +34,7 @@ jobs:
       - run: node --test commercial/ton-credit-ledger.integration.mjs
         env:
           RECEIPT_TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/receipt_test
+
+      - run: node --test commercial/ton-canonical-credit.integration.mjs
+        env:
+          DATABASE_URL: postgres://test:test@127.0.0.1:5432/receipt_test
