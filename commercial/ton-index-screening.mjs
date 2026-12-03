@@ -1,3 +1,4 @@
+import {readBoundedJson} from '../server/bounded-json.mjs';
 import {normalizeReceipt} from './dual-channel-receipts.mjs';
 // Screening only: indexed sender-side transfers are not proof of final recipient credit.
 export const USDT_MASTER='0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe';
@@ -8,8 +9,8 @@ export async function screenTonReceipt(input,recipient,{fetcher=fetch}={}){
   const url=new URL('https://toncenter.com/api/v3/jetton/transfers');
   url.search=new URLSearchParams({owner_address:recipient,jetton_master:USDT_MASTER,direction:'in',limit:'100'});
   const response=await fetcher(url.toString(),{redirect:'error',signal:AbortSignal.timeout(8000)});
-  if(!response.ok)return 'unavailable';
-  const data=await response.json();
+  if(!response.ok){await response.body?.cancel();return 'unavailable';}
+  const data=await readBoundedJson(response);
   if(!Array.isArray(data.jetton_transfers))return 'unavailable';
   const matches=data.jetton_transfers.filter(t=>t.transaction_hash===Buffer.from(input.reference,'hex').toString('base64'));
   if(matches.length!==1)return 'unverified';
