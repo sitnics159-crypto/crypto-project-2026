@@ -4,6 +4,7 @@ on:
     paths:
       - 'commercial/dual-channel-*'
       - 'commercial/ton-index-screening*'
+      - 'commercial/ton-recipient-evidence*'
       - '.github/workflows/dual-channel-receipts.yml'
 permissions:
   contents: read
@@ -15,4 +16,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test commercial/dual-channel-receipts.test.mjs commercial/dual-channel-verification.test.mjs commercial/ton-index-screening.test.mjs
+      - run: node --test commercial/dual-channel-receipts.test.mjs commercial/dual-channel-verification.test.mjs commercial/ton-index-screening.test.mjs commercial/ton-recipient-evidence.test.mjs

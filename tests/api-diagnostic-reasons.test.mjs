@@ -28,6 +28,9 @@ test('fixed diagnostic codes and no sensitive request data', async () => {
         const response = await handler(new Request(url, {signal: controller.signal}));
         assert.equal(response.status, status);
         assert.deepEqual(records.pop(), {event: 'api_failure_detail', network, status, reason});
+        if (network === 'mainnet' && reason === 'PROVIDER_HTTP_FAILURE') {
+          assert.deepEqual(records.pop(), {event: 'mainnet_provider_status', status: 500, operation: 'address'});
+        }
         assert.equal(records.length, 0);
         if (reason === 'PROVIDER_LIMIT') assert.equal(response.headers.get('retry-after'), '3');
       }

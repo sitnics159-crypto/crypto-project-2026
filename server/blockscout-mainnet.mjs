@@ -66,7 +66,11 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) : 1;
         return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
-      if (!response.ok) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
+      if (!response.ok) {
+        // Numeric upstream status only; never expose provider URLs, keys or payloads.
+        try { console.warn(JSON.stringify({ event: 'mainnet_provider_status', status: response.status, operation: input.pathname.endsWith('/token-transfers') ? 'token_transfers' : input.pathname.startsWith('/transactions/') ? 'transaction' : 'address' })); } catch {}
+        return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
+      }
       return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
       const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
