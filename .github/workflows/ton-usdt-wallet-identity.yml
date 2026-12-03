@@ -1,0 +1,17 @@
+name: TON USDT wallet identity
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-usdt-wallet-identity*'
+      - '.github/workflows/ton-usdt-wallet-identity.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-usdt-wallet-identity.test.mjs
