@@ -10,11 +10,12 @@ async function paced(url,options){
   await res.body?.cancel();await new Promise(r=>setTimeout(r,3000*(i+1)));
  }
 }
-const response=await paced('https://toncenter.com/api/v3/transactions?limit=20',{redirect:'error',signal:AbortSignal.timeout(10000)});
+const response=await paced('https://toncenter.com/api/v3/transactions?workchain=0&limit=100',{redirect:'error',signal:AbortSignal.timeout(10000)});
 assert.ok(response.ok);
 const data=await readBoundedJson(response);
+console.log('Candidate count:',data.transactions.length);
 const t=data.transactions.find(t=>/^0:[0-9a-f]{64}$/.test(t.account)&&t.in_msg?.destination===t.account&&t.in_msg?.source&&t.in_msg.bounced===false&&t.description?.aborted===false&&t.description?.compute_ph?.success===true&&t.mc_block_seqno>0&&typeof t.in_msg.hash==='string'&&Buffer.from(t.in_msg.hash,'base64').length===32);
-assert.ok(t,'No eligible public recipient transaction');
+assert.ok(t,'No eligible public recipient transaction in workchain 0');
 const hash=Buffer.from(t.in_msg.hash,'base64').toString('hex');
 const found=await lookupTonRecipient(hash,t.account,{fetcher:paced});
 assert.ok(found,'Recipient lookup failed');assert.equal(found.hash,t.hash);
