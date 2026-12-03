@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {readBoundedJson} from '../server/bounded-json.mjs';
+import {USDT_MASTER} from './ton-index-screening.mjs';
+import {checkUsdtWalletIdentity} from './ton-usdt-wallet-identity.mjs';
+import {checkUsdtAmount} from './ton-usdt-amount.mjs';
+import {lookupTonRecipient} from './ton-recipient-source.mjs';
+const sleep=()=>new Promise(r=>setTimeout(r,1500));
+async function get(path,params){
+ await sleep();
+ const u=new URL('https://toncenter.com/api/v3/'+path);u.search=new URLSearchParams(params);
+ const r=await fetch(u,{redirect:'error',signal:AbortSignal.timeout(15000)});
+ assert.ok(r.ok,'Public index HTTP '+r.status);return readBoundedJson(r);
+}
+const hex=s=>Buffer.from(s,'base64').toString('hex');
+const raw=/^0:[0-9a-f]{64}$/i;
+const data=await get('jetton/transfers',{jetton_master:USDT_MASTER,limit:'20'});
+const t=data.jetton_transfers.find(t=>t.transaction_aborted===false&&raw.test(t.destination)&&raw.test(t.source_wallet)&&t.jetton_master?.toLowerCase()===USDT_MASTER&&/^[1-9][0-9]{0,35}$/.test(t.amount));
+assert.ok(t,'No eligible transfer');
+const source=await get('transactions',{hash:hex(t.transaction_hash),limit:'1'});
+assert.equal(source.transactions.length,1);
+const tx=source.transactions[0];
+assert.equal(tx.hash,t.transaction_hash);
+const msgs=tx.out_msgs.filter(m=>raw.test(m.destination)&&Number(m.opcode)===0x178d4519&&typeof m.hash==='string'&&hex(m.hash).length===64);
+assert.equal(msgs.length,1,'Expected one internal transfer');
+const m=msgs[0],wallet=m.destination.toLowerCase(),message=hex(m.hash);
+await sleep();
+assert.equal(await checkUsdtWalletIdentity(t.destination.toLowerCase(),wallet),true);
+await sleep();
+const recipient=await lookupTonRecipient(message,wallet);
+assert.ok(recipient,'Recipient transaction unavailable');
+await sleep();
+assert.equal(await checkUsdtAmount(hex(recipient.hash),wallet,message,t.amount),true,'Exact amount mismatch');
+await sleep();
+assert.equal(await checkUsdtAmount(hex(recipient.hash),wallet,message,(BigInt(t.amount)+1n).toString()),false);
+console.log('Public USDT transfer amount matched recipient message; altered amount rejected; no funds moved.');
