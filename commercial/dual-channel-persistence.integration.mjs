@@ -1,14 +1,15 @@
+import {initializeReceiptInbox} from '../server/commercial-db-receipts.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Pool} from 'pg';
-import {installReceiptInbox,recordReceipt} from './dual-channel-persistence.mjs';
+import {recordReceipt} from './dual-channel-persistence.mjs';
 test('persistent receipt replay across independent sessions',async()=>{
  const url=process.env.RECEIPT_TEST_DATABASE_URL;
  assert.equal(url,'postgres://test:test@127.0.0.1:5432/receipt_test');
  const pool=new Pool({connectionString:url,max:10});
  try {
-  await installReceiptInbox(pool);
-  await installReceiptInbox(pool);
+  assert.equal(await initializeReceiptInbox({url,localTest:true}),'ready');
+  assert.equal(await initializeReceiptInbox({url,localTest:true}),'ready');
   const fiat={channel:'paynet',currency:'EUR',amount:'1234',reference:'fixture-1'};
   const eth={channel:'ethereum',currency:'ETH',amount:'1000000000000000000',reference:'0x'+'ab'.repeat(32),chainId:1};
   for(const receipt of [fiat,eth]){
