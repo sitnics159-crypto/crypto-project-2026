@@ -10,6 +10,10 @@ test('persistent receipt replay across independent sessions',async()=>{
  try {
   assert.equal(await initializeReceiptInbox({url,localTest:true}),'ready');
   assert.equal(await initializeReceiptInbox({url,localTest:true}),'ready');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial_receipts.ton_canonical_credits')).rows[0].n,0);
+  const index=await pool.query("SELECT indexdef FROM pg_indexes WHERE schemaname='commercial_receipts' AND indexname='ton_canonical_recipient_tx_unique'");
+  assert.equal(index.rowCount,1);
+  assert.match(index.rows[0].indexdef,/CREATE UNIQUE INDEX/);
   const fiat={channel:'paynet',currency:'EUR',amount:'1234',reference:'fixture-1'};
   const eth={channel:'ethereum',currency:'ETH',amount:'1000000000000000000',reference:'0x'+'ab'.repeat(32),chainId:1};
   const ton={channel:'ton',currency:'USDT',amount:'1000000',reference:'cd'.repeat(32),network:'mainnet'};
