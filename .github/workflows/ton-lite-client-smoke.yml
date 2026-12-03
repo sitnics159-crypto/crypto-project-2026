@@ -52,6 +52,7 @@ jobs:
             jq -S '.validator | {zero_state,init_block,hardforks}' "$f" > "$f.anchor"
           done
           diff -u global.json.anchor mirror.json.anchor
+          jq -e '.validator.init_block | .seqno == 46894135 and .root_hash == "MEjmmhLPlG68mbTPnKYcP/Sz/MiMQBV2OsASBOzBv58=" and .file_hash == "u9rAtFQ+kUFEnOs3w8Y7punMTiyQTXf1bRfkSs8dG+0="' global.json
           jq -e '.validator.zero_state.root_hash != "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk="' testnet.json
           echo 'Mainnet genesis and published checkpoint agree across official distribution channels; testnet differs.'
           cat global.json.anchor
@@ -68,6 +69,6 @@ jobs:
           from="(-1,8000000000000000,$seq):$roothex:$filehex"
           timeout 120 ./lite-client -C global.json -c "blkproofchain $from" > chain.log 2>&1 || { cat chain.log; exit 1; }
           cat chain.log
-          grep -Ei 'proof chain.*(valid|complete|success)|proof.*(successfully checked|successfully validated)' chain.log
-          if grep -Ei 'proof.*(invalid|failed|error)' chain.log; then exit 1; fi
+          grep -E 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log
+          if grep -Ei 'invalid proof|proof.*(failed|error)' chain.log; then exit 1; fi
           echo 'Checkpoint-based proof probe only; transaction inclusion and independent checkpoint trust pending.'
