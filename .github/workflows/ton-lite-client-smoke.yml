@@ -177,3 +177,17 @@ jobs:
           cat local-validator.log
           grep -F 'LOCAL_TRANSACTION_HASH_REJECTION_CONFIRMED' local-validator.log
           grep -E 'transaction #0 from block \(0,' local-validator.log
+
+      - name: Reject corrupted shard and account proof containers locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          block=$(grep -Eo 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log | tail -1 | sed 's/^valid complete proof chain: last block is //')
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          timeout 60 ./ton-source/build/lite-client/lite-client -C attempt.json -c "getaccount $account $block" > local-proof.log 2>&1
+          cat local-proof.log
+          grep -F 'LOCAL_CORRUPTED_SHARD_BOC_REJECTED' local-proof.log
+          grep -F 'LOCAL_CORRUPTED_ACCOUNT_BOC_REJECTED' local-proof.log
+          grep -F 'account state is (account' local-proof.log
+          grep -E 'last transaction lt = [1-9][0-9]* hash = [A-Fa-f0-9]{64}' local-proof.log
