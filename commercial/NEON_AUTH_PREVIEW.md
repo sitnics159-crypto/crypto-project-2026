@@ -21,6 +21,17 @@ The account loads a fresh session from Neon Auth before every subscription looku
 
 Disable the account by removing the opt-in flag. Keep the additive mapping table for rollback compatibility. Secrets belong in the runtime environment.
 
+## Link an existing commercial user
+
+Set `NEON_AUTH_BASE_URL` and `COMMERCIAL_OPERATOR_DATABASE_URL` for the same Neon branch. Use a trusted operator connection with permission to read the verified Neon account and insert the mapping. Keep this connection separate from the account server's read-only login. Independently verify that the two IDs belong to the same account owner before applying.
+
+```sh
+node scripts/link-neon-account.mjs --subject <Neon-user-UUID> --user-id <commercial-user-UUID>
+node scripts/link-neon-account.mjs --subject <Neon-user-UUID> --user-id <commercial-user-UUID> --apply
+```
+
+The first command previews the requested link in a read-only transaction. Apply adds the mapping for the two existing records. Subscription plans and payment records are outside the command's scope.
+
 ## Test evidence
 
 - Local Node suite covering commercial modules and HTTP server regressions reported 101 passed, 1 skipped, and 0 failed. The account tests cover absent or mismatched sessions, unverified identity, provider errors, wrong password, account isolation, post-logout denial, fixed origins, allowed paths and methods, request size, and default-off routing. Existing subscription unit tests cover dates and inactive statuses.
