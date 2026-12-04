@@ -531,9 +531,33 @@ jobs:
           done
           docker exec "$target" pg_isready -U test -d commercial_confirmation -h 127.0.0.1
           docker exec -i "$target" psql -U test -d commercial_confirmation -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/restore-roles-filtered.sql"
+          # Ephemeral CI signing key; trusted public key is kept outside the backup.
+          umask 077
+          keydir=$(mktemp -d)
+          openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+          openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+          backup="$RUNNER_TEMP/post-migration.dump"
+          sha256sum "$backup" | cut -d' ' -f1 > "$keydir/manifest"
+          openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$keydir/manifest" -out "$keydir/signature"
+          rm "$keydir/private.pem"
+          verify_backup() {
+            openssl pkeyutl -verify -rawin -pubin -inkey "$keydir/public.pem" -in "$2" -sigfile "$3" >/dev/null 2>&1 &&
+              test "$(sha256sum "$1" | cut -d' ' -f1)" = "$(cat "$2")"
+          }
+          cp "$backup" "$keydir/damaged.dump"
+          printf 'tampered' >> "$keydir/damaged.dump"
+          sha256sum "$keydir/damaged.dump" | cut -d' ' -f1 > "$keydir/forged-manifest"
+          cp "$keydir/signature" "$keydir/forged-signature"
+          printf 'tampered' >> "$keydir/forged-signature"
+          if verify_backup "$keydir/damaged.dump" "$keydir/manifest" "$keydir/signature"; then exit 1; fi
+          if verify_backup "$keydir/damaged.dump" "$keydir/forged-manifest" "$keydir/signature"; then exit 1; fi
+          if verify_backup "$backup" "$keydir/manifest" "$keydir/forged-signature"; then exit 1; fi
+          verify_backup "$backup" "$keydir/manifest" "$keydir/signature"
           docker stop "$source"
           test "$(docker inspect -f '{{.State.Running}}' "$source")" = false
+          verify_backup "$backup" "$keydir/manifest" "$keydir/signature"
           docker exec -i "$target" pg_restore -U test -d commercial_confirmation --exit-on-error < "$RUNNER_TEMP/post-migration.dump"
+          rm -rf "$keydir"
           test "$before" = "$(snapshot "$target")"
           test "$source_id" != "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT system_identifier FROM pg_control_system()')"
           test "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_recovery_gate')" = 0
