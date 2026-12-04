@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,sign,verify} from 'node:crypto';
-import pg from 'pg';
+import test from 'node:test';
+test('signed recovery evidence integration', {skip:process.env.RECOVERY_EVIDENCE_TEST!=='1'}, async()=>{
+const {default:pg}=await import('pg');
 const {privateKey,publicKey}=generateKeyPairSync('ed25519');
 const source=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:5432/commercial_restore'});
 const restored=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:5432/commercial_stale'});
@@ -21,3 +23,5 @@ try {
  const recovered=await restored.query("SELECT invoice_id,provider,external_payment_id,amount_cents,currency FROM commercial.test_payments WHERE external_payment_id='stale-payment'");
  assert.deepEqual(recovered.rows,[receipt]);
 } finally {await Promise.all([source.end(),restored.end()]);}
+
+});
