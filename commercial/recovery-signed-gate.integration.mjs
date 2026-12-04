@@ -68,11 +68,22 @@ try {
   assert.equal((await restored.query("SELECT verified_until='-infinity'::timestamptz AS closed FROM commercial.test_recovery_gate WHERE singleton")).rows[0].closed,true);
   assert.equal((await restored.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces WHERE nonce=$1',[denied.nonce])).rows[0].n,0);
  }finally{await unavailable.end();}
- // Reopen using the test verifier solely for the existing downstream replay fixture.
- assert.equal((await restored.query('SELECT commercial.set_test_recovery_gate($1,$2::uuid[]) AS ok',[checkpoint.checkpoint_sequence,checkpoint.revoked])).rows[0].ok,true);
+ // Restored connectivity alone must not reopen the gate.
+ assert.equal((await source.query('SELECT 1 AS ok')).rows[0].ok,1);
+ const closed=async()=>assert.equal((await restored.query("SELECT verified_until='-infinity'::timestamptz AS closed FROM commercial.test_recovery_gate WHERE singleton")).rows[0].closed,true);
+ await closed();
+ assert.equal(await authorize(fresh,freshSignature),false);
+ await closed();
+ const renewed={...evidence,nonce:randomUUID(),issued:Date.now(),expires:Date.now()+59000};
+ const renewedSignature=sign(null,encode(renewed),privateKey);
+ const damaged=Buffer.from(renewedSignature);damaged[0]^=1;
+ assert.equal(await authorize(renewed,damaged),false);
+ await closed();
+ assert.equal(await authorize(renewed,renewedSignature),true);
+ assert.equal((await restored.query("SELECT verified_until>clock_timestamp() AS opened FROM commercial.test_recovery_gate WHERE singleton")).rows[0].opened,true);
  const independent=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:5432/commercial_stale'});
  try{
-  assert.equal((await independent.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces')).rows[0].n,2);
+  assert.equal((await independent.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces')).rows[0].n,3);
   assert.equal((await independent.query('INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[fresh.nonce])).rowCount,0);
  }finally{await independent.end();}
 }finally{await Promise.all([source.end(),restored.end()]);}
