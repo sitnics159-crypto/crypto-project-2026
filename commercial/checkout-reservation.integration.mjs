@@ -61,6 +61,7 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   const ledger=(await pool.query('SELECT count(*)::int AS n,sum(amount_cents)::text AS total FROM commercial.test_ledger WHERE payment_id=$1',[payment])).rows[0];
   assert.deepEqual(ledger,{n:1,total:'999'});
   assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[invoiceId])).rows[0].status,'paid');
+  await pool.query("DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='commercial_test_auditor') THEN CREATE ROLE commercial_test_auditor NOLOGIN; END IF; END $");
   for(const migration of ['028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql']) await pool.query(await readFile(new URL('./migrations/'+migration,import.meta.url),'utf8'));
   const fresh=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const inv=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[fresh])).rows[0].id;
