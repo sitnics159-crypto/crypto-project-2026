@@ -14,13 +14,16 @@ async function setup(t) {
   const calls = [];
   const reads = [];
   const now = Date.now();
+  let subscriptionRow = {
+    plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000)
+  };
   const origin = 'https://account.example';
   const loadSubscription = createSubscriptionReader({
     async query(sql, parameters) {
       reads.push(parameters);
       assert.match(sql, /i\.issuer = \$1 AND i\.subject = \$2/);
       if (parameters[1] === 'subject-bob') return { rows: [] };
-      return { rows: [{ plan: 'pro', status: 'active', starts_at: new Date(now - 1000), ends_at: new Date(now + 60000) }] };
+      return { rows: subscriptionRow ? [subscriptionRow] : [] };
     }
   }, 'https://configured-provider.example/neondb/auth');
   const account = createNeonAccount({
@@ -64,7 +67,8 @@ async function setup(t) {
   });
   const subscription = (cookie, extra = {}) =>
     request('/api/account/subscription', { headers: { cookie: 'fixture=' + cookie, ...extra } });
-  return { request, post, subscription, reads, calls };
+  const setSubscription = row => { subscriptionRow = row; };
+  return { request, post, subscription, reads, calls, setSubscription };
 }
 
 test('session and subscription ownership use the current verified provider subject', async t => {
@@ -100,6 +104,35 @@ test('origin, route, method and body restrictions precede provider and database 
   assert.equal((await post('/api/auth/sign-in/email', { password: 'x'.repeat(9000) })).status, 413);
   assert.deepEqual(calls, []);
   assert.deepEqual(reads, []);
+});
+
+test('one session falls back to Free when a subscription is cancelled or its term ends', async t => {
+  const { post, subscription, reads, setSubscription } = await setup(t);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  assert.match(login.headers.getSetCookie()[0], /^fixture=alice;/);
+
+  const expectPlan = async plan => {
+    const response = await subscription('alice');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { plan });
+  };
+  await expectPlan('pro');
+
+  // The active-only database query returns no row after cancellation.
+  setSubscription(null);
+  await expectPlan('free');
+
+  const now = Date.now();
+  const active = { plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000) };
+  setSubscription(active);
+  await expectPlan('pro');
+
+  // An expired subscription might still have the active status in the database.
+  setSubscription({ ...active, ends_at: new Date(now - 1000) });
+  await expectPlan('free');
+  assert.deepEqual(reads.map(([, subject]) => subject), Array(4).fill('subject-alice'));
 });
 
 test('disabled account explains its status and keeps its API unavailable', async t => {
