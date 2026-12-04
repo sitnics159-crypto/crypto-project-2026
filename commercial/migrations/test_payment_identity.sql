@@ -8,6 +8,16 @@ BEGIN
  INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES(i,'sandbox','identity-missing',999,'USD');
  RAISE EXCEPTION 'Missing identity accepted';
  EXCEPTION WHEN check_violation THEN NULL; END;
+ PERFORM commercial.block_test_finance();
+ BEGIN
+ INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES(i,'sandbox','identity-blocked','payment-blocked',999,'USD') RETURNING id INTO p;
+ PERFORM commercial.activate_test_payment(p);
+ RAISE EXCEPTION 'Closed gate accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Financial recovery gate closed' THEN RAISE; END IF;
+ END;
+ IF EXISTS(SELECT 1 FROM commercial.test_payments WHERE external_payment_id='payment-blocked') OR EXISTS(SELECT 1 FROM commercial.subscriptions WHERE user_id=u) THEN RAISE EXCEPTION 'Closed gate rollback failed'; END IF;
+ IF NOT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)) THEN RAISE EXCEPTION 'Fixture gate verification failed'; END IF;
  BEGIN
  INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES(i,'sandbox','identity-rollback','payment-rollback',999,'USD') RETURNING id INTO p;
  PERFORM commercial.activate_test_payment(p);
