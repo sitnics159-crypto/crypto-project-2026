@@ -44,6 +44,10 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart: () => reserveStart('mainnet') });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   const server = createServer(async (incoming, outgoing) => {
+    outgoing.setHeader('X-Content-Type-Options', 'nosniff');
+    outgoing.setHeader('Referrer-Policy', 'no-referrer');
+    outgoing.setHeader('X-Frame-Options', 'DENY');
+    if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
