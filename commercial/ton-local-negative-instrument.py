@@ -22,6 +22,10 @@ p.write_text(s.replace(needle, injection + needle))
 
 # Exercise the original proof verifier on locally corrupted copies.
 s = p.read_text()
+start = s.index('void TestNode::got_account_state(')
+end = s.index('void TestNode::run_smc_method(', start)
+prefix, suffix = s[:start], s[end:]
+s = s[start:end]
 needle = "  auto r_info = account_state.validate(ref_blk, block::StdAddress(workchain, addr));"
 assert s.count(needle) == 1
 injection = r'''
@@ -48,4 +52,4 @@ injection = r'''
                               "LOCAL_CORRUPTED_ACCOUNT_BOC_REJECTED");
   }
 '''
-p.write_text(s.replace(needle, injection + needle))
+p.write_text(prefix + s.replace(needle, injection + needle) + suffix)
