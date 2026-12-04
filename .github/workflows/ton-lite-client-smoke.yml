@@ -108,3 +108,19 @@ jobs:
           grep -E 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log
           if grep -Ei 'invalid proof|proof.*(failed|error)' chain.log; then exit 1; fi
           echo 'Checkpoint-based proof probe only; transaction inclusion and independent checkpoint trust pending.'
+
+      - name: Verify transaction inclusion in proven masterchain block
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          block=$(grep -Eo 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log | tail -1 | sed 's/^valid complete proof chain: last block is //')
+          timeout 45 ./lite-client -C attempt.json -c "listblocktrans $block 16" > transactions.log 2>&1
+          cat transactions.log
+          candidate=$(grep -Eo 'account [A-Fa-f0-9]{64} lt [0-9]+ hash [A-Fa-f0-9]{64}' transactions.log | head -1)
+          read -r _ account _ lt _ hash <<< "$candidate"
+          timeout 45 ./lite-client -C attempt.json -c "dumptrans $block -1:$account $lt" > inclusion.log 2>&1
+          cat inclusion.log
+          grep -F 'transaction is ' inclusion.log
+          if grep -Eiq 'error|invalid proof|hash mismatch|transaction not found' inclusion.log; then exit 1; fi
+          echo 'Masterchain transaction inclusion probe only; shard and USDT payment semantics and corrupted-proof rejection remain pending.'
