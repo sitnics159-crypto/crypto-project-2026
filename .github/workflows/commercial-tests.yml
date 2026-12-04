@@ -424,3 +424,9 @@ jobs:
         run: |
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/024_test_google_nonce.sql
           node commercial/test-google-nonce-integration.mjs
+
+      - name: Verify canonical payment identity and atomic activation
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/028_sandbox_payment_identity.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_payment_identity.sql
