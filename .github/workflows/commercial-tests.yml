@@ -13,7 +13,7 @@ jobs:
       - run: node --test commercial/*.test.mjs
       - run: npm ci
       - run: npm run build:account
-      - run: node --test server/neon-account.test.mjs
+      - run: node --test server/neon-account.test.mjs tests/neon-account-link.test.mjs
 
   database:
     runs-on: ubuntu-latest
