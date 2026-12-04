@@ -537,21 +537,33 @@ jobs:
           openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
           openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
           backup="$RUNNER_TEMP/post-migration.dump"
-          sha256sum "$backup" | cut -d' ' -f1 > "$keydir/manifest"
-          openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$keydir/manifest" -out "$keydir/signature"
+          # Simulated trusted checkpoint outside the backup and its signed manifest.
+          printf '2\n' > "$keydir/trusted-sequence"
+          digest=$(sha256sum "$backup" | cut -d' ' -f1)
+          printf 'crypto-backup-v1:2:%s\n' "$digest" > "$keydir/manifest"
+          printf 'crypto-backup-v1:1:%s\n' "$digest" > "$keydir/stale-manifest"
+          for name in manifest stale-manifest; do
+            openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$keydir/$name" -out "$keydir/$name.sig"
+          done
+          mv "$keydir/manifest.sig" "$keydir/signature"
           rm "$keydir/private.pem"
           verify_backup() {
             openssl pkeyutl -verify -rawin -pubin -inkey "$keydir/public.pem" -in "$2" -sigfile "$3" >/dev/null 2>&1 &&
-              test "$(sha256sum "$1" | cut -d' ' -f1)" = "$(cat "$2")"
+              test "$(cat "$2")" = "crypto-backup-v1:$(cat "$keydir/trusted-sequence"):$(sha256sum "$1" | cut -d' ' -f1)"
           }
           cp "$backup" "$keydir/damaged.dump"
           printf 'tampered' >> "$keydir/damaged.dump"
-          sha256sum "$keydir/damaged.dump" | cut -d' ' -f1 > "$keydir/forged-manifest"
+          printf 'crypto-backup-v1:2:%s\n' "$(sha256sum "$keydir/damaged.dump" | cut -d' ' -f1)" > "$keydir/forged-manifest"
           cp "$keydir/signature" "$keydir/forged-signature"
           printf 'tampered' >> "$keydir/forged-signature"
           if verify_backup "$keydir/damaged.dump" "$keydir/manifest" "$keydir/signature"; then exit 1; fi
           if verify_backup "$keydir/damaged.dump" "$keydir/forged-manifest" "$keydir/signature"; then exit 1; fi
           if verify_backup "$backup" "$keydir/manifest" "$keydir/forged-signature"; then exit 1; fi
+          openssl pkeyutl -verify -rawin -pubin -inkey "$keydir/public.pem" -in "$keydir/stale-manifest" -sigfile "$keydir/stale-manifest.sig"
+          if verify_backup "$backup" "$keydir/stale-manifest" "$keydir/stale-manifest.sig"; then exit 1; fi
+          mv "$keydir/trusted-sequence" "$keydir/checkpoint-offline"
+          if verify_backup "$backup" "$keydir/manifest" "$keydir/signature"; then exit 1; fi
+          mv "$keydir/checkpoint-offline" "$keydir/trusted-sequence"
           verify_backup "$backup" "$keydir/manifest" "$keydir/signature"
           docker stop "$source"
           test "$(docker inspect -f '{{.State.Running}}' "$source")" = false
