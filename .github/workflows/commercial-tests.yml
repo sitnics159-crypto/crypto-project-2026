@@ -526,33 +526,6 @@ jobs:
           test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000281'")" = 1
           "${stale[@]}" -c "SELECT commercial.block_test_finance()"
 
-      - name: Verify consumed recovery authorizations survive abrupt PostgreSQL restart
-        shell: bash
-        run: |
-          set -euo pipefail
-          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
-          snapshot=$("${db[@]}" -c "SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce")
-          test "$(printf '%s\n' "$snapshot" | wc -l)" = 2
-          sequence=$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
-          test "$("${db[@]}" -c "SELECT commercial.set_test_recovery_gate($sequence,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = t
-          started=$("${db[@]}" -c "SELECT pg_postmaster_start_time()")
-          container='${{ job.services.postgres.id }}'
-          docker kill --signal=KILL "$container"
-          test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 137
-          docker start "$container"
-          for i in $(seq 1 60); do
-            if "${db[@]}" -c 'SELECT 1' >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          test "$("${db[@]}" -c 'SELECT 1')" = 1
-          test "$started" != "$("${db[@]}" -c 'SELECT pg_postmaster_start_time()')"
-          test "$snapshot" = "$("${db[@]}" -c 'SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce')"
-          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp() AND server_started_at=pg_postmaster_start_time()')" = 0
-          while IFS= read -r nonce; do
-            test -z "$("${db[@]}" -c "INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES('$nonce') ON CONFLICT DO NOTHING RETURNING nonce")"
-          done <<< "$snapshot"
-          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_consumed_nonces')" = 2
-
       - name: Verify signed recovery evidence and reject tampering
         run: RECOVERY_EVIDENCE_TEST=1 node --test commercial/recovery-signed-evidence.test.mjs
 
@@ -639,3 +612,31 @@ jobs:
           test "$("${db[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000285'")" = 1
           "${db[@]}" -c "SET SESSION AUTHORIZATION commercial_test_recovery_verifier; SELECT commercial.block_test_finance();"
           rm -f "$RUNNER_TEMP/restricted.log"
+
+      - name: Verify consumed recovery authorizations survive abrupt PostgreSQL restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          snapshot=$("${db[@]}" -c "SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce")
+          test "$(printf '%s\n' "$snapshot" | wc -l)" = 2
+          sequence=$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
+          test "$("${db[@]}" -c "SELECT commercial.set_test_recovery_gate($sequence,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = t
+          started=$("${db[@]}" -c "SELECT pg_postmaster_start_time()")
+          container='${{ job.services.postgres.id }}'
+          docker kill --signal=KILL "$container"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 137
+          docker start "$container"
+          for i in $(seq 1 60); do
+            if "${db[@]}" -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          test "$("${db[@]}" -c 'SELECT 1')" = 1
+          test "$started" != "$("${db[@]}" -c 'SELECT pg_postmaster_start_time()')"
+          test "$snapshot" = "$("${db[@]}" -c 'SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce')"
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp() AND server_started_at=pg_postmaster_start_time()')" = 0
+          while IFS= read -r nonce; do
+            test -z "$("${db[@]}" -c "INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES('$nonce') ON CONFLICT DO NOTHING RETURNING nonce")"
+          done <<< "$snapshot"
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_consumed_nonces')" = 2
+
