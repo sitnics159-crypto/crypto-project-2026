@@ -13,12 +13,15 @@ try {
  const now=Date.now();
  const evidence={...receipt,...checkpoint,target:target.name,started:target.started,nonce:randomUUID(),issued:now,expires:now+60000};
  await restored.query('CREATE TABLE commercial.test_recovery_consumed_nonces (nonce uuid PRIMARY KEY, consumed_at timestamptz NOT NULL DEFAULT clock_timestamp())');
+ await source.query('CREATE TABLE commercial.test_external_recovery_nonces (nonce uuid PRIMARY KEY)');
  const encode=e=>Buffer.from('crypto-recovery-gate-test-v2:'+JSON.stringify([e.invoice_id,e.provider,e.external_event_id,e.external_payment_id,e.amount_cents,e.currency,e.checkpoint_sequence,e.revoked,e.target,e.started,e.nonce,e.issued,e.expires]));
  const signature=sign(null,encode(evidence),privateKey);
  async function authorize(e,s){
   if(!verify(null,encode(e),publicKey,s))return false;
   const time=Date.now();
   if(e.target!==target.name||e.started!==target.started||!Number.isSafeInteger(e.issued)||!Number.isSafeInteger(e.expires)||e.issued>time||e.expires<=time||e.expires-e.issued>60000)return false;
+  const external=await source.query('INSERT INTO commercial.test_external_recovery_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[e.nonce]);
+  if(external.rowCount!==1)return false;
   const db=await restored.connect();
   try {
    await db.query('BEGIN');
@@ -47,7 +50,10 @@ try {
  assert.equal((await restored.query('SELECT count(*)::int AS n FROM commercial.test_recovery_gate')).rows[0].n,0);
  assert.equal(await authorize(evidence,signature),true);
  await restored.query('SELECT commercial.block_test_finance()');
+ await restored.query('DELETE FROM commercial.test_recovery_consumed_nonces WHERE nonce=$1',[evidence.nonce]);
  assert.equal(await authorize(evidence,signature),false);
+ assert.equal((await restored.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces')).rows[0].n,0);
+ await restored.query('INSERT INTO commercial.test_recovery_consumed_nonces(nonce) SELECT $1::uuid',[evidence.nonce]);
  assert.equal((await restored.query("SELECT verified_until='-infinity'::timestamptz AS closed FROM commercial.test_recovery_gate WHERE singleton")).rows[0].closed,true);
  const fresh={...evidence,nonce:randomUUID(),issued:Date.now(),expires:Date.now()+59000};
  const freshSignature=sign(null,encode(fresh),privateKey);
