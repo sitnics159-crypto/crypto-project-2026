@@ -8,8 +8,11 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download and verify official release asset
         shell: bash
         run: |
@@ -139,3 +142,38 @@ jobs:
           grep -E 'last transaction lt = [1-9][0-9]* hash = [A-Fa-f0-9]{64}' account-proof.log
           if grep -Eiq 'error|invalid proof|account state is empty' account-proof.log; then exit 1; fi
           echo 'AccountState::validate checks shard and account proofs against the explicit masterchain reference. Historical payment inclusion and corrupted proof rejection remain pending.'
+
+      - name: Verify authenticated transaction history
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          read -r lt hash <<< "$(sed -nE 's/^last transaction lt = ([0-9]+) hash = ([A-Fa-f0-9]{64})$/\1 \2/p' account-proof.log | head -1)"
+          [[ "$lt" =~ ^[1-9][0-9]*$ && "$hash" =~ ^[A-Fa-f0-9]{64}$ ]]
+          timeout 45 ./lite-client -C attempt.json -c "lasttrans $account $lt $hash 1" > history-positive.log 2>&1
+          cat history-positive.log
+          grep -E 'transaction #0 from block \(0,' history-positive.log
+          if grep -Eiq 'error|hash mismatch' history-positive.log; then exit 1; fi
+          echo 'Authenticated history lookup passed.'
+      - name: Build isolated official validator with local negative test
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v2026.11 --recurse-submodules --shallow-submodules https://github.com/ton-blockchain/ton.git "$RUNNER_TEMP/ton-source"
+          cd "$RUNNER_TEMP/ton-source"
+          python3 "$GITHUB_WORKSPACE/commercial/ton-local-negative-instrument.py"
+          clang++ --version
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DTON_USE_ROCKSDB=OFF -DTON_USE_ABSEIL=OFF -DUSE_QUIC=OFF
+          cmake --build build --target lite-client --parallel 2
+      - name: Reject altered hash inside official local validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          read -r lt hash <<< "$(sed -nE 's/^last transaction lt = ([0-9]+) hash = ([A-Fa-f0-9]{64})$/\1 \2/p' account-proof.log | head -1)"
+          timeout 60 ./ton-source/build/lite-client/lite-client -C attempt.json -c "lasttrans $account $lt $hash 1" > local-validator.log 2>&1
+          cat local-validator.log
+          grep -F 'LOCAL_TRANSACTION_HASH_REJECTION_CONFIRMED' local-validator.log
+          grep -E 'transaction #0 from block \(0,' local-validator.log
