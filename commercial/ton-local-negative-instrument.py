@@ -19,3 +19,33 @@ injection = injection.replace("auto local_negative = transaction_list;", """bloc
   local_negative.lt = transaction_list.lt;
   local_negative.transactions_boc = transaction_list.transactions_boc.clone();""").replace("ton::Bits256::zero()", "ton::Bits256{}").replace("  CHECK(local_negative.hash !=", "  local_negative.hash.set_zero();\n  CHECK(local_negative.hash !=")
 p.write_text(s.replace(needle, injection + needle))
+
+# Exercise the original proof verifier on locally corrupted copies.
+s = p.read_text()
+needle = "  auto r_info = account_state.validate(ref_blk, block::StdAddress(workchain, addr));"
+assert s.count(needle) == 1
+injection = r'''
+  CHECK(account_state.shard_blk != account_state.blk);
+  CHECK(account_state.shard_proof.size() > 0 && account_state.proof.size() > 0);
+  auto original = account_state.validate(ref_blk, block::StdAddress(workchain, addr));
+  CHECK(original.is_ok());
+  for (int which = 0; which < 2; ++which) {
+    block::AccountState damaged;
+    damaged.blk = account_state.blk;
+    damaged.shard_blk = account_state.shard_blk;
+    damaged.shard_proof = account_state.shard_proof.clone();
+    damaged.proof = account_state.proof.clone();
+    damaged.state = account_state.state.clone();
+    damaged.is_virtualized = account_state.is_virtualized;
+    auto &bytes = which == 0 ? damaged.shard_proof : damaged.proof;
+    bytes.as_mutable_slice()[0] ^= 1;
+    auto rejected = damaged.validate(ref_blk, block::StdAddress(workchain, addr));
+    CHECK(rejected.is_error());
+    auto message = rejected.error().message().str();
+    CHECK(message.find(which == 0 ? "cannot deserialize shard configuration proof" :
+                                    "cannot deserialize account proof") != std::string::npos);
+    LOG(INFO) << (which == 0 ? "LOCAL_CORRUPTED_SHARD_BOC_REJECTED" :
+                              "LOCAL_CORRUPTED_ACCOUNT_BOC_REJECTED");
+  }
+'''
+p.write_text(s.replace(needle, injection + needle))
