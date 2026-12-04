@@ -486,6 +486,27 @@ jobs:
           psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/confirmation-gate.sql"
           node commercial/test-payment-confirmation-integration.mjs
 
+      - name: Verify post-migration financial backup and isolated restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          container='${{ job.services.postgres.id }}'
+          snapshot() {
+            for table in invoices subscriptions test_payments test_activations test_ledger checkout_attempts; do
+              psql -h localhost -U test -d "$1" -Atq -v ON_ERROR_STOP=1 -c "SELECT count(*),md5(COALESCE(string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text),'')) FROM commercial.$table t"
+            done
+          }
+          before=$(snapshot commercial_confirmation)
+          test "$(psql -h localhost -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_payments')" -gt 0
+          docker exec "$container" pg_dump -U test -d commercial_confirmation --exclude-table-data=commercial.test_recovery_gate -Fc > "$RUNNER_TEMP/post-migration.dump"
+          createdb -h localhost -U test commercial_post_migration
+          docker exec -i "$container" pg_restore -U test -d commercial_post_migration --exit-on-error < "$RUNNER_TEMP/post-migration.dump"
+          test "$before" = "$(snapshot commercial_post_migration)"
+          db=(psql -h localhost -U test -d commercial_post_migration -Atq -v ON_ERROR_STOP=1)
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_gate')" = 0
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')" = 0
+          test "$("${db[@]}" -c "SELECT count(*) FROM pg_constraint WHERE conrelid='commercial.test_payments'::regclass AND conname='test_payment_identity_required'")" = 1
+
       - name: Verify stale backup cannot activate payment before recovery gate
         shell: bash
         run: |
