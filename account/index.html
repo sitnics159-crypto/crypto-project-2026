@@ -16,12 +16,23 @@
 <label>Пароль <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
 <button name="action" value="signin">Войти</button>
 <button name="action" value="signup" type="button" id="signup">Зарегистрироваться</button>
+<button type="button" id="recover">Забыли пароль?</button>
 </form>
 <form id="verification" hidden>
 <button type="button" id="send-code">Отправить код на почту</button>
 <label>Код из письма <input name="code" autocomplete="one-time-code" inputmode="numeric" required pattern="[0-9]{6}"></label>
 <button>Подтвердить</button>
 </form>
+<form id="recovery-email" hidden>
+<label>Электронная почта <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+<button>Запросить код</button>
+</form>
+<form id="recovery-password" hidden>
+<label>Код из письма <input name="code" autocomplete="one-time-code" inputmode="numeric" required pattern="[0-9]{6}"></label>
+<label>Новый пароль <input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="128"></label>
+<button>Сохранить новый пароль</button>
+</form>
+<button type="button" id="back-to-signin" hidden>Ко входу</button>
 <button type="button" id="signout" hidden>Выйти</button>
 <p><a href="https://sitnics159-crypto.github.io/crypto-project-2026/">Вернуться на сайт</a></p>
 </main>

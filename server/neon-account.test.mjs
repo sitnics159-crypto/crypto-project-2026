@@ -27,6 +27,10 @@ async function setup(t) {
     origin, assets: new Map(), loadSubscription,
     async proxy(request, path) {
       calls.push({ path, url: request.url, authorization: request.headers.get('authorization') });
+      if (path === 'email-otp/request-password-reset') return Response.json({ success: true });
+      if (path === 'email-otp/reset-password') {
+        return Response.json({ code: 'INVALID_OTP' }, { status: 400 });
+      }
       if (path === 'sign-in/email') {
         const input = await request.json();
         const user = users.get(input.email);
@@ -111,4 +115,25 @@ test('disabled account explains its status and keeps its API unavailable', async
   assert.match(await page.text(), /Аккаунт пока недоступен/);
   assert.equal((await fetch(origin + '/api/account/subscription')).status, 404);
   assert.equal((await fetch(origin + '/api/auth/get-session')).status, 404);
+});
+
+test('password recovery accepts only same-origin posts on its two managed endpoints', async t => {
+  const { request, post, calls, reads } = await setup(t);
+  const start = '/api/auth/email-otp/request-password-reset';
+  const finish = '/api/auth/email-otp/reset-password';
+  assert.equal((await request(start)).status, 405);
+  assert.equal((await post(finish, {}, { origin: 'https://elsewhere.example' })).status, 403);
+  for (const email of ['alice', 'unknown']) {
+    const response = await post(start, { email });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { success: true });
+  }
+  const invalid = await post(finish, { email: 'alice', otp: '000000', password: 'unused-test-password' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.headers.get('set-cookie'), null);
+  assert.deepEqual(calls.map(call => call.path), [
+    'email-otp/request-password-reset', 'email-otp/request-password-reset', 'email-otp/reset-password'
+  ]);
+  assert.deepEqual(reads, []);
 });

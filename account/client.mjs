@@ -6,11 +6,26 @@ const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
 const signout = document.querySelector('#signout');
 const status = document.querySelector('#status');
+const recoveryEmail = document.querySelector('#recovery-email');
+const recoveryPassword = document.querySelector('#recovery-password');
+const backToSignIn = document.querySelector('#back-to-signin');
 let email = '';
+let recoveryAddress = '';
+
+function closeRecovery() {
+  recoveryEmail.reset();
+  recoveryEmail.elements.email.readOnly = false;
+  recoveryPassword.reset();
+  recoveryAddress = '';
+  recoveryEmail.hidden = true;
+  recoveryPassword.hidden = true;
+  backToSignIn.hidden = true;
+}
 
 async function refresh() {
   const session = await auth.getSession();
   if (session.error) throw new Error();
+  closeRecovery();
   email = session.data?.user?.email ?? '';
   credentials.hidden = Boolean(email);
   signout.hidden = !email;
@@ -89,6 +104,60 @@ verification.addEventListener('submit', event => {
     verification.reset();
     if (result.error) throw new Error();
     await refresh();
+  });
+});
+
+document.querySelector('#recover').addEventListener('click', () => {
+  recoveryEmail.elements.email.value = credentials.elements.email.value;
+  credentials.elements.password.value = '';
+  credentials.hidden = true;
+  verification.hidden = true;
+  recoveryEmail.hidden = false;
+  backToSignIn.hidden = false;
+  status.textContent = 'Введите почту аккаунта для восстановления пароля.';
+  recoveryEmail.elements.email.focus();
+});
+backToSignIn.addEventListener('click', () => {
+  closeRecovery();
+  credentials.hidden = false;
+  status.textContent = 'Войдите или создайте аккаунт.';
+  credentials.elements.email.focus();
+});
+recoveryEmail.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryEmail.elements.email.value.trim();
+    const result = await auth.emailOtp.requestPasswordReset({ email: address });
+    if (result.error) throw new Error();
+    recoveryAddress = address;
+    recoveryEmail.elements.email.readOnly = true;
+    recoveryPassword.hidden = false;
+    status.textContent = 'Если аккаунт существует, на его почту отправлен код.';
+    recoveryPassword.elements.code.focus();
+  });
+});
+recoveryPassword.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryAddress;
+    if (!address) throw new Error();
+    const { code, password } = recoveryPassword.elements;
+    try {
+      const result = await auth.emailOtp.resetPassword({ email: address, otp: code.value, password: password.value });
+      if (result.error) throw new Error();
+    } catch {
+      status.textContent = 'Не удалось изменить пароль. Проверьте код или запросите новый.';
+      code.focus();
+      return;
+    } finally {
+      recoveryPassword.reset();
+    }
+    closeRecovery();
+    credentials.reset();
+    credentials.elements.email.value = address;
+    credentials.hidden = false;
+    status.textContent = 'Пароль изменён. Войдите с новым паролем.';
+    credentials.elements.password.focus();
   });
 });
 run(refresh);
