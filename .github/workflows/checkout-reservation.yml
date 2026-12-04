@@ -57,6 +57,16 @@ jobs:
           }
           before=$(snapshot)
           [[ "$before" == *'|paid|paid|1|999' ]]
+          # Hold an actual uncommitted payment activation in a separate session.
+          docker exec "$PG_CONTAINER" psql -U test -d checkout_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000293'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000294','00000000-0000-4000-8000-000000000293','pro',999,'USD',now()+interval '1 day');"
+          docker exec -e PGAPPNAME=crash-payment-probe "$PG_CONTAINER" psql -U test -d checkout_test -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000294','sandbox','crash-event','crash-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='crash-payment'; SELECT pg_sleep(120); COMMIT;" > "$RUNNER_TEMP/crash-payment.log" 2>&1 &
+          probe=$!
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='crash-payment-probe' AND wait_event='PgSleep'" | grep -qx 1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
           docker kill --signal=KILL "$PG_CONTAINER"
           test "$(docker inspect --format '{{.State.ExitCode}}' "$PG_CONTAINER")" = 137
           docker start "$PG_CONTAINER"
@@ -65,6 +75,10 @@ jobs:
             sleep 1
           done
           test "$(snapshot)" = "$before"
+          if wait "$probe"; then echo 'Unexpected successful interrupted transaction'; exit 1; fi
+          actual=$(docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -v ON_ERROR_STOP=1 -c "SELECT status,(SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='crash-payment'),(SELECT count(*) FROM commercial.test_activations WHERE invoice_id=i.id),(SELECT count(*) FROM commercial.subscriptions WHERE user_id=i.user_id) FROM commercial.invoices i WHERE id='00000000-0000-4000-8000-000000000294'")
+          test "$actual" = 'pending|0|0|0'
+
           docker logs "$PG_CONTAINER" 2>&1 | grep -Ei 'database system was interrupted|automatic recovery in progress'
       - name: Replay signed notifications after crash recovery
         run: node commercial/checkout-restore-replay.mjs
