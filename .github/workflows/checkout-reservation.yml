@@ -61,3 +61,7 @@ jobs:
           done
           docker exec "$PG_CONTAINER" psql -U test -d checkout_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_migration.applied WHERE name IN ('028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql')" | grep -x 2
           rm -f "$RUNNER_TEMP/checkout.dump"
+      - name: Replay signed notifications after restore
+        run: node commercial/checkout-restore-replay.mjs
+        env:
+          CHECKOUT_RESTORE_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_restore
