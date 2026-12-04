@@ -17,6 +17,18 @@ try{
  assert.equal((await confirmSandboxPayment(pool,bad)).action,'rejected');
  assert.equal((await confirmSandboxPayment(pool,signed(randomUUID(),998))).action,'reconcile');
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[invoiceId])).rows[0].n,0);
+ const blocked=signed(randomUUID());
+ assert.equal((await confirmSandboxPayment(pool,blocked)).action,'reconcile');
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[invoiceId])).rows[0].n,0);
+ assert.equal((await pool.query('SELECT commercial.set_test_recovery_gate(1,ARRAY[]::uuid[]) AS opened')).rows[0].opened,true);
+ // A paid invoice without activation is an actual reconciliation mismatch.
+ const corrupt=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,status,expires_at) VALUES($1,'pro',999,'USD','paid',now()+interval '1 day') RETURNING id",[user])).rows[0].id;
+ assert.equal((await confirmSandboxPayment(pool,blocked)).action,'reconcile');
+ assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[invoiceId])).rows[0].n,0);
+ await pool.query("UPDATE commercial.invoices SET status='pending' WHERE id=$1",[corrupt]);
+ await pool.query('SELECT commercial.block_test_finance()');
+ assert.equal((await confirmSandboxPayment(pool,blocked)).action,'reconcile');
+ assert.equal((await pool.query('SELECT commercial.set_test_recovery_gate(1,ARRAY[]::uuid[]) AS opened')).rows[0].opened,true);
  const before=(await pool.query("SELECT count(*)::int AS n FROM commercial.test_ledger WHERE kind='revenue'")).rows[0].n;
  const a=signed(randomUUID()),b=signed(randomUUID());
  const results=await Promise.all([confirmSandboxPayment(pool,a),confirmSandboxPayment(pool,b)]);
