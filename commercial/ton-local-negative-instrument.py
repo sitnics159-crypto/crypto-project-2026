@@ -42,7 +42,9 @@ injection = r'''
     damaged.state = account_state.state.clone();
     damaged.is_virtualized = account_state.is_virtualized;
     auto &bytes = which == 0 ? damaged.shard_proof : damaged.proof;
-    bytes.as_mutable_slice()[0] ^= 1;
+    auto corrupted = bytes.as_slice().str();
+    corrupted[0] ^= 1;
+    bytes = td::BufferSlice(corrupted);
     auto rejected = damaged.validate(ref_blk, block::StdAddress(workchain, addr));
     CHECK(rejected.is_error());
     auto message = rejected.error().message().str();
