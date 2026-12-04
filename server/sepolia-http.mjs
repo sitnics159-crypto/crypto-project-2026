@@ -46,6 +46,26 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   const server = createServer(async (incoming, outgoing) => {
     const accountPath = incoming.url?.split('?', 1)[0];
+    if (incoming.method === 'GET' && incoming.url === '/account' && !account?.handle) {
+      outgoing.writeHead(503, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+        'referrer-policy': 'no-referrer'
+      }).end(`<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Аккаунт — Crypto Project 2026</title>
+<main>
+  <h1>Аккаунт пока недоступен</h1>
+  <p>Вход и просмотр подписки откроются после запуска кабинета.</p>
+  <p><a href="https://sitnics159-crypto.github.io/crypto-project-2026/">Вернуться на сайт</a></p>
+</main>
+</html>`);
+      return;
+    }
     if (account?.handle && (['/account', '/account.js'].includes(accountPath) ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {

@@ -98,10 +98,17 @@ test('origin, route, method and body restrictions precede provider and database 
   assert.deepEqual(reads, []);
 });
 
-test('account endpoints stay unavailable by default', async t => {
+test('disabled account explains its status and keeps its API unavailable', async t => {
   const server = createSepoliaHttpServer();
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
-  assert.equal((await fetch('http://127.0.0.1:' + server.address().port + '/account')).status, 404);
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const page = await fetch(origin + '/account');
+  assert.equal(page.status, 503);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(await page.text(), /Аккаунт пока недоступен/);
+  assert.equal((await fetch(origin + '/api/account/subscription')).status, 404);
+  assert.equal((await fetch(origin + '/api/auth/get-session')).status, 404);
 });
