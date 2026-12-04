@@ -18,7 +18,7 @@ export async function installSubscriptionSchema({url=process.env.DATABASE_URL,lo
   await db.query('CREATE SCHEMA IF NOT EXISTS commercial_migration');
   await db.query('CREATE TABLE IF NOT EXISTS commercial_migration.applied (name text PRIMARY KEY, digest text NOT NULL)');
   if(localTest){
-   await db.query("DO $ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='commercial_test_auditor') THEN CREATE ROLE commercial_test_auditor NOLOGIN; END IF; END $");
+   if(!(await db.query("SELECT 1 FROM pg_roles WHERE rolname='commercial_test_auditor'")).rowCount) await db.query('CREATE ROLE commercial_test_auditor NOLOGIN');
   }
   const selected=localTest?[...migrations,'028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql']:migrations;
   for(const name of selected){
