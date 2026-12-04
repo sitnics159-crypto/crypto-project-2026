@@ -40,6 +40,15 @@ jobs:
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_initial.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/032_neon_identities.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_neon_identities.sql
+      - name: Verify launch catalog subscription migration
+        run: |
+          psql -h localhost -U test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE commercial_catalog'
+          psql -h localhost -U test -d commercial_catalog -v ON_ERROR_STOP=1 \
+            -f commercial/migrations/001_initial.sql \
+            -f commercial/migrations/021_launch_catalog.sql \
+            -f commercial/migrations/032_neon_identities.sql \
+            -f commercial/migrations/033_subscriptions_launch_catalog.sql \
+            -f commercial/migrations/test_account_launch_catalog.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/002_test_payments.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_payments.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/003_sandbox_activation.sql
