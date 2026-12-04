@@ -8,7 +8,9 @@ const routes = new Map([
   ['/api/auth/sign-out', 'POST'],
   ['/api/auth/get-session', 'GET'],
   ['/api/auth/email-otp/send-verification-otp', 'POST'],
-  ['/api/auth/email-otp/verify-email', 'POST']
+  ['/api/auth/email-otp/verify-email', 'POST'],
+  ['/api/auth/email-otp/request-password-reset', 'POST'],
+  ['/api/auth/email-otp/reset-password', 'POST']
 ]);
 const privateHeaders = {
   'cache-control': 'no-store',
