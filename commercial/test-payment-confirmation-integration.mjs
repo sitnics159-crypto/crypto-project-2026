@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {createHmac,randomBytes,randomUUID} from 'node:crypto';
 import pg from 'pg';
 import {confirmSandboxPayment} from './sandbox-payment-confirmation.mjs';
-const pool=new pg.Pool({host:'localhost',user:'test',password:'test',database:'commercial_restore'});
+const pool=new pg.Pool({host:'localhost',user:'test',password:'test',database:'commercial_confirmation'});
 const key=randomBytes(32), user=randomUUID(), invoiceId=randomUUID(), reservationKey=randomUUID(), paymentId=randomUUID();
 function signed(eventId,amountCents=999){
  const body=Buffer.from(JSON.stringify({type:'sandbox.payment.succeeded',eventId,paymentId,invoiceId,reservationKey,amountCents,currency:'USD'}));
@@ -10,7 +10,6 @@ function signed(eventId,amountCents=999){
  return {body,timestamp,key,signature:createHmac('sha256',key).update('crypto-sandbox-webhook-v1.').update(timestamp).update('.').update(body).digest('hex')};
 }
 try{
- await pool.query("SELECT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))");
  await pool.query('INSERT INTO commercial.users(id) VALUES($1)',[user]);
  await pool.query("INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,$2,'pro',999,'USD',now()+interval '1 day')",[invoiceId,user]);
  await pool.query("INSERT INTO commercial.checkout_attempts(invoice_id,provider,method,idempotency_key) VALUES($1,'stripe','card',$2)",[invoiceId,reservationKey]);
