@@ -1,5 +1,4 @@
 import {test} from 'node:test';
-import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {installSubscriptionSchema} from '../server/commercial-db-subscriptions.mjs';
 import pg from 'pg';
@@ -14,6 +13,8 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
  try{
   assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
   assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
+  const applied=await pool.query("SELECT name FROM commercial_migration.applied WHERE name IN ('028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql')");
+  assert.equal(applied.rowCount,2);
   const userId=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const other=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const invoiceId=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[userId])).rows[0].id;
@@ -51,7 +52,7 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal((await receiveSandboxWebhook(pool,{...notification,signature:'00'.repeat(32)})).action,'rejected');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox')).rows[0].n,1);
   // Existing sandbox activation must be idempotent even across independent sessions.
-  const payment=(await pool.query("INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES($1,'sandbox','activation-fixture',999,'USD') RETURNING id",[invoiceId])).rows[0].id;
+  const payment=(await pool.query("INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES($1,'sandbox','activation-fixture','activation-payment-fixture',999,'USD') RETURNING id",[invoiceId])).rows[0].id;
   const activations=await Promise.all(Array.from({length:10},()=>pool.query('SELECT commercial.activate_test_payment($1) AS sid',[payment])));
   const sid=activations[0].rows[0].sid;
   assert.ok(sid);
@@ -61,8 +62,6 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   const ledger=(await pool.query('SELECT count(*)::int AS n,sum(amount_cents)::text AS total FROM commercial.test_ledger WHERE payment_id=$1',[payment])).rows[0];
   assert.deepEqual(ledger,{n:1,total:'999'});
   assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[invoiceId])).rows[0].status,'paid');
-  if (!(await pool.query("SELECT 1 FROM pg_roles WHERE rolname='commercial_test_auditor'")).rowCount) await pool.query('CREATE ROLE commercial_test_auditor NOLOGIN');
-  for(const migration of ['028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql']) await pool.query(await readFile(new URL('./migrations/'+migration,import.meta.url),'utf8'));
   const fresh=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
   const inv=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[fresh])).rows[0].id;
   const reservation=await reserveCheckout(pool,{...input,userId:fresh,invoiceId:inv});

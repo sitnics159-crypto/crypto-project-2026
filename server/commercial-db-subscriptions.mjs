@@ -17,14 +17,19 @@ export async function installSubscriptionSchema({url=process.env.DATABASE_URL,lo
   await db.query('SELECT pg_advisory_xact_lock(20261203,2)');
   await db.query('CREATE SCHEMA IF NOT EXISTS commercial_migration');
   await db.query('CREATE TABLE IF NOT EXISTS commercial_migration.applied (name text PRIMARY KEY, digest text NOT NULL)');
-  for(const name of migrations){
+  if(localTest){
+   if(!(await db.query("SELECT 1 FROM pg_roles WHERE rolname='commercial_test_auditor'")).rowCount) await db.query('CREATE ROLE commercial_test_auditor NOLOGIN');
+  }
+  const selected=localTest?[...migrations,'028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql']:migrations;
+  for(const name of selected){
    const original=await readFile(new URL('../commercial/migrations/'+name,import.meta.url),'utf8');
    const digest=createHash('sha256').update(original).digest('hex');
    const old=await db.query('SELECT digest FROM commercial_migration.applied WHERE name=$1',[name]);
    if(old.rowCount){if(old.rows[0].digest!==digest)throw Error('migration changed');continue;}
-   const wrapped=/^\s*BEGIN;[\s\S]*COMMIT;\s*$/.test(original);
+   const sql=original.replace(/^(?:\s*--[^\n]*\n)+/,'');
+   const wrapped=/^\s*BEGIN;[\s\S]*COMMIT;\s*$/.test(sql);
    if(!wrapped && !['019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql'].includes(name))throw Error('migration envelope');
-   await db.query(wrapped?original.replace(/^\s*BEGIN;/,'').replace(/COMMIT;\s*$/,''):original);
+   await db.query(wrapped?sql.replace(/^\s*BEGIN;/,'').replace(/COMMIT;\s*$/,''):original);
    await db.query('INSERT INTO commercial_migration.applied VALUES($1,$2)',[name,digest]);
   }
   await db.query('SELECT id,status FROM commercial.subscriptions LIMIT 0');
