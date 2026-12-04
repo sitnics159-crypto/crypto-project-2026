@@ -574,6 +574,16 @@ jobs:
           test "$source_id" != "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT system_identifier FROM pg_control_system()')"
           test "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_recovery_gate')" = 0
           test "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')" = 0
+          # A real attempted activation must fail on the independently restored cluster.
+          restored=(docker exec "$target" psql -U test -d commercial_confirmation -Atq -v ON_ERROR_STOP=1)
+          "${restored[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000310'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000311','00000000-0000-4000-8000-000000000310','pro',999,'USD',now()+interval '1 day');"
+          blocked_before=$(snapshot "$target")
+          if "${restored[@]}" -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000311','sandbox','restore-denial-event','restore-denial-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='restore-denial-payment'; COMMIT;" > "$RUNNER_TEMP/independent-denial.log" 2>&1; then
+            echo "Unexpected activation on restored cluster"; exit 1
+          fi
+          grep -F 'Financial recovery gate closed' "$RUNNER_TEMP/independent-denial.log"
+          test "$blocked_before" = "$(snapshot "$target")"
+          test "$("${restored[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000311'")" = pending
           docker start "$source"
           for i in $(seq 1 60); do
             if psql -h localhost -U test -d commercial_restore -Atq -c 'SELECT 1' >/dev/null 2>&1; then break; fi
