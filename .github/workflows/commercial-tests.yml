@@ -518,3 +518,24 @@ jobs:
 
       - name: Verify signed recovery evidence and reject tampering
         run: RECOVERY_EVIDENCE_TEST=1 node --test commercial/recovery-signed-evidence.test.mjs
+
+      - name: Reject direct recovery gate bypass by unprivileged application role
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "CREATE ROLE recovery_boundary_app NOLOGIN; GRANT USAGE ON SCHEMA commercial TO recovery_boundary_app;"
+          reject() {
+            if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_boundary_app; $1" > "$RUNNER_TEMP/recovery-denied.log" 2>&1; then
+              echo 'Unexpected privilege'; exit 1
+            fi
+            grep -Ei 'permission denied|must be owner' "$RUNNER_TEMP/recovery-denied.log"
+          }
+          reject "SELECT commercial.set_test_recovery_gate(0,ARRAY[]::uuid[])"
+          reject "UPDATE commercial.test_recovery_gate SET verified_until='infinity'"
+          reject "INSERT INTO commercial.test_recovery_gate(singleton) VALUES(true)"
+          reject "ALTER TABLE commercial.test_activations DISABLE TRIGGER recovery_gate"
+          reject "SET ROLE commercial_test_recovery_verifier"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp()")" = 0
+          test "$("${db[@]}" -c "SELECT count(*) FROM pg_trigger WHERE tgrelid='commercial.test_activations'::regclass AND tgname='recovery_gate' AND tgenabled='O'")" = 1
+          rm -f "$RUNNER_TEMP/recovery-denied.log"
