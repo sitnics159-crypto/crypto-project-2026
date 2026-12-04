@@ -26,9 +26,10 @@ export async function installSubscriptionSchema({url=process.env.DATABASE_URL,lo
    const digest=createHash('sha256').update(original).digest('hex');
    const old=await db.query('SELECT digest FROM commercial_migration.applied WHERE name=$1',[name]);
    if(old.rowCount){if(old.rows[0].digest!==digest)throw Error('migration changed');continue;}
-   const wrapped=/^\s*BEGIN;[\s\S]*COMMIT;\s*$/.test(original);
+   const sql=original.replace(/^(?:\s*--[^\n]*\n)+/,'');
+   const wrapped=/^\s*BEGIN;[\s\S]*COMMIT;\s*$/.test(sql);
    if(!wrapped && !['019_checkout_attempts.sql','027_sandbox_webhook_inbox.sql'].includes(name))throw Error('migration envelope');
-   await db.query(wrapped?original.replace(/^\s*BEGIN;/,'').replace(/COMMIT;\s*$/,''):original);
+   await db.query(wrapped?sql.replace(/^\s*BEGIN;/,'').replace(/COMMIT;\s*$/,''):original);
    await db.query('INSERT INTO commercial_migration.applied VALUES($1,$2)',[name,digest]);
   }
   await db.query('SELECT id,status FROM commercial.subscriptions LIMIT 0');
