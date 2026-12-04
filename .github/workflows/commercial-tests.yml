@@ -475,10 +475,12 @@ jobs:
           docker exec -i ${{ job.services.postgres.id }} pg_restore -l < "$RUNNER_TEMP/stale.dump" > "$RUNNER_TEMP/stale.list"
           sed -i '/ TABLE DATA commercial test_profit_proposals /s/^/;/' "$RUNNER_TEMP/stale.list"
           docker cp "$RUNNER_TEMP/stale.list" "${{ job.services.postgres.id }}:/tmp/stale.list"
-          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=pre-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
           # Restore the known fixture as its original author, using the granted columns only.
           psql -h localhost -U test -d commercial_stale -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION concurrent_preparer; INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);"
           test "$("${db[@]}" -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")" = "$(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1 -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=post-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
           stale=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
           test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='stale-payment'")" = 0
           if "${stale[@]}" -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='stale-payment'; COMMIT;" > "$RUNNER_TEMP/stale.log" 2>&1; then
