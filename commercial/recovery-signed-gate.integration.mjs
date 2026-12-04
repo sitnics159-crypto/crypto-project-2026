@@ -12,17 +12,18 @@ try {
  const target=(await restored.query('SELECT current_database() AS name,pg_postmaster_start_time()::text AS started')).rows[0];
  const now=Date.now();
  const evidence={...receipt,...checkpoint,target:target.name,started:target.started,nonce:randomUUID(),issued:now,expires:now+60000};
- const consumed=new Set();
+ await restored.query('CREATE TABLE commercial.test_recovery_consumed_nonces (nonce uuid PRIMARY KEY, consumed_at timestamptz NOT NULL DEFAULT clock_timestamp())');
  const encode=e=>Buffer.from('crypto-recovery-gate-test-v2:'+JSON.stringify([e.invoice_id,e.provider,e.external_event_id,e.external_payment_id,e.amount_cents,e.currency,e.checkpoint_sequence,e.revoked,e.target,e.started,e.nonce,e.issued,e.expires]));
  const signature=sign(null,encode(evidence),privateKey);
  async function authorize(e,s){
   if(!verify(null,encode(e),publicKey,s))return false;
   const time=Date.now();
-  if(e.target!==target.name||e.started!==target.started||!Number.isSafeInteger(e.issued)||!Number.isSafeInteger(e.expires)||e.issued>time||e.expires<=time||e.expires-e.issued>60000||consumed.has(e.nonce))return false;
-  consumed.add(e.nonce);
+  if(e.target!==target.name||e.started!==target.started||!Number.isSafeInteger(e.issued)||!Number.isSafeInteger(e.expires)||e.issued>time||e.expires<=time||e.expires-e.issued>60000)return false;
   const db=await restored.connect();
   try {
    await db.query('BEGIN');
+   const claimed=await db.query('INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[e.nonce]);
+   if(claimed.rowCount!==1){await db.query('ROLLBACK');return false;}
    const i=await db.query("SELECT amount_cents,currency,status FROM commercial.invoices WHERE id=$1 FOR UPDATE",[e.invoice_id]);
    assert.deepEqual(i.rows,[{amount_cents:e.amount_cents,currency:e.currency,status:'pending'}]);
    assert.equal(e.provider,'sandbox');
@@ -49,5 +50,12 @@ try {
  assert.equal(await authorize(evidence,signature),false);
  assert.equal((await restored.query("SELECT verified_until='-infinity'::timestamptz AS closed FROM commercial.test_recovery_gate WHERE singleton")).rows[0].closed,true);
  const fresh={...evidence,nonce:randomUUID(),issued:Date.now(),expires:Date.now()+59000};
- assert.equal(await authorize(fresh,sign(null,encode(fresh),privateKey)),true);
+ const freshSignature=sign(null,encode(fresh),privateKey);
+ const concurrent=await Promise.all([authorize(fresh,freshSignature),authorize(fresh,freshSignature)]);
+ assert.deepEqual(concurrent.sort(),[false,true]);
+ const independent=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:5432/commercial_stale'});
+ try{
+  assert.equal((await independent.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces')).rows[0].n,2);
+  assert.equal((await independent.query('INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[fresh.nonce])).rowCount,0);
+ }finally{await independent.end();}
 }finally{await Promise.all([source.end(),restored.end()]);}
