@@ -515,3 +515,6 @@ jobs:
           test "$("${stale[@]}" -c "$query")" = '1|1|999'
           test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000281'")" = 1
           "${stale[@]}" -c "SELECT commercial.block_test_finance()"
+
+      - name: Verify signed recovery evidence and reject tampering
+        run: node commercial/recovery-signed-evidence.test.mjs
