@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Download and verify official release asset
         shell: bash
         run: |
@@ -140,7 +143,7 @@ jobs:
           if grep -Eiq 'error|invalid proof|account state is empty' account-proof.log; then exit 1; fi
           echo 'AccountState::validate checks shard and account proofs against the explicit masterchain reference. Historical payment inclusion and corrupted proof rejection remain pending.'
 
-      - name: Verify authenticated transaction hash and reject altered hash
+      - name: Verify authenticated transaction history
         shell: bash
         run: |
           set -euo pipefail
