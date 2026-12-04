@@ -163,7 +163,8 @@ jobs:
           git clone --depth 1 --branch v2026.11 --recurse-submodules --shallow-submodules https://github.com/ton-blockchain/ton.git "$RUNNER_TEMP/ton-source"
           cd "$RUNNER_TEMP/ton-source"
           python3 "$GITHUB_WORKSPACE/commercial/ton-local-negative-instrument.py"
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTON_USE_ROCKSDB=OFF -DTON_USE_ABSEIL=OFF -DUSE_QUIC=OFF
+          clang++ --version
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DTON_USE_ROCKSDB=OFF -DTON_USE_ABSEIL=OFF -DUSE_QUIC=OFF
           cmake --build build --target lite-client --parallel 2
       - name: Reject altered hash inside official local validator
         shell: bash
