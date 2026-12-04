@@ -88,6 +88,25 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[fresh])).rows[0].n,0);
   assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox WHERE event_id='full-chain'")).rows[0].n,0);
   assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[inv])).rows[0].status,'pending');
+
+  // Terminate the actual PostgreSQL backend after activation, before commit.
+  const disconnectedPool={async connect(){
+   const c=await pool.connect();
+   const pid=(await c.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+   return {async query(sql,args){
+    if(sql.startsWith('UPDATE commercial.checkout_attempts')){
+     assert.equal((await pool.query('SELECT pg_terminate_backend($1) AS terminated',[pid])).rows[0].terminated,true);
+    }
+    return c.query(sql,args);
+   },release(destroy){c.release(destroy);}};
+  }};
+  assert.equal((await confirmSandboxPayment(disconnectedPool,message)).action,'reconcile');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[inv])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[fresh])).rows[0].n,0);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox WHERE event_id='full-chain'")).rows[0].n,0);
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[inv])).rows[0].status,'pending');
+  assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[inv])).rows[0].status,'created');
   const completed=await Promise.all(Array.from({length:10},()=>confirmSandboxPayment(pool,message)));
   assert.equal(completed.filter(r=>r.action==='activated_sandbox').length,1);
   assert.equal(completed.filter(r=>r.action==='duplicate').length,9);
