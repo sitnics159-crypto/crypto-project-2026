@@ -1,3 +1,4 @@
+warning: in the working copy of 'commercial/NEON_AUTH_PREVIEW.md', LF will be replaced by CRLF the next time Git touches it
 # Neon Auth account preview
 
 The public site's pricing section links to the existing API server's same-origin account page. Enable the account only on a dedicated preview instance. Existing Sepolia, Mainnet and payment routes use their current settings.
@@ -24,6 +25,7 @@ Disable the account by removing the opt-in flag. Keep the additive mapping table
 
 - Local Node suite covering commercial modules and HTTP server regressions reported 101 passed, 1 skipped, and 0 failed. The account tests cover absent or mismatched sessions, unverified identity, provider errors, wrong password, account isolation, post-logout denial, fixed origins, allowed paths and methods, request size, and default-off routing. Existing subscription unit tests cover dates and inactive statuses.
 - The managed provider was tested from a real headless browser against a local instance of the existing HTTP server and an isolated Neon Free branch. Registration, rejected unverified sign-in, wrong and valid passwords, restored session after reload, sign-out and Free status passed. The fixture was marked verified in the preview database, so email delivery and OTP redemption remain unverified.
-- The mapping migration was exercised against the isolated Neon Postgres branch. The database enforced uniqueness for issuer/subject and for issuer/commercial user and prevented cross-issuer subscription lookup. The SQL fixture checks left no paid subscription behind. The browser's subscription reader used a fixture and the live database logic was exercised separately.
+- The mapping migration was exercised against the isolated Neon Postgres branch. The database enforced uniqueness for issuer/subject and for issuer/commercial user and prevented cross-issuer subscription lookup.
+- A second browser run used the actual server account setup, Neon Auth and a dedicated read-only Neon Postgres login together. The owner saw Pro, a separate verified account saw Free, and both lost API access after signing out. The synthetic subscription, identity mapping and temporary database login were removed, and the isolated compute was suspended.
 - The browser bundle built successfully. `npm audit --audit-level=moderate` reported zero known dependency vulnerabilities.
 - Production deployment, production email delivery, and live billing are outside this preview. The public site's account link becomes usable when the destination server has the account enabled.
