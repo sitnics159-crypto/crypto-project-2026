@@ -17,12 +17,13 @@ export async function confirmSandboxPayment(pool,input){
   if(receipt.action!=='recorded')throw Error('receipt rejected');
   // Serialize canonical payment identity across distinct signed events.
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",['sandbox:'+event.paymentId]);
-  const prior=await db.query(`SELECT p.invoice_id,p.amount_cents,p.currency,a.subscription_id
+  const prior=await db.query(`SELECT p.invoice_id,p.amount_cents,p.currency,a.subscription_id,c.idempotency_key,c.status AS checkout_status
  FROM commercial.test_payments p LEFT JOIN commercial.test_activations a ON a.payment_id=p.id
+ LEFT JOIN commercial.checkout_attempts c ON c.invoice_id=p.invoice_id
  WHERE p.provider='sandbox' AND p.external_payment_id=$1`,[event.paymentId]);
   if(prior.rowCount){
    const p=prior.rows[0];
-   if(p.invoice_id!==event.invoiceId.toLowerCase()||p.amount_cents!==event.amountCents||p.currency!==event.currency||!p.subscription_id)throw Error('payment identity mismatch or unresolved');
+   if(p.invoice_id!==event.invoiceId.toLowerCase()||p.amount_cents!==event.amountCents||p.currency!==event.currency||!p.subscription_id||p.idempotency_key!==event.reservationKey.toLowerCase()||p.checkout_status!=='paid')throw Error('payment identity mismatch or unresolved');
    await db.query('COMMIT');return {action:'duplicate'};
   }
   const attempt=await db.query(`SELECT a.invoice_id FROM commercial.checkout_attempts a JOIN commercial.invoices i ON i.id=a.invoice_id
