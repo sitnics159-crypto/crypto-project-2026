@@ -424,3 +424,39 @@ jobs:
         run: |
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/024_test_google_nonce.sql
           node commercial/test-google-nonce-integration.mjs
+
+      - name: Verify canonical payment identity and atomic activation
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/028_sandbox_payment_identity.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_payment_identity.sql
+
+      - name: Verify concurrent canonical payment activation
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" <<'SQL'
+          SELECT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id));
+          INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000181');
+          INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000182','00000000-0000-4000-8000-000000000181','pro',999,'USD',now()+interval '1 day');
+          SQL
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          attempt() {
+            "${db[@]}" -c "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('sandbox:concurrent-payment',0)); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000182','sandbox','concurrent-event-$1','concurrent-payment',999,'USD') ON CONFLICT(provider,external_payment_id) DO NOTHING; SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE provider='sandbox' AND external_payment_id='concurrent-payment'; SELECT pg_sleep(0.3); COMMIT;"
+          }
+          attempt a > "$tmp/a" & a=$!
+          attempt b > "$tmp/b" & b=$!
+          wait "$a"
+          wait "$b"
+          test "$(grep -E '^[0-9a-f-]{36}$' "$tmp/a" "$tmp/b" | cut -d: -f2 | sort -u | wc -l)" = 1
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='concurrent-payment'")" = 1
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000181' AND status='active'")" = 1
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_activations WHERE invoice_id='00000000-0000-4000-8000-000000000182'")" = 1
+          test "$("${db[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000182'")" = paid
+
+      - name: Verify signed payment handler and ledger integration
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/027_sandbox_webhook_inbox.sql
+          node commercial/test-payment-confirmation-integration.mjs
