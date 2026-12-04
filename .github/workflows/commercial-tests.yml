@@ -427,8 +427,23 @@ jobs:
 
       - name: Verify canonical payment identity and atomic activation
         run: |
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/028_sandbox_payment_identity.sql
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          snapshot() {
+            "${db[@]}" -c "SELECT md5(COALESCE(string_agg(to_jsonb(p)::text,E'\\n' ORDER BY p.id),'')) FROM (SELECT id,invoice_id,provider,external_event_id,amount_cents,currency,recorded_at FROM commercial.test_payments) p; SELECT md5(COALESCE(string_agg(to_jsonb(a)::text,E'\\n' ORDER BY a.invoice_id),'')) FROM commercial.test_activations a; SELECT md5(COALESCE(string_agg(to_jsonb(l)::text,E'\\n' ORDER BY l.id),'')) FROM commercial.test_ledger l;"
+          }
+          before=$(snapshot)
+          legacy=$("${db[@]}" -c "SELECT count(*) FROM commercial.test_payments")
+          test "$legacy" -gt 0
+          "${db[@]}" -f commercial/migrations/028_sandbox_payment_identity.sql
+          "${db[@]}" -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          test "$before" = "$(snapshot)"
+          test "$legacy" = "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')"
+          if "${db[@]}" -c 'ALTER TABLE commercial.test_payments VALIDATE CONSTRAINT test_payment_identity_required' > "$RUNNER_TEMP/legacy-validation.log" 2>&1; then
+            echo 'Unexpected validation of unresolved legacy payments'; exit 1
+          fi
+          grep -F 'test_payment_identity_required' "$RUNNER_TEMP/legacy-validation.log"
+          test "$before" = "$(snapshot)"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_payment_identity.sql
 
       - name: Verify concurrent canonical payment activation
