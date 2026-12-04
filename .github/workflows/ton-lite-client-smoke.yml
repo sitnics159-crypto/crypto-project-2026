@@ -8,7 +8,7 @@ permissions:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 18
     steps:
       - name: Download and verify official release asset
         shell: bash
@@ -27,16 +27,84 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          timeout 90 ./lite-client -C global.json -c last > lite.log 2>&1 || { cat lite.log; exit 1; }
-          cat lite.log
-          grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log
+          connected=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > probe.json
+            if timeout 25 ./lite-client -C probe.json -c last > lite.log 2>&1 && grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log; then
+              connected=1
+              cp probe.json connected.json
+              break
+            fi
+            cat lite.log
+          done
+          test "$connected" = 1
           echo 'Read-only connectivity only; not proof of transaction finality.'
       - name: Inspect proof verification command support
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          timeout 60 ./lite-client -C global.json -c help > proof-help.log 2>&1
+          supported=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > help.json
+            if timeout 25 ./lite-client -C help.json -c help > proof-help.log 2>&1 && grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log; then
+              supported=1
+              break
+            fi
+            cat proof-help.log
+          done
+          test "$supported" = 1
           cat proof-help.log
           grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
           echo 'Proof command discovery only; no transaction finality asserted.'
+      - name: Cross-check TON mainnet configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --max-time 30 https://raw.githubusercontent.com/ton-blockchain/ton-blockchain.github.io/main/global.config.json -o mirror.json
+          curl --fail --silent --show-error --max-time 30 https://ton-blockchain.github.io/testnet-global.config.json -o testnet.json
+          for f in global.json mirror.json; do
+            jq -e '.validator.zero_state | .workchain == -1 and .seqno == 0 and .root_hash == "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk=" and .file_hash == "XplPz01CXAps5qeSWUtxcyBfdAo5zVb1N979KLSKD24="' "$f"
+            jq -S '.validator | {zero_state,init_block,hardforks}' "$f" > "$f.anchor"
+          done
+          diff -u global.json.anchor mirror.json.anchor
+          jq -e '.validator.init_block | .seqno == 46894135 and .root_hash == "MEjmmhLPlG68mbTPnKYcP/Sz/MiMQBV2OsASBOzBv58=" and .file_hash == "u9rAtFQ+kUFEnOs3w8Y7punMTiyQTXf1bRfkSs8dG+0="' global.json
+          jq -e '.validator.zero_state.root_hash != "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk="' testnet.json
+          echo 'Mainnet genesis and published checkpoint agree across official distribution channels; testnet differs.'
+          cat global.json.anchor
+      - name: Verify masterchain proof from configured checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          checkpoint=$(jq -er '.validator.init_block | select(.workchain == -1 and .seqno > 0) | [.workchain,.seqno,.root_hash,.file_hash] | @tsv' global.json)
+          IFS=$'\t' read -r wc seq root file <<< "$checkpoint"
+          roothex=$(printf '%s' "$root" | base64 -d | xxd -p -c 256)
+          filehex=$(printf '%s' "$file" | base64 -d | xxd -p -c 256)
+          [[ "$roothex" =~ ^[a-f0-9]{64}$ && "$filehex" =~ ^[a-f0-9]{64}$ ]]
+          from="(-1,8000000000000000,$seq):$roothex:$filehex"
+          verified=0
+          for attempt in 1 2 3 4 5 6; do
+            jq --argjson n "$attempt" '.liteservers |= [.[($n - 1)]]' global.json > attempt.json
+            echo "Testing explicit liteserver index $((attempt - 1))"
+            rc=0
+            if timeout 65 ./lite-client -C attempt.json -c "blkproofchain $from" > chain.log 2>&1; then
+              if grep -Eq 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log && ! grep -Eiq 'invalid proof|proof.*(failed|error)' chain.log; then
+                verified=1
+                break
+              fi
+            else
+              rc=$?
+            fi
+            cat chain.log
+            if grep -Eiq 'invalid proof|proof.*(verification failed|signature.*invalid)' chain.log; then exit 1; fi
+            if [[ "$rc" != 124 ]]; then
+              grep -Eiq 'Error : 651.*not found|Connection refused|Error : 653|timeout|timed out' chain.log || exit 1
+            fi
+          done
+          test "$verified" = 1
+          cat chain.log
+          grep -E 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log
+          if grep -Ei 'invalid proof|proof.*(failed|error)' chain.log; then exit 1; fi
+          echo 'Checkpoint-based proof probe only; transaction inclusion and independent checkpoint trust pending.'
