@@ -44,3 +44,20 @@ jobs:
       - run: node --input-type=module -e "import { verifyCommercialPersistence } from './server/commercial-db-persistence.mjs'; if (await verifyCommercialPersistence({url:process.env.CHECKOUT_TEST_DATABASE,localTest:true}) !== 'ready') process.exit(1)"
         env:
           CHECKOUT_TEST_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
+
+      - name: Restore committed sandbox checkout into separate database
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" pg_dump -U test -d checkout_test -Fc > "$RUNNER_TEMP/checkout.dump"
+          docker exec "$PG_CONTAINER" createdb -U test checkout_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U test -d checkout_restore --exit-on-error < "$RUNNER_TEMP/checkout.dump"
+          query="SELECT p.external_payment_id, i.status, c.status, count(DISTINCT a.subscription_id), count(l.id), sum(l.amount_cents) FROM commercial.test_payments p JOIN commercial.invoices i ON i.id=p.invoice_id JOIN commercial.checkout_attempts c ON c.invoice_id=i.id JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.test_ledger l ON l.payment_id=p.id WHERE p.external_payment_id='full-chain-payment' GROUP BY 1,2,3"
+          for db in checkout_test checkout_restore; do
+            actual=$(docker exec "$PG_CONTAINER" psql -U test -d "$db" -At -v ON_ERROR_STOP=1 -c "$query")
+            test "$actual" = 'full-chain-payment|paid|paid|1|1|999'
+          done
+          docker exec "$PG_CONTAINER" psql -U test -d checkout_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_migration.applied WHERE name IN ('028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql')" | grep -x 2
+          rm -f "$RUNNER_TEMP/checkout.dump"
