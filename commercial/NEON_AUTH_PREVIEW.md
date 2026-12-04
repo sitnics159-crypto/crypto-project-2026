@@ -1,0 +1,29 @@
+# Neon Auth account preview
+
+The public site's pricing section links to the existing API server's same-origin account page. Enable the account only on a dedicated preview instance. Existing Sepolia, Mainnet and payment routes use their current settings.
+
+## Preview configuration
+
+1. Use Managed Better Auth on an isolated Neon branch on the Free plan. Add the exact HTTPS account server origin to that branch's trusted domains. Localhost is suitable for local browser checks when allowed on the branch. Enable the email OTP flow for email verification.
+2. Apply [032_neon_identities.sql](../commercial/migrations/032_neon_identities.sql) to the preview database after the existing commercial schema. Grant an existing dedicated preview login `USAGE` on `commercial` and `SELECT` on `commercial.neon_identities` and `commercial.subscriptions`. Use that read-only login for the account API.
+3. Run `npm ci` and `npm run build:account`. Start the existing `node server/sepolia-http.mjs` entry point with these settings.
+
+| Variable | Preview value |
+| --- | --- |
+| `COMMERCIAL_NEON_ACCOUNT` | `true` |
+| `COMMERCIAL_ACCOUNT_ORIGIN` | Exact account server origin, with no trailing slash |
+| `NEON_AUTH_BASE_URL` | Preview branch's Managed Auth base URL, including its database/auth path |
+| `NEON_AUTH_COOKIE_SECRET` | Random server-only secret with at least 32 characters |
+| `COMMERCIAL_ACCOUNT_DATABASE_URL` | Dedicated read-only preview connection string |
+
+The account loads a fresh session from Neon Auth before every subscription lookup and requires a verified email. The lookup uses the configured Auth base URL and the session's immutable user ID. Create the link as a trusted database operator after independently verifying ownership of both accounts. For a preview fixture, select the subject from the branch's `neon_auth."user"` table and use the fixture's existing UUID from `commercial.users`. Insert those identifiers and the branch Auth base URL into `commercial.neon_identities (issuer, subject, user_id)` with a parameterized query. A verified user without a current linked subscription sees Free. The account is read-only. Test billing and any future entitlement enforcement remain on their existing paths.
+
+Disable the account by removing the opt-in flag. Keep the additive mapping table for rollback compatibility. Secrets belong in the runtime environment.
+
+## Test evidence
+
+- Local Node suite covering commercial modules and HTTP server regressions reported 101 passed, 1 skipped, and 0 failed. The account tests cover absent or mismatched sessions, unverified identity, provider errors, wrong password, account isolation, post-logout denial, fixed origins, allowed paths and methods, request size, and default-off routing. Existing subscription unit tests cover dates and inactive statuses.
+- The managed provider was tested from a real headless browser against a local instance of the existing HTTP server and an isolated Neon Free branch. Registration, rejected unverified sign-in, wrong and valid passwords, restored session after reload, sign-out and Free status passed. The fixture was marked verified in the preview database, so email delivery and OTP redemption remain unverified.
+- The mapping migration was exercised against the isolated Neon Postgres branch. The database enforced uniqueness for issuer/subject and for issuer/commercial user and prevented cross-issuer subscription lookup. The SQL fixture checks left no paid subscription behind. The browser's subscription reader used a fixture and the live database logic was exercised separately.
+- The browser bundle built successfully. `npm audit --audit-level=moderate` reported zero known dependency vulnerabilities.
+- Production deployment, production email delivery, and live billing are outside this preview. The public site's account link becomes usable when the destination server has the account enabled.

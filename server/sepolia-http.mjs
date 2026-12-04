@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
+import { installNeonAccount } from './neon-account.mjs';
 
 export function createNetworkStartLimits(now = Date.now) {
   let starts = [];
@@ -32,7 +33,7 @@ export function createNetworkStartLimits(now = Date.now) {
   };
 }
 
-export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, account, ...options } = {}) {
   // Fixed vocabulary only: never log request URLs, headers, bodies or exception text.
   const report = (network, status, reason) => {
     try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
@@ -44,6 +45,51 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, ...o
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart: () => reserveStart('mainnet') });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   const server = createServer(async (incoming, outgoing) => {
+    const accountPath = incoming.url?.split('?', 1)[0];
+    if (account?.handle && (['/account', '/account.js'].includes(accountPath) ||
+        accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
+      try {
+        if (Buffer.byteLength(incoming.url) > 1024) {
+          outgoing.writeHead(414, { 'cache-control': 'no-store' }).end();
+          return;
+        }
+        let body;
+        if (incoming.method === 'POST') {
+          if (incoming.headers.origin !== account.origin ||
+              incoming.headers['content-type']?.split(';', 1)[0] !== 'application/json') {
+            outgoing.writeHead(403, { 'cache-control': 'no-store' }).end();
+            return;
+          }
+          const chunks = [];
+          let length = 0;
+          for await (const chunk of incoming.iterator({ destroyOnReturn: false })) {
+            length += chunk.length;
+            if (length > 8192) {
+              outgoing.writeHead(413, { connection: 'close', 'cache-control': 'no-store' }).end();
+              return;
+            }
+            chunks.push(chunk);
+          }
+          body = Buffer.concat(chunks);
+        }
+        const headers = new Headers();
+        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site']) {
+          if (incoming.headers[key]) headers.set(key, incoming.headers[key]);
+        }
+        const request = new Request(account.origin + incoming.url, {
+          method: incoming.method, headers, body, signal: AbortSignal.timeout(8000)
+        });
+        const response = await account.handle(request);
+        const responseHeaders = Object.fromEntries(response.headers);
+        const cookies = response.headers.getSetCookie();
+        if (cookies.length) responseHeaders['set-cookie'] = cookies;
+        outgoing.writeHead(response.status, responseHeaders).end(Buffer.from(await response.arrayBuffer()));
+      } catch {
+        if (!outgoing.headersSent) outgoing.writeHead(503, { 'cache-control': 'no-store' });
+        outgoing.end();
+      }
+      return;
+    }
     if (incoming.url?.startsWith('/api/sepolia/') || incoming.url?.startsWith('/api/mainnet/')) {
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
@@ -140,7 +186,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReport: readFileSync(join(directory, 'insight-report.mjs')),
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
-  const server = createSepoliaHttpServer({ clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  const account = {};
+  const server = createSepoliaHttpServer({ account, clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  try {
+    Object.assign(account, await installNeonAccount(process.env, server));
+  } catch {
+    console.warn('Neon account disabled: configuration or assets unavailable');
+  }
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     if (process.env.DATABASE_URL) {
