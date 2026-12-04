@@ -517,4 +517,4 @@ jobs:
           "${stale[@]}" -c "SELECT commercial.block_test_finance()"
 
       - name: Verify signed recovery evidence and reject tampering
-        run: node commercial/recovery-signed-evidence.test.mjs
+        run: RECOVERY_EVIDENCE_TEST=1 node --test commercial/recovery-signed-evidence.test.mjs
