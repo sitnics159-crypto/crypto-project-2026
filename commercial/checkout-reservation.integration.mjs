@@ -68,6 +68,18 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal(reservation.action,'reserved_sandbox');
   const payload={eventId:'full-chain',paymentId:'full-chain-payment',type:'sandbox.payment.succeeded',invoiceId:inv,reservationKey:reservation.idempotency_key,amountCents:999,currency:'USD'};
   const message=signed(Buffer.from(JSON.stringify(payload)));
+  // Keep the original signature while changing each payment identity field.
+  for(const patch of [{eventId:'forged-event'},{paymentId:'forged-payment'},{invoiceId:second},{reservationKey:persisted.rows[0].idempotency_key},{amountCents:998},{currency:'EUR'},{type:'sandbox.payment.failed'}]){
+   assert.equal((await confirmSandboxPayment(pool,{...message,body:Buffer.from(JSON.stringify({...payload,...patch}))})).action,'rejected');
+  }
+  assert.equal((await confirmSandboxPayment(pool,{...message,key:Buffer.alloc(32,8)})).action,'rejected');
+  assert.equal((await confirmSandboxPayment(pool,{...message,now:now+301})).action,'rejected');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[inv])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[fresh])).rows[0].n,0);
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox WHERE event_id IN ('full-chain','forged-event')")).rows[0].n,0);
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[inv])).rows[0].status,'pending');
+
   assert.equal((await confirmSandboxPayment(pool,{...message,signature:'00'.repeat(32)})).action,'rejected');
   assert.equal((await confirmSandboxPayment(pool,signed(Buffer.from(JSON.stringify({...payload,amountCents:998}))))).action,'reconcile');
   const faultyPool={async connect(){const c=await pool.connect();return {query(sql,args){if(sql.startsWith('UPDATE commercial.checkout_attempts'))throw Error('injected failure after activation');return c.query(sql,args);},release(destroy){c.release(destroy);}};}};
