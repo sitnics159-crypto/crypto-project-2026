@@ -92,6 +92,9 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   // Terminate the actual PostgreSQL backend after activation, before commit.
   const disconnectedPool={async connect(){
    const c=await pool.connect();
+   // A checked-out pg client emits an error when its backend is terminated.
+   // Consume that event only on this deliberately terminated test connection.
+   c.on('error',()=>{});
    const pid=(await c.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
    return {async query(sql,args){
     if(sql.startsWith('UPDATE commercial.checkout_attempts')){
