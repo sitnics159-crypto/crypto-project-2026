@@ -539,3 +539,19 @@ jobs:
           test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp()")" = 0
           test "$("${db[@]}" -c "SELECT count(*) FROM pg_trigger WHERE tgrelid='commercial.test_activations'::regclass AND tgname='recovery_gate' AND tgenabled='O'")" = 1
           rm -f "$RUNNER_TEMP/recovery-denied.log"
+
+      - name: Separate activation permission from recovery authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "CREATE ROLE recovery_activation_probe NOLOGIN; GRANT USAGE ON SCHEMA commercial TO recovery_activation_probe; GRANT EXECUTE ON FUNCTION commercial.activate_test_payment(uuid) TO recovery_activation_probe;"
+          test "$("${db[@]}" -c "SELECT has_function_privilege('recovery_activation_probe','commercial.activate_test_payment(uuid)','EXECUTE')")" = t
+          test "$("${db[@]}" -c "SELECT has_function_privilege('recovery_activation_probe','commercial.set_test_recovery_gate(bigint,uuid[])','EXECUTE')")" = f
+          test "$("${db[@]}" -c "SELECT pg_has_role('recovery_activation_probe','commercial_test_recovery_verifier','MEMBER')")" = f
+          if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; SELECT commercial.set_test_recovery_gate(0,ARRAY[]::uuid[])" > "$RUNNER_TEMP/role-denied.log" 2>&1; then
+            echo 'Unexpected recovery authorization'; exit 1
+          fi
+          grep -F 'permission denied' "$RUNNER_TEMP/role-denied.log"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp()")" = 0
+          rm -f "$RUNNER_TEMP/role-denied.log"
