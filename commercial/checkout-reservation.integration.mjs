@@ -124,6 +124,36 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[inv])).rows[0].status,'paid');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,1);
   assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[inv])).rows[0],{n:1,total:'999'});
+
+  // Commit a new payment, then deliberately lose the successful acknowledgement.
+  const ackUser=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  const ackInvoice=(await pool.query("INSERT INTO commercial.invoices(user_id,plan_id,amount_cents,currency,expires_at) VALUES($1,'pro',999,'USD',now()+interval '1 day') RETURNING id",[ackUser])).rows[0].id;
+  const ackReservation=await reserveCheckout(pool,{...input,userId:ackUser,invoiceId:ackInvoice});
+  assert.equal(ackReservation.action,'reserved_sandbox');
+  const ackPayload={...payload,eventId:'lost-ack-event',paymentId:'lost-ack-payment',invoiceId:ackInvoice,reservationKey:ackReservation.idempotency_key};
+  const ackMessage=signed(Buffer.from(JSON.stringify(ackPayload)));
+  let committed=false;
+  const lostCommitPool={async connect(){
+   const c=await pool.connect();
+   return {async query(sql,args){
+    const result=await c.query(sql,args);
+    if(sql==='COMMIT'){committed=true;throw Error('simulated lost commit acknowledgement');}
+    return result;
+   },release(destroy){c.release(destroy);}};
+  }};
+  assert.equal((await confirmSandboxPayment(lostCommitPool,ackMessage)).action,'reconcile');
+  assert.equal(committed,true);
+  const original=(await pool.query('SELECT subscription_id FROM commercial.test_activations WHERE invoice_id=$1',[ackInvoice])).rows;
+  assert.equal(original.length,1);
+  assert.equal((await confirmSandboxPayment(pool,ackMessage)).action,'duplicate');
+  const ackRetries=await Promise.all(Array.from({length:10},(_,i)=>confirmSandboxPayment(pool,signed(Buffer.from(JSON.stringify({...ackPayload,eventId:'lost-ack-retry-'+i}))))));
+  assert.ok(ackRetries.every(r=>r.action==='duplicate'));
+  assert.deepEqual((await pool.query('SELECT subscription_id FROM commercial.test_activations WHERE invoice_id=$1',[ackInvoice])).rows,original);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[ackInvoice])).rows[0].n,1);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[ackUser])).rows[0].n,1);
+  assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[ackInvoice])).rows[0],{n:1,total:'999'});
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[ackInvoice])).rows[0].status,'paid');
+  assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[ackInvoice])).rows[0].status,'paid');
   // Reconnect through the installer after committed payment and verify durable identity.
   assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
   const restarted=new pg.Pool({connectionString,max:2,connectionTimeoutMillis:5000});
