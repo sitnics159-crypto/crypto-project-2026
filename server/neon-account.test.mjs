@@ -135,6 +135,18 @@ test('one session falls back to Free when a subscription is cancelled or its ter
   assert.deepEqual(reads.map(([, subject]) => subject), Array(4).fill('subject-alice'));
 });
 
+test('account reports Basic and Enterprise for a verified owner with a current subscription', async t => {
+  const { subscription, setSubscription } = await setup(t);
+  const now = Date.now();
+  for (const plan of ['basic', 'enterprise']) {
+    setSubscription({ plan, status: 'active', starts_at: new Date(now - 1000), ends_at: new Date(now + 60000) });
+    const owner = await subscription('alice');
+    assert.equal(owner.status, 200);
+    assert.deepEqual(await owner.json(), { plan });
+    assert.deepEqual(await (await subscription('bob')).json(), { plan: 'free' });
+  }
+});
+
 test('disabled account explains its status and keeps its API unavailable', async t => {
   const server = createSepoliaHttpServer();
   server.listen(0, '127.0.0.1');

@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { effectivePlan } from '../commercial/subscriptions.mjs';
+import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 
 const routes = new Map([
@@ -66,7 +66,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
           data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
       const subscription = await loadSubscription(user.id);
-      return json(200, { plan: effectivePlan(subscription) });
+      return json(200, { plan: effectiveLaunchPlan(subscription) });
     } catch {
       return json(503, { error: 'unavailable' });
     } finally {

@@ -21,6 +21,12 @@ The account loads a fresh session from Neon Auth before every subscription looku
 
 Disable the account by removing the opt-in flag. Keep the additive mapping table for rollback compatibility. Secrets belong in the runtime environment.
 
+## Catalog rollout
+
+The account accepts all five launch plan IDs. Deploy the account code before applying the catalog migration. On the target database, apply `021_launch_catalog.sql` if the launch catalog is absent, then apply `033_subscriptions_launch_catalog.sql` once. The migration switches the subscription plan constraint to the launch catalog. It leaves existing subscription rows, identity links, invoice constraints and historical amounts in place. Deploying the code alone leaves the current database rules in place.
+
+Keep checkout disabled. The legacy invoice catalog does not support Basic or Enterprise. The older account version shows Free for those two plans, so check for assigned launch-only plans before reverting the account code or switching the subscription constraint back.
+
 ## Link an existing commercial user
 
 Set `NEON_AUTH_BASE_URL` and `COMMERCIAL_OPERATOR_DATABASE_URL` for the same Neon branch. Use a trusted operator connection with permission to read the verified Neon account and insert the mapping. Keep this connection separate from the account server's read-only login. Independently verify that the two IDs belong to the same account owner before applying.
