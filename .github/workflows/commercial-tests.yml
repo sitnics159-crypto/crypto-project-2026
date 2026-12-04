@@ -464,6 +464,11 @@ jobs:
           for migration in 001_initial 002_test_payments 003_sandbox_activation 004_test_ledger 019_checkout_attempts 027_sandbox_webhook_inbox 028_sandbox_payment_identity 029_sandbox_payment_identity_guard; do
             psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "commercial/migrations/$migration.sql"
           done
+          # Install the actual recovery gate in the isolated database. Roles are cluster-wide.
+          sed '/^CREATE ROLE commercial_test_recovery_verifier NOLOGIN;$/d' commercial/migrations/018_recovery_gate.sql > "$RUNNER_TEMP/confirmation-gate.sql"
+          # Use minimal unused trigger targets; activation target is the real migrated table.
+          psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -c "CREATE TABLE commercial.test_profit_approvals(id uuid); CREATE TABLE commercial.test_period_closes(id uuid); CREATE TABLE commercial.test_key_revocations(key_id uuid PRIMARY KEY);"
+          psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/confirmation-gate.sql"
           node commercial/test-payment-confirmation-integration.mjs
 
       - name: Verify stale backup cannot activate payment before recovery gate
