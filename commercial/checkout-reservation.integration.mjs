@@ -92,6 +92,13 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal(completed.filter(r=>r.action==='activated_sandbox').length,1);
   assert.equal(completed.filter(r=>r.action==='duplicate').length,9);
   assert.equal((await confirmSandboxPayment(pool,signed(Buffer.from(JSON.stringify({...payload,eventId:'different-event'}))))).action,'duplicate');
+  for(const [i,patch] of [{reservationKey:persisted.rows[0].idempotency_key},{invoiceId:second,reservationKey:persisted.rows[0].idempotency_key},{amountCents:998}].entries()){
+   assert.equal((await confirmSandboxPayment(pool,signed(Buffer.from(JSON.stringify({...payload,...patch,eventId:'replay-mismatch-'+i}))))).action,'reconcile');
+  }
+  assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.sandbox_webhook_inbox WHERE event_id LIKE 'replay-mismatch-%'")).rows[0].n,0);
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[second])).rows[0].status,'pending');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[second])).rows[0].n,0);
+
   assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[inv])).rows[0].status,'paid');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,1);
   assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[inv])).rows[0],{n:1,total:'999'});
