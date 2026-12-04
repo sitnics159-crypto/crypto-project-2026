@@ -31,7 +31,7 @@ export async function confirmSandboxPayment(pool,input){
   if(attempt.rowCount!==1)throw Error('reservation mismatch');
   const payment=await db.query("INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES($1,'sandbox',$2,$5,$3,$4) RETURNING id",[event.invoiceId,event.eventId,event.amountCents,event.currency,event.paymentId]);
   await db.query('SELECT commercial.activate_test_payment($1)',[payment.rows[0].id]);
-  await db.query("UPDATE commercial.checkout_attempts SET status='paid' WHERE invoice_id=$1",[event.invoiceId]);
+  await db.query("UPDATE commercial.checkout_attempts SET status='paid',provider_payment_id=$2 WHERE invoice_id=$1",[event.invoiceId,event.paymentId]);
   await db.query('COMMIT');
   return {action:'activated_sandbox'};
  }catch{

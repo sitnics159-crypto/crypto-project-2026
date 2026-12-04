@@ -105,3 +105,7 @@ jobs:
         run: node commercial/checkout-restore-replay.mjs
         env:
           CHECKOUT_RESTORE_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_restore
+      - name: Reconcile recovered and restored financial records
+        run: |
+          CHECKOUT_RESTORE_DATABASE=postgres://test:test@127.0.0.1:5432/checkout_test node commercial/checkout-recovery-reconciliation.integration.mjs
+          CHECKOUT_RESTORE_DATABASE=postgres://test:test@127.0.0.1:5432/checkout_restore node commercial/checkout-recovery-reconciliation.integration.mjs
