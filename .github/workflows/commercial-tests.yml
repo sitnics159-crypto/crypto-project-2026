@@ -460,3 +460,34 @@ jobs:
         run: |
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/027_sandbox_webhook_inbox.sql
           node commercial/test-payment-confirmation-integration.mjs
+
+      - name: Verify stale backup cannot activate payment before recovery gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000281'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000282','00000000-0000-4000-8000-000000000281','pro',999,'USD',now()+interval '1 day');"
+          # Preserve all rows. Restore the identity-bound proposal table under its original session identity.
+          docker exec ${{ job.services.postgres.id }} pg_dump -U test -d commercial_restore --exclude-table-data=commercial.test_recovery_gate -Fc > "$RUNNER_TEMP/stale.dump"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_profit_proposals WHERE prepared_by <> 'concurrent_preparer'")" = 0
+          "${db[@]}" -c "SELECT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='stale-payment';"
+          docker exec ${{ job.services.postgres.id }} createdb -U test commercial_stale
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -l < "$RUNNER_TEMP/stale.dump" > "$RUNNER_TEMP/stale.list"
+          sed -i '/ TABLE DATA commercial test_profit_proposals /s/^/;/' "$RUNNER_TEMP/stale.list"
+          docker cp "$RUNNER_TEMP/stale.list" "${{ job.services.postgres.id }}:/tmp/stale.list"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=pre-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          # Restore the known fixture as its original author, using the granted columns only.
+          psql -h localhost -U test -d commercial_stale -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION concurrent_preparer; INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);"
+          test "$("${db[@]}" -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")" = "$(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1 -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=post-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          stale=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate")" = 0
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='stale-payment'")" = 0
+          if "${stale[@]}" -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='stale-payment'; COMMIT;" > "$RUNNER_TEMP/stale.log" 2>&1; then
+            echo 'Unexpected activation before reconciliation'; exit 1
+          fi
+          grep -F 'Financial recovery gate closed' "$RUNNER_TEMP/stale.log"
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='stale-payment'")" = 0
+          test "$("${stale[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000282'")" = pending
+          rm -f "$RUNNER_TEMP/stale.dump" "$RUNNER_TEMP/stale.log"
