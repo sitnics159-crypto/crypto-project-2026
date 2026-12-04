@@ -16,11 +16,13 @@ try {
  await source.query('CREATE TABLE commercial.test_external_recovery_nonces (nonce uuid PRIMARY KEY)');
  const encode=e=>Buffer.from('crypto-recovery-gate-test-v2:'+JSON.stringify([e.invoice_id,e.provider,e.external_event_id,e.external_payment_id,e.amount_cents,e.currency,e.checkpoint_sequence,e.revoked,e.target,e.started,e.nonce,e.issued,e.expires]));
  const signature=sign(null,encode(evidence),privateKey);
- async function authorize(e,s){
+ async function authorize(e,s,journal=source){
   if(!verify(null,encode(e),publicKey,s))return false;
   const time=Date.now();
   if(e.target!==target.name||e.started!==target.started||!Number.isSafeInteger(e.issued)||!Number.isSafeInteger(e.expires)||e.issued>time||e.expires<=time||e.expires-e.issued>60000)return false;
-  const external=await source.query('INSERT INTO commercial.test_external_recovery_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[e.nonce]);
+  let external;
+  try {external=await journal.query('INSERT INTO commercial.test_external_recovery_nonces(nonce) VALUES($1) ON CONFLICT DO NOTHING RETURNING nonce',[e.nonce]);}
+  catch {await restored.query('SELECT commercial.block_test_finance()');return false;}
   if(external.rowCount!==1)return false;
   const db=await restored.connect();
   try {
@@ -59,6 +61,15 @@ try {
  const freshSignature=sign(null,encode(fresh),privateKey);
  const concurrent=await Promise.all([authorize(fresh,freshSignature),authorize(fresh,freshSignature)]);
  assert.deepEqual(concurrent.sort(),[false,true]);
+ const unavailable=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:1/commercial_restore',connectionTimeoutMillis:1000});
+ const denied={...evidence,nonce:randomUUID(),issued:Date.now(),expires:Date.now()+59000};
+ try{
+  assert.equal(await authorize(denied,sign(null,encode(denied),privateKey),unavailable),false);
+  assert.equal((await restored.query("SELECT verified_until='-infinity'::timestamptz AS closed FROM commercial.test_recovery_gate WHERE singleton")).rows[0].closed,true);
+  assert.equal((await restored.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces WHERE nonce=$1',[denied.nonce])).rows[0].n,0);
+ }finally{await unavailable.end();}
+ // Reopen using the test verifier solely for the existing downstream replay fixture.
+ assert.equal((await restored.query('SELECT commercial.set_test_recovery_gate($1,$2::uuid[]) AS ok',[checkpoint.checkpoint_sequence,checkpoint.revoked])).rows[0].ok,true);
  const independent=new pg.Pool({connectionString:'postgres://test:test@127.0.0.1:5432/commercial_stale'});
  try{
   assert.equal((await independent.query('SELECT count(*)::int AS n FROM commercial.test_recovery_consumed_nonces')).rows[0].n,2);
