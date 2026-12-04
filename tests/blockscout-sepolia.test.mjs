@@ -191,3 +191,42 @@ test('health endpoint reports liveness without credentials or provider calls', a
   assert.equal((await fetch(url, { method: 'POST' })).status, 405);
   assert.equal(calls, 0);
 });
+
+test('readiness reports not ready when Blockscout credentials are missing without affecting liveness', async t => {
+  let calls = 0;
+  const server = createSepoliaHttpServer({ fetchUpstream: async () => { calls++; } });
+  server.listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  await once(server, 'listening');
+
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const live = await fetch(base + '/healthz');
+  assert.equal(live.status, 200);
+  assert.deepEqual(await live.json(), { status: 'ok' });
+
+  const ready = await fetch(base + '/readyz');
+  assert.equal(ready.status, 503);
+  assert.equal(ready.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await ready.json(), { status: 'not_ready' });
+  assert.equal(calls, 0);
+});
+
+test('readiness reports ready when Blockscout credentials are configured without exposing them', async t => {
+  const secret = 'readiness-test-secret';
+  let calls = 0;
+  const server = createSepoliaHttpServer({
+    apiKey: secret,
+    fetchUpstream: async () => { calls++; }
+  });
+  server.listen(0, '127.0.0.1');
+  t.after(() => { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
+  await once(server, 'listening');
+
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/readyz');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.text();
+  assert.deepEqual(JSON.parse(body), { status: 'ready' });
+  assert.doesNotMatch(body, new RegExp(secret));
+  assert.equal(calls, 0);
+});
