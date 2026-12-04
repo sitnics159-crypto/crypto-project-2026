@@ -561,9 +561,20 @@ jobs:
         run: |
           set -euo pipefail
           db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
-          "${db[@]}" -c "GRANT SELECT,UPDATE ON commercial.test_payments,commercial.invoices TO recovery_activation_probe; GRANT SELECT,INSERT,UPDATE ON commercial.subscriptions TO recovery_activation_probe; GRANT SELECT,INSERT ON commercial.test_activations TO recovery_activation_probe; GRANT SELECT ON commercial.plans TO recovery_activation_probe; "
           "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000285'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000286','00000000-0000-4000-8000-000000000285','pro',999,'USD',now()+interval '1 day'); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','restricted-event','restricted-payment',999,'USD');"
           "${db[@]}" -f commercial/migrations/030_test_ledger_trigger_boundary.sql
+          "${db[@]}" -f commercial/migrations/031_test_activation_function_boundary.sql
+          deny_write() {
+            if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; $1" > "$RUNNER_TEMP/activation-denied.log" 2>&1; then
+              echo 'Unexpected direct financial write'; exit 1
+            fi
+            grep -F 'permission denied' "$RUNNER_TEMP/activation-denied.log"
+          }
+          deny_write "UPDATE commercial.invoices SET status='paid'"
+          deny_write "UPDATE commercial.test_payments SET amount_cents=1"
+          deny_write "INSERT INTO commercial.subscriptions DEFAULT VALUES"
+          deny_write "INSERT INTO commercial.test_activations DEFAULT VALUES"
+
           if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',1,'forged-expense')" > "$RUNNER_TEMP/ledger-denied.log" 2>&1; then
             echo 'Unexpected direct ledger write'; exit 1
           fi
