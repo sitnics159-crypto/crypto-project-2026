@@ -83,5 +83,14 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[inv])).rows[0].status,'paid');
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,1);
   assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[inv])).rows[0],{n:1,total:'999'});
+  // Reconnect through the installer after committed payment and verify durable identity.
+  assert.equal(await installSubscriptionSchema({url:connectionString,localTest:true}),'ready');
+  const restarted=new pg.Pool({connectionString,max:2,connectionTimeoutMillis:5000});
+  try{
+   assert.equal((await confirmSandboxPayment(restarted,signed(Buffer.from(JSON.stringify({...payload,eventId:'restart-replay'}))))).action,'duplicate');
+   assert.equal((await restarted.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[inv])).rows[0].n,1);
+   assert.equal((await restarted.query('SELECT count(*)::int AS n FROM commercial.test_activations WHERE invoice_id=$1',[inv])).rows[0].n,1);
+   assert.deepEqual((await restarted.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[inv])).rows[0],{n:1,total:'999'});
+  }finally{await restarted.end();}
  }finally{await pool.end();}
 });
