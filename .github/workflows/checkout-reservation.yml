@@ -45,6 +45,32 @@ jobs:
         env:
           CHECKOUT_TEST_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
 
+      - name: Crash and restart disposable PostgreSQL container
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          query="SELECT p.id,a.subscription_id,i.status,c.status,count(l.id),sum(l.amount_cents) FROM commercial.test_payments p JOIN commercial.invoices i ON i.id=p.invoice_id JOIN commercial.checkout_attempts c ON c.invoice_id=i.id JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.test_ledger l ON l.payment_id=p.id WHERE p.external_payment_id='full-chain-payment' GROUP BY 1,2,3,4"
+          snapshot() {
+            docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -v ON_ERROR_STOP=1 -c "$query"
+          }
+          before=$(snapshot)
+          [[ "$before" == *'|paid|paid|1|999' ]]
+          docker kill --signal=KILL "$PG_CONTAINER"
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$PG_CONTAINER")" = 137
+          docker start "$PG_CONTAINER"
+          for attempt in $(seq 1 60); do
+            if docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -c 'SELECT 1' 2>/dev/null | grep -qx 1; then break; fi
+            sleep 1
+          done
+          test "$(snapshot)" = "$before"
+          docker logs "$PG_CONTAINER" 2>&1 | grep -Ei 'database system was interrupted|automatic recovery in progress'
+      - name: Replay signed notifications after crash recovery
+        run: node commercial/checkout-restore-replay.mjs
+        env:
+          CHECKOUT_RESTORE_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
+
       - name: Restore committed sandbox checkout into separate database
         shell: bash
         env:

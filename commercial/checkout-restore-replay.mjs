@@ -3,7 +3,7 @@ import {createHmac} from 'node:crypto';
 import pg from 'pg';
 import {confirmSandboxPayment} from './sandbox-payment-confirmation.mjs';
 const url=process.env.CHECKOUT_RESTORE_DATABASE;
-assert.equal(url,'postgres://test:test@127.0.0.1:5432/checkout_restore');
+assert.ok(['postgres://test:test@127.0.0.1:5432/checkout_restore','postgres://test:test@127.0.0.1:5432/checkout_test'].includes(url));
 const pool=new pg.Pool({connectionString:url,max:10,connectionTimeoutMillis:5000});
 try{
  const q=await pool.query("SELECT p.invoice_id,c.idempotency_key,i.user_id,a.subscription_id FROM commercial.test_payments p JOIN commercial.checkout_attempts c ON c.invoice_id=p.invoice_id JOIN commercial.invoices i ON i.id=p.invoice_id JOIN commercial.test_activations a ON a.payment_id=p.id WHERE p.external_payment_id='full-chain-payment'");
