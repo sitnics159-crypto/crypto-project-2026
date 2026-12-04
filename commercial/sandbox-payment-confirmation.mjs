@@ -1,3 +1,4 @@
+import {assertSandboxReconciled} from './sandbox-reconciliation.mjs';
 import {verifySandboxWebhook} from './sandbox-webhook-signature.mjs';
 import {receiveSandboxWebhook} from './sandbox-webhook-inbox.mjs';
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
@@ -26,6 +27,7 @@ export async function confirmSandboxPayment(pool,input){
    if(p.invoice_id!==event.invoiceId.toLowerCase()||p.amount_cents!==event.amountCents||p.currency!==event.currency||!p.subscription_id||p.idempotency_key!==event.reservationKey.toLowerCase()||p.checkout_status!=='paid')throw Error('payment identity mismatch or unresolved');
    await db.query('COMMIT');return {action:'duplicate'};
   }
+  await assertSandboxReconciled(db);
   const attempt=await db.query(`SELECT a.invoice_id FROM commercial.checkout_attempts a JOIN commercial.invoices i ON i.id=a.invoice_id
  WHERE a.invoice_id=$1 AND a.idempotency_key=$2 AND a.status='created' AND i.status='pending' AND i.amount_cents=$3 AND i.currency=$4 FOR UPDATE OF a,i`,[event.invoiceId,event.reservationKey,event.amountCents,event.currency]);
   if(attempt.rowCount!==1)throw Error('reservation mismatch');

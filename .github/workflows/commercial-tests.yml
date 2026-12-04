@@ -459,6 +459,11 @@ jobs:
       - name: Verify signed payment handler and ledger integration
         run: |
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/027_sandbox_webhook_inbox.sql
+          # Keep legacy recovery fixtures intact; exercise the new guard on a clean sandbox.
+          createdb -h localhost -U test commercial_confirmation
+          for migration in 001_initial 002_test_payments 003_sandbox_activation 004_test_ledger 019_checkout_attempts 027_sandbox_webhook_inbox 028_sandbox_payment_identity 029_sandbox_payment_identity_guard; do
+            psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "commercial/migrations/$migration.sql"
+          done
           node commercial/test-payment-confirmation-integration.mjs
 
       - name: Verify stale backup cannot activate payment before recovery gate
