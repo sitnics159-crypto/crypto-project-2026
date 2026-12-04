@@ -504,7 +504,7 @@ jobs:
           sequence=$("${source[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
           [[ "$sequence" =~ ^[0-9]+$ ]]
           test "$("${source[@]}" -c "SELECT ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)")" = "$("${stale[@]}" -c "SELECT ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)")"
-          test "$("${stale[@]}" -c "SELECT commercial.set_test_recovery_gate($sequence,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = t
+          node commercial/recovery-signed-gate.integration.mjs
           replay() {
             "${stale[@]}" -c "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('sandbox:stale-payment',0)); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD') ON CONFLICT(provider,external_payment_id) DO NOTHING; SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE provider='sandbox' AND external_payment_id='stale-payment'; COMMIT;"
           }
