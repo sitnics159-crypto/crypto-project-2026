@@ -455,3 +455,8 @@ jobs:
           test "$("${db[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000181' AND status='active'")" = 1
           test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_activations WHERE invoice_id='00000000-0000-4000-8000-000000000182'")" = 1
           test "$("${db[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000182'")" = paid
+
+      - name: Verify signed payment handler and ledger integration
+        run: |
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/027_sandbox_webhook_inbox.sql
+          node commercial/test-payment-confirmation-integration.mjs
