@@ -572,6 +572,13 @@ jobs:
           }
           deny_write "UPDATE commercial.invoices SET status='paid'"
           deny_write "UPDATE commercial.test_payments SET amount_cents=1"
+          deny_write "INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','forged-event','forged-payment',999,'USD')"
+          deny_write "UPDATE commercial.test_payments SET external_payment_id='forged-payment'"
+          deny_write "DELETE FROM commercial.test_payments"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='forged-payment'")" = 0
+          test "$("${db[@]}" -c "SELECT has_table_privilege('recovery_activation_probe','commercial.test_payments','INSERT')")" = f
+          test "$("${db[@]}" -c "SELECT has_table_privilege('recovery_activation_probe','commercial.test_payments','UPDATE')")" = f
+
           deny_write "INSERT INTO commercial.subscriptions DEFAULT VALUES"
           deny_write "INSERT INTO commercial.test_activations DEFAULT VALUES"
 
