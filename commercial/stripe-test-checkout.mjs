@@ -48,6 +48,55 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
  };
 }
 
+
+/**
+ * Starts checkout for a previously reserved Stripe order and returns its URL
+ * only after the test session ID has been recorded on that reservation.
+ */
+export function createReservedStripeTestCheckout({db, ...options} = {}) {
+ const createCheckout = createStripeTestCheckout(options);
+ if (typeof db?.query !== 'function') throw new Error('Invalid checkout database');
+
+ return async function startCheckout({userId, invoiceId, reservationKey} = {}) {
+  if (!uuid(userId) || !uuid(invoiceId) || !uuid(reservationKey)) {
+   throw new Error('Invalid checkout reservation');
+  }
+  const keys = [invoiceId, userId, reservationKey];
+  const {rows: [order]} = await db.query(`
+   SELECT i.plan_id, i.amount_cents, i.currency
+   FROM commercial.checkout_attempts AS a
+   JOIN commercial.invoices AS i ON i.id = a.invoice_id
+   WHERE a.invoice_id = $1 AND i.user_id = $2 AND a.idempotency_key = $3
+     AND a.provider = 'stripe' AND a.status IN ('created', 'pending')
+     AND i.status = 'pending' AND i.expires_at > clock_timestamp()
+  `, keys);
+  if (!order) throw new Error('Invalid checkout reservation');
+
+  const session = await createCheckout({
+   invoiceId, reservationKey, planId: order.plan_id,
+   amountCents: order.amount_cents, currency: order.currency.toLowerCase()
+  });
+
+  // Stripe's idempotency key is the reservation key. A retry can record the
+  // same session after a lost database acknowledgement, but cannot replace it.
+  const result = await db.query(`
+   UPDATE commercial.checkout_attempts AS a
+   SET stripe_test_session_id = $4
+   FROM commercial.invoices AS i
+   WHERE i.id = a.invoice_id AND a.invoice_id = $1 AND i.user_id = $2
+     AND a.idempotency_key = $3 AND a.provider = 'stripe'
+     AND a.status IN ('created', 'pending') AND i.status = 'pending'
+     AND i.expires_at > clock_timestamp()
+     AND (a.stripe_test_session_id IS NULL OR a.stripe_test_session_id = $4)
+   RETURNING a.stripe_test_session_id
+  `, [...keys, session.id]);
+  if (result.rowCount !== 1 || result.rows[0]?.stripe_test_session_id !== session.id) {
+   throw new Error('Stripe checkout session could not be recorded');
+  }
+  return session;
+ };
+}
+
 // Verify Stripe's signature over the untouched raw body before parsing or fulfilling.
 export function verifyStripeTestWebhook({body,signature,secret,now=Math.floor(Date.now()/1000)}={}){
  if(!Buffer.isBuffer(body)||body.length===0||body.length>262144||typeof secret!=='string'||!/^whsec_[A-Za-z0-9]+$/.test(secret)||!Number.isSafeInteger(now))throw new Error('Invalid Stripe webhook');

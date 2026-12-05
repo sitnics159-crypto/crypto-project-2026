@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+import {createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
 
 const invoiceId='00000000-0000-4000-8000-000000000101';
 const reservationKey='00000000-0000-4000-8000-000000000102';
@@ -48,4 +48,51 @@ test('webhook signature is checked over raw body and rejects stale or live event
  assert.equal(matchStripeTestCheckoutEvent(event,order),true);
  assert.equal(matchStripeTestCheckoutEvent(event,{...order,amountCents:1}),false);
  assert.equal(matchStripeTestCheckoutEvent(event,{...order,reservationKey:'00000000-0000-4000-8000-000000000103'}),false);
+});
+
+test('reserved Stripe checkout fails closed and recovers the same session after a lost write acknowledgement', async () => {
+ const userId = '00000000-0000-4000-8000-000000000104';
+ const keys = [invoiceId, userId, reservationKey];
+ const request = {invoiceId, userId, reservationKey};
+ let providerCalls = 0;
+ let storedSession;
+ let loseAck = true;
+ let providerSession = 'cs_test_session1';
+ const db = {
+  async query(sql, args) {
+   if (sql.includes('SELECT i.plan_id')) {
+    assert.match(sql, /i\.user_id = \$2/);
+    assert.match(sql, /a\.idempotency_key = \$3/);
+    const owned = args.every((value, index) => value === keys[index]);
+    return {rows: owned ? [{plan_id: 'pro', amount_cents: 2900, currency: 'USD'}] : []};
+   }
+   assert.match(sql, /a\.stripe_test_session_id IS NULL OR a\.stripe_test_session_id = \$4/);
+   assert.deepEqual(args.slice(0, 3), keys);
+   if (storedSession && storedSession !== args[3]) return {rowCount: 0, rows: []};
+   storedSession = args[3];
+   if (loseAck) {
+    loseAck = false;
+    throw new Error('lost database acknowledgement');
+   }
+   return {rowCount: 1, rows: [{stripe_test_session_id: storedSession}]};
+  }
+ };
+ const create = createReservedStripeTestCheckout({
+  db, enabled: true, secretKey: 'sk_test_fixture', catalog, origin: 'https://example.com',
+  fetcher: async (url, options) => {
+   providerCalls++;
+   assert.equal(options.headers['Idempotency-Key'], 'checkout-' + reservationKey);
+   return {ok: true, json: async () => ({
+    id: providerSession, livemode: false, url: 'https://checkout.stripe.com/c/pay/' + providerSession
+   })};
+  }
+ });
+ await assert.rejects(create({...request, userId: invoiceId}), /Invalid checkout reservation/);
+ assert.equal(providerCalls, 0);
+ await assert.rejects(create(request), /lost database acknowledgement/);
+ assert.equal(storedSession, 'cs_test_session1');
+ assert.equal((await create(request)).id, storedSession);
+ providerSession = 'cs_test_session2';
+ await assert.rejects(create(request), /could not be recorded/);
+ assert.equal(storedSession, 'cs_test_session1');
 });
