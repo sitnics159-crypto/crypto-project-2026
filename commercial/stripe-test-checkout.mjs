@@ -23,6 +23,7 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
   if(!uuid(invoiceId)||!uuid(reservationKey)||!entry||amountCents!==entry.amountCents||invoiceCurrency!==entry.currency)throw new Error('Invalid checkout order');
   const form=new URLSearchParams({
    mode:'subscription',
+   'adaptive_pricing[enabled]':'false',
    'line_items[0][price]':entry.priceId,
    'line_items[0][quantity]':'1',
    client_reference_id:invoiceId,

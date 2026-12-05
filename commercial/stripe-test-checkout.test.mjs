@@ -23,6 +23,7 @@ test('checkout uses the trusted price, stable reservation key and test-only sess
  const result=await create(order);
  assert.deepEqual(result,{id:'cs_test_session1',url:'https://checkout.stripe.com/c/pay/cs_test_session1',livemode:false});
  const sent=calls[0].options;
+ assert.equal(sent.body.get('adaptive_pricing[enabled]'),'false');
  assert.equal(calls[0].url,'https://api.stripe.com/v1/checkout/sessions');
  assert.equal(sent.headers['Idempotency-Key'],`checkout-${reservationKey}`);
  assert.equal(new URLSearchParams(sent.body).get('line_items[0][price]'),'price_test123');
