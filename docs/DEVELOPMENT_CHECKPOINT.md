@@ -1,6 +1,13 @@
 # Development Checkpoint
 
-## Current checkpoint — 2026-12-05 10:09 Europe/Chisinau
+## Current checkpoint — 2026-12-05 Europe/Chisinau
+
+- The public home page and [site policies](https://sitnics159-crypto.github.io/crypto-project-2026/legal.html) returned HTTP 200. The home page links to the policies. The [GitHub Pages deployment after PR #323](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47503411483) succeeded.
+- On the live [account page](https://crypto-project-2026.onrender.com/account), an existing user signed in and the page showed Free. Signing out restored the sign-in form. A subsequent direct browser request to the subscription API in the same tab returned `sign_in_required`. A separate unauthenticated HTTP probe returned HTTP 401 with `Cache-Control: no-store`.
+- [PR #322](https://github.com/sitnics159-crypto/crypto-project-2026/pull/322) merged the Stripe test checkout adapter. Real payments remain disabled. Paddle acknowledged receipt of the seller eligibility inquiry for Moldova. Approval is pending.
+- Remaining public release check: run transaction lookup, address lookup, ERC-20 pagination and CSV export through the published site. The account verification above covered sign-in, Free, sign-out and the post-sign-out response.
+
+## Earlier checkpoint — 2026-12-05 10:09 Europe/Chisinau
 
 - Verified `main` SHA: [`008399fa85a4217f8f88d5f3f9ea200f7843834c`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/008399fa85a4217f8f88d5f3f9ea200f7843834c). Checks report success on this SHA: [Validate](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298112), [deterministic offline tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298176), [live API smoke](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298888), [Pages deployment](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298783), [commercial module tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298487), [mainnet read-only tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298478), [secret-history audit](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298535), and [scheduled public HTTP security audit](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47484072199).
 - Render reports the `crypto-project-2026` service live on this commit. Direct page/health endpoint checks were unavailable in this session, so a live browser verification remains open.
