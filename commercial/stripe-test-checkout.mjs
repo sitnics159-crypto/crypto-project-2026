@@ -159,3 +159,51 @@ export async function verifyReservedStripeTestWebhook({db, ...options} = {}) {
 
  return {event, invoiceId: stored.id, reservationKey: stored.idempotency_key};
 }
+
+/** Resolve a single full test-mode invoice payment from an authenticated, bound webhook. */
+export async function confirmReservedStripeTestPayment({secretKey, fetcher = fetch, ...webhook} = {}) {
+ if (typeof secretKey !== 'string' || !/^sk_test_[A-Za-z0-9]+$/.test(secretKey)) {
+  throw new Error('Stripe test payment disabled');
+ }
+ const matched = await verifyReservedStripeTestWebhook(webhook);
+ if (!matched) return null;
+
+ const session = matched.event.data.object;
+ if (typeof session.invoice !== 'string' || !/^in_[A-Za-z0-9]+$/.test(session.invoice) ||
+     !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0) return null;
+
+ const url = new URL('https://api.stripe.com/v1/invoice_payments');
+ url.search = new URLSearchParams({invoice: session.invoice, status: 'paid', limit: '2'}).toString();
+ let list;
+ try {
+  const response = await fetcher(url.href, {
+   method: 'GET',
+   redirect: 'error',
+   headers: {Authorization: `Bearer ${secretKey}`, 'Stripe-Version': '2026-11-18.endive'},
+   signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error('Stripe request failed');
+  list = await response.json();
+ } catch {
+  throw new Error('Stripe invoice payments unavailable');
+ }
+
+ if (list?.object !== 'list' || list.has_more !== false ||
+     !Array.isArray(list.data) || list.data.length !== 1) return null;
+
+ const [payment] = list.data;
+ const paymentId = payment?.payment?.payment_intent;
+ if (payment?.object !== 'invoice_payment' || payment.status !== 'paid' ||
+     payment.livemode !== false || payment.invoice !== session.invoice ||
+     payment.amount_paid !== session.amount_total || payment.currency !== session.currency ||
+     typeof payment.id !== 'string' || !/^inpay_[A-Za-z0-9]+$/.test(payment.id) ||
+     payment.payment?.type !== 'payment_intent' ||
+     typeof paymentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentId)) return null;
+
+ return {
+  ...matched,
+  stripeInvoiceId: session.invoice,
+  stripeInvoicePaymentId: payment.id,
+  externalPaymentId: paymentId
+ };
+}
