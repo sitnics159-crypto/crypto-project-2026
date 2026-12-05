@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+import {confirmReservedStripeTestPayment,createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
 
 const invoiceId='00000000-0000-4000-8000-000000000101';
 const reservationKey='00000000-0000-4000-8000-000000000102';
@@ -114,4 +114,56 @@ test('reserved Stripe checkout fails closed and recovers the same session after 
  providerSession = 'cs_test_session2';
  await assert.rejects(create(request), /could not be recorded/);
  assert.equal(storedSession, 'cs_test_session1');
+});
+
+test('resolves exactly one full test-mode Stripe invoice payment for the verified order', async () => {
+ const now = 1760000000;
+ const secret = 'whsec_fixture';
+ const sessionId = 'cs_test_bound123';
+ const stripeInvoiceId = 'in_bound123';
+ const event = {
+  id: 'evt_bound123', livemode: false, type: 'checkout.session.completed',
+  data: {object: {
+   id: sessionId, invoice: stripeInvoiceId, livemode: false, mode: 'subscription',
+   payment_status: 'paid', client_reference_id: invoiceId,
+   metadata: {invoice_id: invoiceId, reservation_key: reservationKey, plan_id: 'pro'},
+   amount_total: 2900, currency: 'usd'
+  }}
+ };
+ const body = Buffer.from(JSON.stringify(event));
+ const signature = `t=${now},v1=${createHmac('sha256',secret).update(now+'.').update(body).digest('hex')}`;
+ const db = {async query() {return {rows: [{
+  stripe_test_session_id: sessionId, idempotency_key: reservationKey, id: invoiceId,
+  plan_id: 'pro', amount_cents: 2900, currency: 'usd'
+ }]};}};
+ const payment = {
+  id: 'inpay_bound123', object: 'invoice_payment', status: 'paid', livemode: false,
+  invoice: stripeInvoiceId, amount_paid: 2900, currency: 'usd',
+  payment: {type: 'payment_intent', payment_intent: 'pi_bound123'}
+ };
+ let calls = 0;
+ const run = (data, hasMore = false, overrides = {}) => confirmReservedStripeTestPayment({
+  db, body, signature, secret, now, secretKey: 'sk_test_fixture',
+  fetcher: async (address, request) => {
+   calls++;
+   const url = new URL(address);
+   assert.equal(url.origin + url.pathname, 'https://api.stripe.com/v1/invoice_payments');
+   assert.equal(url.searchParams.get('invoice'), stripeInvoiceId);
+   assert.equal(url.searchParams.get('status'), 'paid');
+   assert.equal(request.method, 'GET');
+   assert.equal(request.redirect, 'error');
+   return {ok: true, json: async () => ({object: 'list', has_more: hasMore, data})};
+  }, ...overrides
+ });
+ await assert.rejects(run([payment], false, {secretKey: 'sk_live_fixture'}), /disabled/);
+ await assert.rejects(run([payment], false, {signature: 'invalid'}), /Invalid Stripe webhook/);
+ assert.equal(calls, 0);
+ assert.equal((await run([payment])).externalPaymentId, 'pi_bound123');
+ for (const other of [
+  {...payment, amount_paid: 2899}, {...payment, invoice: 'in_other123'},
+  {...payment, currency: 'eur'}, {...payment, livemode: true},
+  {...payment, payment: {type: 'payment_record', payment_record: 'payrec_fixture'}}
+ ]) assert.equal(await run([other]), null);
+ assert.equal(await run([payment, payment]), null);
+ assert.equal(await run([payment], true), null);
 });
