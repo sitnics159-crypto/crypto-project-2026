@@ -171,10 +171,21 @@ export async function confirmReservedStripeTestPayment({secretKey, fetcher = fet
 
  const session = matched.event.data.object;
  if (typeof session.invoice !== 'string' || !/^in_[A-Za-z0-9]+$/.test(session.invoice) ||
+     typeof session.subscription !== 'string' || !/^sub_[A-Za-z0-9]+$/.test(session.subscription) ||
      !Number.isSafeInteger(session.amount_total) || session.amount_total <= 0) return null;
 
+ const payment = await confirmStripeTestInvoicePayment({
+  secretKey, fetcher, invoiceId: session.invoice, amount: session.amount_total, currency: session.currency
+ });
+ return payment && {...matched, stripeInvoiceId: session.invoice, ...payment};
+}
+
+export async function confirmStripeTestInvoicePayment({secretKey, fetcher = fetch, invoiceId, amount, currency}) {
+ if (typeof secretKey !== 'string' || !/^sk_test_[A-Za-z0-9]+$/.test(secretKey)) {
+  throw new Error('Stripe test payment disabled');
+ }
  const url = new URL('https://api.stripe.com/v1/invoice_payments');
- url.search = new URLSearchParams({invoice: session.invoice, status: 'paid', limit: '2'}).toString();
+ url.search = new URLSearchParams({invoice: invoiceId, status: 'paid', limit: '2'}).toString();
  let list;
  try {
   const response = await fetcher(url.href, {
@@ -195,15 +206,13 @@ export async function confirmReservedStripeTestPayment({secretKey, fetcher = fet
  const [payment] = list.data;
  const paymentId = payment?.payment?.payment_intent;
  if (payment?.object !== 'invoice_payment' || payment.status !== 'paid' ||
-     payment.livemode !== false || payment.invoice !== session.invoice ||
-     payment.amount_paid !== session.amount_total || payment.currency !== session.currency ||
+     payment.livemode !== false || payment.invoice !== invoiceId ||
+     payment.amount_paid !== amount || payment.currency !== currency ||
      typeof payment.id !== 'string' || !/^inpay_[A-Za-z0-9]+$/.test(payment.id) ||
      payment.payment?.type !== 'payment_intent' ||
      typeof paymentId !== 'string' || !/^pi_[A-Za-z0-9]+$/.test(paymentId)) return null;
 
  return {
-  ...matched,
-  stripeInvoiceId: session.invoice,
   stripeInvoicePaymentId: payment.id,
   externalPaymentId: paymentId
  };
@@ -218,13 +227,13 @@ export async function recordReservedStripeTestPayment({db, ...input} = {}) {
  const session = event.data.object;
  const values = [
   invoiceId, session.id, stripeInvoiceId, stripeInvoicePaymentId, externalPaymentId,
-  event.id, session.amount_total, session.currency
+  event.id, session.amount_total, session.currency, session.subscription
  ];
  const saved = await db.query(`
   INSERT INTO commercial.stripe_test_payment_receipts
    (invoice_id, checkout_session_id, stripe_invoice_id, invoice_payment_id, payment_intent_id,
-    event_id, amount_cents, currency)
-  SELECT a.invoice_id,a.stripe_test_session_id,$3,$4,$5,$6,i.amount_cents,lower(i.currency)
+    event_id, amount_cents, currency, stripe_subscription_id)
+  SELECT a.invoice_id,a.stripe_test_session_id,$3,$4,$5,$6,i.amount_cents,lower(i.currency),$9
   FROM commercial.checkout_attempts AS a
   JOIN commercial.invoices AS i ON i.id = a.invoice_id
   WHERE a.invoice_id = $1 AND a.stripe_test_session_id = $2 AND a.provider = 'stripe'
@@ -237,13 +246,24 @@ export async function recordReservedStripeTestPayment({db, ...input} = {}) {
   SELECT 1 FROM commercial.stripe_test_payment_receipts
   WHERE invoice_id = $1 AND checkout_session_id = $2 AND stripe_invoice_id = $3
     AND invoice_payment_id = $4 AND payment_intent_id = $5
-    AND amount_cents = $7 AND currency = $8
+    AND amount_cents = $7 AND currency = $8 AND stripe_subscription_id = $9
     AND NOT EXISTS (
      SELECT 1 FROM commercial.stripe_test_payment_receipts
      WHERE event_id = $6 AND payment_intent_id <> $5
     )
  `, values);
- return duplicate.rowCount === 1 ? {action: 'duplicate', externalPaymentId, invoiceId} : {action: 'reconcile'};
+ if (duplicate.rowCount === 1) return {action: 'duplicate', externalPaymentId, invoiceId};
+
+ // Existing receipts can acquire the binding from a verified replay of their original event.
+ const backfilled = await db.query(`
+  UPDATE commercial.stripe_test_payment_receipts
+  SET stripe_subscription_id = $9
+  WHERE invoice_id = $1 AND checkout_session_id = $2 AND stripe_invoice_id = $3
+    AND invoice_payment_id = $4 AND payment_intent_id = $5 AND event_id = $6
+    AND amount_cents = $7 AND currency = $8 AND stripe_subscription_id IS NULL
+  RETURNING payment_intent_id
+ `, values);
+ return backfilled.rowCount === 1 ? {action: 'duplicate', externalPaymentId, invoiceId} : {action: 'reconcile'};
 }
 
 /**
