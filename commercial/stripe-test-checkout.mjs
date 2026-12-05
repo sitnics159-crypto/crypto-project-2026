@@ -126,10 +126,36 @@ export function matchStripeTestCheckoutEvent(event,order){
  return typeof event.id==='string'&&/^evt_[A-Za-z0-9]+$/.test(event.id)
   &&typeof session.id==='string'&&/^cs_test_[A-Za-z0-9]+$/.test(session.id)
   &&uuid(order?.invoiceId)&&uuid(order?.reservationKey)
+  &&session.id===order.stripeTestSessionId
   &&session.client_reference_id===order.invoiceId
   &&session.metadata?.invoice_id===order.invoiceId
   &&session.metadata?.reservation_key===order.reservationKey
   &&session.metadata?.plan_id===order.planId
   &&session.amount_total===order.amountCents
   &&session.currency===order.currency;
+}
+
+/** Verify a test webhook against the persisted order without changing its state. */
+export async function verifyReservedStripeTestWebhook({db, ...options} = {}) {
+ const event = verifyStripeTestWebhook(options);
+ const sessionId = event.data?.object?.id;
+ if (typeof sessionId !== 'string' || !/^cs_test_[A-Za-z0-9]+$/.test(sessionId)) return null;
+
+ const {rows: [stored]} = await db.query(`
+  SELECT a.stripe_test_session_id, a.idempotency_key, i.id,
+         i.plan_id, i.amount_cents, lower(i.currency) AS currency
+  FROM commercial.checkout_attempts AS a
+  JOIN commercial.invoices AS i ON i.id = a.invoice_id
+  WHERE a.provider = 'stripe' AND a.stripe_test_session_id = $1
+ `, [sessionId]);
+ if (!stored || !matchStripeTestCheckoutEvent(event, {
+  stripeTestSessionId: stored.stripe_test_session_id,
+  reservationKey: stored.idempotency_key,
+  invoiceId: stored.id,
+  planId: stored.plan_id,
+  amountCents: stored.amount_cents,
+  currency: stored.currency
+ })) return null;
+
+ return {event, invoiceId: stored.id, reservationKey: stored.idempotency_key};
 }
