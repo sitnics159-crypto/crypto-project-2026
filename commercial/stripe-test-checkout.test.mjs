@@ -125,7 +125,7 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  const event = {
   id: 'evt_bound123', livemode: false, type: 'checkout.session.completed',
   data: {object: {
-   id: sessionId, invoice: stripeInvoiceId, livemode: false, mode: 'subscription',
+   id: sessionId, invoice: stripeInvoiceId, subscription: 'sub_bound123', livemode: false, mode: 'subscription',
    payment_status: 'paid', client_reference_id: invoiceId,
    metadata: {invoice_id: invoiceId, reservation_key: reservationKey, plan_id: 'pro'},
    amount_total: 2900, currency: 'usd'
@@ -156,6 +156,13 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
   }
   if (sql.includes('FROM commercial.stripe_test_payment_receipts')) {
    return {rowCount: receipt.every((value, i) => i === 5 || value === args[i]) ? 1 : 0};
+  }
+  if (sql.includes('UPDATE commercial.stripe_test_payment_receipts')) {
+   if (receipt[8] !== null || !receipt.slice(0, 8).every((value, i) => value === args[i])) {
+    return {rowCount: 0};
+   }
+   receipt[8] = args[8];
+   return {rowCount: 1};
   }
   return {rows: [{
    stripe_test_session_id: sessionId, idempotency_key: reservationKey, id: invoiceId,
@@ -199,6 +206,11 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  assert.deepEqual(await run([{...payment, payment: {type: 'payment_intent', payment_intent: 'pi_conflict'}}],
   false, {}, recordReservedStripeTestPayment), {action: 'reconcile'});
  assert.equal(receipt[4], 'pi_bound123');
+ assert.equal(receipt[8], 'sub_bound123');
+ receipt[8] = null;
+ assert.deepEqual(await run([payment], false, {}, recordReservedStripeTestPayment),
+  {action: 'duplicate', externalPaymentId: 'pi_bound123', invoiceId});
+ assert.equal(receipt[8], 'sub_bound123');
 
  const activate = (data, enabled) => run(data, false, {enabled}, activateReservedStripeTestWebhook);
  assert.deepEqual(await activate([payment], false), {action: 'disabled'});
