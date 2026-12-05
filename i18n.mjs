@@ -185,7 +185,7 @@ function translateLocalizedElement(element) {
   if (!key || !Object.hasOwn(en,key) || !Object.hasOwn(ru,key)) return;
   const source=locale==="en"?ru:en;
   const target=locale==="en"?en:ru;
-  if (element.textContent===source[key]) element.textContent=target[key];
+  if (source[key]!==target[key] && element.textContent===source[key]) element.textContent=target[key];
 }
 function translateTextNode(node) {
   const parent=node.parentElement;
