@@ -2,7 +2,7 @@
 
 ## Current checkpoint — 2026-12-05 10:09 Europe/Chisinau
 
-- Verified `main` SHA: [`008399fa85a4217f8f88d5f3f9ea200f7843834c`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/008399fa85a4217f8f88d5f3f9ea200f7843834c). Validate, deterministic offline tests, live API smoke, Pages deployment, commercial module tests, mainnet read-only tests, secret-history audit, and scheduled public HTTP security audit all report success on this SHA: [CI run links](https://github.com/sitnics159-crypto/crypto-project-2026/actions).
+- Verified `main` SHA: [`008399fa85a4217f8f88d5f3f9ea200f7843834c`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/008399fa85a4217f8f88d5f3f9ea200f7843834c). Checks report success on this SHA: [Validate](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298112), [deterministic offline tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298176), [live API smoke](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298888), [Pages deployment](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298783), [commercial module tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298487), [mainnet read-only tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298478), [secret-history audit](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47374298535), and [scheduled public HTTP security audit](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/47484072199).
 - Render reports the `crypto-project-2026` service live on this commit. Direct page/health endpoint checks were unavailable in this session, so a live browser verification remains open.
 - Public launch scope remains the read-only Ethereum explorer and reference data. **Real payment acceptance remains disabled.** No production payment activation or production database migration was performed.
 - On an isolated Neon sandbox, migrations 028–029 were applied and verified: canonical payment ID is present, unique per provider, and required for new writes; the reconciliation view grants SELECT to the auditor role. A rollback-contained SQL check confirmed duplicate and missing IDs are rejected; all test rows were rolled back. Production remains unchanged.
@@ -12,7 +12,7 @@
 
 ### Session record — 2026-12-05
 
-- Branch: `docs/launch-checkpoint-2026-12-05`.
+- Branch: `docs/launch-checkpoint-2026-12-05`; checkpoint commit: [`e26d3a6506bd7826ce391cdd31fda821e77183a5`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/e26d3a6506bd7826ce391cdd31fda821e77183a5).
 - Scope: record the verified launch posture and sandbox-only payment-schema rehearsal. No app code, production database, payment provider, or production configuration changed.
 - Tests run in this session: one rollback-contained SQL behavior check on the Neon sandbox; no application test suite was run. GitHub Actions status links above are observations of existing runs, not tests run in this session.
 - Open blocker: direct browser verification of the published site and release checklist sign-off.
