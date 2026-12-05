@@ -1,0 +1,51 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac} from 'node:crypto';
+import {createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+
+const invoiceId='00000000-0000-4000-8000-000000000101';
+const reservationKey='00000000-0000-4000-8000-000000000102';
+const catalog={pro:{priceId:'price_test123',amountCents:2900,currency:'usd'}};
+const order={invoiceId,reservationKey,planId:'pro',amountCents:2900,currency:'usd'};
+
+test('test checkout is disabled by default and rejects live credentials',()=>{
+ assert.throws(()=>createStripeTestCheckout({secretKey:'sk_test_fixture',catalog,origin:'https://example.com'}));
+ assert.throws(()=>createStripeTestCheckout({enabled:true,secretKey:'sk_live_fixture',catalog,origin:'https://example.com'}));
+ assert.throws(()=>createStripeTestCheckout({enabled:true,secretKey:'sk_test_fixture',catalog,origin:'http://example.com'}));
+});
+
+test('checkout uses the trusted price, stable reservation key and test-only session',async()=>{
+ const calls=[];
+ const create=createStripeTestCheckout({enabled:true,secretKey:'sk_test_fixture',catalog,origin:'https://example.com',fetcher:async(url,options)=>{
+  calls.push({url,options});
+  return {ok:true,json:async()=>({id:'cs_test_session1',livemode:false,url:'https://checkout.stripe.com/c/pay/cs_test_session1'})};
+ }});
+ const result=await create(order);
+ assert.deepEqual(result,{id:'cs_test_session1',url:'https://checkout.stripe.com/c/pay/cs_test_session1',livemode:false});
+ const sent=calls[0].options;
+ assert.equal(calls[0].url,'https://api.stripe.com/v1/checkout/sessions');
+ assert.equal(sent.headers['Idempotency-Key'],`checkout-${reservationKey}`);
+ assert.equal(new URLSearchParams(sent.body).get('line_items[0][price]'),'price_test123');
+ assert.equal(new URLSearchParams(sent.body).get('metadata[invoice_id]'),invoiceId);
+ assert.equal(new URLSearchParams(sent.body).get('metadata[reservation_key]'),reservationKey);
+ assert.equal(new URLSearchParams(sent.body).get('success_url'),'https://example.com/account/?checkout=success&session_id={CHECKOUT_SESSION_ID}');
+ await assert.rejects(create({...order,amountCents:1}));
+ const wrongHost=createStripeTestCheckout({enabled:true,secretKey:'sk_test_fixture',catalog,origin:'https://example.com',fetcher:async()=>({ok:true,json:async()=>({id:'cs_test_session1',livemode:false,url:'https://checkout.stripe.com.attacker.example/session'})})});
+ await assert.rejects(wrongHost(order));
+});
+
+test('webhook signature is checked over raw body and rejects stale or live events',()=>{
+ const secret='whsec_testfixture',now=1796238000;
+ const event={id:'evt_test1',type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_session1',livemode:false,mode:'subscription',payment_status:'paid',client_reference_id:invoiceId,amount_total:2900,currency:'usd',metadata:{invoice_id:invoiceId,reservation_key:reservationKey,plan_id:'pro'}}}};
+ const body=Buffer.from(JSON.stringify(event));
+ const signature=(raw,t=now)=>`t=${t},v1=${createHmac('sha256',secret).update(String(t)+'.').update(raw).digest('hex')}`;
+ assert.deepEqual(verifyStripeTestWebhook({body,signature:signature(body),secret,now}),event);
+ assert.throws(()=>verifyStripeTestWebhook({body,signature:signature(body,now-301),secret,now}));
+ assert.throws(()=>verifyStripeTestWebhook({body,signature:signature(body),secret,now:now+301}));
+ assert.throws(()=>verifyStripeTestWebhook({body,signature:signature(Buffer.from('{}')),secret,now}));
+ const liveBody=Buffer.from(JSON.stringify({...event,livemode:true}));
+ assert.throws(()=>verifyStripeTestWebhook({body:liveBody,signature:signature(liveBody),secret,now}));
+ assert.equal(matchStripeTestCheckoutEvent(event,order),true);
+ assert.equal(matchStripeTestCheckoutEvent(event,{...order,amountCents:1}),false);
+ assert.equal(matchStripeTestCheckoutEvent(event,{...order,reservationKey:'00000000-0000-4000-8000-000000000103'}),false);
+});
