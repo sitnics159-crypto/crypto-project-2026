@@ -1,0 +1,86 @@
+import {createHmac,timingSafeEqual} from 'node:crypto';
+
+const uuid=value=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+const currency=value=>typeof value==='string'&&/^[a-z]{3}$/.test(value);
+
+function validateOrigin(value){
+ let parsed;
+ try{parsed=new URL(value);}catch{throw new Error('Invalid checkout origin');}
+ if(parsed.protocol!=='https:'||parsed.origin!==value||parsed.username||parsed.password)throw new Error('Invalid checkout origin');
+ return parsed.origin;
+}
+
+// Explicitly test-mode only. The catalog and amount come from trusted server data.
+export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin,fetcher=fetch}={}){
+ if(enabled!==true||typeof secretKey!=='string'||!/^sk_test_[A-Za-z0-9]+$/.test(secretKey))throw new Error('Stripe test checkout disabled');
+ const base=validateOrigin(origin);
+ if(!catalog||typeof catalog!=='object'||Array.isArray(catalog))throw new Error('Invalid checkout catalog');
+ for(const [plan,entry] of Object.entries(catalog)){
+  if(!/^[a-z][a-z0-9_-]{0,31}$/.test(plan)||!entry||!/^price_[A-Za-z0-9]+$/.test(entry.priceId)||!Number.isSafeInteger(entry.amountCents)||entry.amountCents<=0||!currency(entry.currency))throw new Error('Invalid checkout catalog');
+ }
+ return async function createCheckout({invoiceId,planId,reservationKey,amountCents,currency:invoiceCurrency}={}){
+  const entry=catalog[planId];
+  if(!uuid(invoiceId)||!uuid(reservationKey)||!entry||amountCents!==entry.amountCents||invoiceCurrency!==entry.currency)throw new Error('Invalid checkout order');
+  const form=new URLSearchParams({
+   mode:'subscription',
+   'line_items[0][price]':entry.priceId,
+   'line_items[0][quantity]':'1',
+   client_reference_id:invoiceId,
+   'metadata[invoice_id]':invoiceId,
+   'metadata[reservation_key]':reservationKey,
+   'metadata[plan_id]':planId,
+   'subscription_data[metadata][invoice_id]':invoiceId,
+   'subscription_data[metadata][plan_id]':planId,
+   success_url:`${base}/account/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+   cancel_url:`${base}/account/?checkout=cancelled`
+  });
+  let response;
+  try{
+   response=await fetcher('https://api.stripe.com/v1/checkout/sessions',{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${secretKey}`,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':`checkout-${reservationKey}`},body:form,signal:AbortSignal.timeout(10000)});
+  }catch{throw new Error('Stripe checkout unavailable');}
+  if(!response?.ok)throw new Error('Stripe checkout unavailable');
+  let session;
+  try{session=await response.json();}catch{throw new Error('Stripe checkout unavailable');}
+  let checkoutUrl;
+  try{checkoutUrl=new URL(session?.url);}catch{throw new Error('Invalid Stripe checkout response');}
+  if(session.livemode!==false||typeof session.id!=='string'||!/^cs_test_[A-Za-z0-9]+$/.test(session.id)||checkoutUrl.origin!=='https://checkout.stripe.com'||checkoutUrl.username||checkoutUrl.password)throw new Error('Invalid Stripe checkout response');
+  return {id:session.id,url:checkoutUrl.href,livemode:false};
+ };
+}
+
+// Verify Stripe's signature over the untouched raw body before parsing or fulfilling.
+export function verifyStripeTestWebhook({body,signature,secret,now=Math.floor(Date.now()/1000)}={}){
+ if(!Buffer.isBuffer(body)||body.length===0||body.length>262144||typeof secret!=='string'||!/^whsec_[A-Za-z0-9]+$/.test(secret)||!Number.isSafeInteger(now))throw new Error('Invalid Stripe webhook');
+ if(typeof signature!=='string'||signature.length>4096)throw new Error('Invalid Stripe webhook');
+ const parts=signature.split(',').map(part=>part.split('='));
+ const timestamps=parts.filter(([key])=>key==='t');
+ if(timestamps.length!==1||!/^\d{1,12}$/.test(timestamps[0][1]))throw new Error('Invalid Stripe webhook');
+ const timestamp=Number(timestamps[0][1]);
+ if(Math.abs(now-timestamp)>300)throw new Error('Expired Stripe webhook');
+ const expected=createHmac('sha256',secret).update(timestamps[0][1]+'.').update(body).digest();
+ const valid=parts.some(([key,value])=>{
+  if(key!=='v1'||typeof value!=='string'||!/^[a-f0-9]{64}$/.test(value))return false;
+  return timingSafeEqual(expected,Buffer.from(value,'hex'));
+ });
+ if(!valid)throw new Error('Invalid Stripe webhook');
+ let event;
+ try{event=JSON.parse(body.toString('utf8'));}catch{throw new Error('Invalid Stripe webhook');}
+ if(event?.livemode!==false||typeof event.id!=='string'||!/^evt_[A-Za-z0-9]+$/.test(event.id))throw new Error('Unexpected Stripe event mode');
+ return event;
+}
+
+// This validates provider evidence against the already reserved server-side order.
+// It does not write the ledger or activate a subscription.
+export function matchStripeTestCheckoutEvent(event,order){
+ const session=event?.data?.object;
+ if(!['checkout.session.completed','checkout.session.async_payment_succeeded'].includes(event?.type)||event?.livemode!==false||session?.livemode!==false||session?.mode!=='subscription'||session?.payment_status!=='paid')return false;
+ return typeof event.id==='string'&&/^evt_[A-Za-z0-9]+$/.test(event.id)
+  &&typeof session.id==='string'&&/^cs_test_[A-Za-z0-9]+$/.test(session.id)
+  &&uuid(order?.invoiceId)&&uuid(order?.reservationKey)
+  &&session.client_reference_id===order.invoiceId
+  &&session.metadata?.invoice_id===order.invoiceId
+  &&session.metadata?.reservation_key===order.reservationKey
+  &&session.metadata?.plan_id===order.planId
+  &&session.amount_total===order.amountCents
+  &&session.currency===order.currency;
+}
