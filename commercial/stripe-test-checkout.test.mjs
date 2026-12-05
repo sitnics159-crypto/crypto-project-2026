@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+import {createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
 
 const invoiceId='00000000-0000-4000-8000-000000000101';
 const reservationKey='00000000-0000-4000-8000-000000000102';
@@ -34,7 +34,7 @@ test('checkout uses the trusted price, stable reservation key and test-only sess
  await assert.rejects(wrongHost(order));
 });
 
-test('webhook signature is checked over raw body and rejects stale or live events',()=>{
+test('webhook signature is checked over raw body and rejects stale or live events',async()=>{
  const secret='whsec_testfixture',now=1796238000;
  const event={id:'evt_test1',type:'checkout.session.completed',livemode:false,data:{object:{id:'cs_test_session1',livemode:false,mode:'subscription',payment_status:'paid',client_reference_id:invoiceId,amount_total:2900,currency:'usd',metadata:{invoice_id:invoiceId,reservation_key:reservationKey,plan_id:'pro'}}}};
  const body=Buffer.from(JSON.stringify(event));
@@ -45,9 +45,28 @@ test('webhook signature is checked over raw body and rejects stale or live event
  assert.throws(()=>verifyStripeTestWebhook({body,signature:signature(Buffer.from('{}')),secret,now}));
  const liveBody=Buffer.from(JSON.stringify({...event,livemode:true}));
  assert.throws(()=>verifyStripeTestWebhook({body:liveBody,signature:signature(liveBody),secret,now}));
- assert.equal(matchStripeTestCheckoutEvent(event,order),true);
- assert.equal(matchStripeTestCheckoutEvent(event,{...order,amountCents:1}),false);
- assert.equal(matchStripeTestCheckoutEvent(event,{...order,reservationKey:'00000000-0000-4000-8000-000000000103'}),false);
+ const boundOrder = {...order, stripeTestSessionId: event.data.object.id};
+ assert.equal(matchStripeTestCheckoutEvent(event,boundOrder),true);
+ assert.equal(matchStripeTestCheckoutEvent(event,order),false);
+ assert.equal(matchStripeTestCheckoutEvent(event,{...boundOrder,stripeTestSessionId:'cs_test_other'}),false);
+
+ let dbCalls = 0;
+ const db = {async query(sql, args) {
+  dbCalls++;
+  assert.match(sql, /a\.stripe_test_session_id = \$1/);
+  assert.deepEqual(args, [event.data.object.id]);
+  return {rows: [{stripe_test_session_id: event.data.object.id, idempotency_key: reservationKey,
+   id: invoiceId, plan_id: order.planId, amount_cents: order.amountCents, currency: order.currency}]};
+ }};
+ await assert.rejects(verifyReservedStripeTestWebhook({db, body, signature:signature(body,now-301), secret, now}));
+ assert.equal(dbCalls, 0);
+ assert.deepEqual(await verifyReservedStripeTestWebhook({db, body, signature:signature(body), secret, now}),
+  {event, invoiceId, reservationKey});
+ assert.equal(await verifyReservedStripeTestWebhook({
+  db: {query: async () => ({rows: []})}, body, signature:signature(body), secret, now
+ }), null);
+ assert.equal(matchStripeTestCheckoutEvent(event,{...boundOrder,amountCents:1}),false);
+ assert.equal(matchStripeTestCheckoutEvent(event,{...boundOrder,reservationKey:'00000000-0000-4000-8000-000000000103'}),false);
 });
 
 test('reserved Stripe checkout fails closed and recovers the same session after a lost write acknowledgement', async () => {
