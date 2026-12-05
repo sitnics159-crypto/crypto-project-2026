@@ -1,5 +1,23 @@
 # Development Checkpoint
 
+## Current checkpoint — 2026-12-05 10:09 Europe/Chisinau
+
+- Verified `main` SHA: [`008399fa85a4217f8f88d5f3f9ea200f7843834c`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/008399fa85a4217f8f88d5f3f9ea200f7843834c). Validate, deterministic offline tests, live API smoke, Pages deployment, commercial module tests, mainnet read-only tests, secret-history audit, and scheduled public HTTP security audit all report success on this SHA: [CI run links](https://github.com/sitnics159-crypto/crypto-project-2026/actions).
+- Render reports the `crypto-project-2026` service live on this commit. Direct page/health endpoint checks were unavailable in this session, so a live browser verification remains open.
+- Public launch scope remains the read-only Ethereum explorer and reference data. **Real payment acceptance remains disabled.** No production payment activation or production database migration was performed.
+- On an isolated Neon sandbox, migrations 028–029 were applied and verified: canonical payment ID is present, unique per provider, and required for new writes; the reconciliation view grants SELECT to the auditor role. A rollback-contained SQL check confirmed duplicate and missing IDs are rejected; all test rows were rolled back. Production remains unchanged.
+- Commercial release gate remains **NO GO for real payments**. Provider approval, settlement/refund verification, legal and operational readiness, and recovery evidence remain outstanding.
+- Manual release checks remain open: verify the published Pages build at the exact candidate SHA, exercise transaction/address lookup and ERC-20 pagination/export, and record the release decision.
+- **Next action:** complete the browser-based release verification for the public read-only MVP while keeping real payment acceptance disabled.
+
+### Session record — 2026-12-05
+
+- Branch: `docs/launch-checkpoint-2026-12-05`.
+- Scope: record the verified launch posture and sandbox-only payment-schema rehearsal. No app code, production database, payment provider, or production configuration changed.
+- Tests run in this session: one rollback-contained SQL behavior check on the Neon sandbox; no application test suite was run. GitHub Actions status links above are observations of existing runs, not tests run in this session.
+- Open blocker: direct browser verification of the published site and release checklist sign-off.
+
+
 ## Verified checkpoint — 2026-11-26
 
 - Published baseline: [`ed0613b195e0efbc88fb0f994f747527c85aa720`](https://github.com/sitnics159-crypto/crypto-project-2026/commit/ed0613b195e0efbc88fb0f994f747527c85aa720). [Validate static site](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/45779285428), [Live API integration smoke test](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/45779285514), [Deploy static content to Pages](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/45779285503), [Deterministic offline tests](https://github.com/sitnics159-crypto/crypto-project-2026/actions/runs/45779285435) succeeded on this commit.
