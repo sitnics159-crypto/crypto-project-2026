@@ -230,7 +230,7 @@ export async function recordReservedStripeTestPayment({db, ...input} = {}) {
     AND i.amount_cents = $7 AND lower(i.currency) = $8
   ON CONFLICT DO NOTHING RETURNING payment_intent_id
  `, values);
- if (saved.rowCount === 1) return {action: 'recorded', externalPaymentId};
+ if (saved.rowCount === 1) return {action: 'recorded', externalPaymentId, invoiceId};
 
  const duplicate = await db.query(`
   SELECT 1 FROM commercial.stripe_test_payment_receipts
@@ -242,5 +242,26 @@ export async function recordReservedStripeTestPayment({db, ...input} = {}) {
      WHERE event_id = $6 AND payment_intent_id <> $5
     )
  `, values);
- return duplicate.rowCount === 1 ? {action: 'duplicate', externalPaymentId} : {action: 'reconcile'};
+ return duplicate.rowCount === 1 ? {action: 'duplicate', externalPaymentId, invoiceId} : {action: 'reconcile'};
+}
+
+/**
+ * Explicitly enabled test mode only. The receipt commits before activation so
+ * another delivery can retry the database function after a transient failure.
+ * Pass an autocommit database adapter.
+ */
+export async function activateReservedStripeTestWebhook({db, enabled = false, ...input} = {}) {
+ if (enabled !== true) return {action: 'disabled'};
+
+ const receipt = await recordReservedStripeTestPayment({db, ...input});
+ if (receipt.action !== 'recorded' && receipt.action !== 'duplicate') return receipt;
+
+ const result = await db.query(
+  'SELECT commercial.activate_stripe_test_receipt($1) AS subscription_id',
+  [receipt.invoiceId]
+ );
+ const subscriptionId = result.rows[0]?.subscription_id;
+ if (result.rowCount !== 1 || !uuid(subscriptionId)) throw new Error('Stripe test activation not confirmed');
+
+ return {action: 'activated_test', externalPaymentId: receipt.externalPaymentId, subscriptionId};
 }
