@@ -207,3 +207,40 @@ export async function confirmReservedStripeTestPayment({secretKey, fetcher = fet
   externalPaymentId: paymentId
  };
 }
+
+/** Record verified Stripe test evidence once before financial activation. */
+export async function recordReservedStripeTestPayment({db, ...input} = {}) {
+ const verified = await confirmReservedStripeTestPayment({db, ...input});
+ if (!verified) return {action: 'unmatched'};
+
+ const {event, invoiceId, stripeInvoiceId, stripeInvoicePaymentId, externalPaymentId} = verified;
+ const session = event.data.object;
+ const values = [
+  invoiceId, session.id, stripeInvoiceId, stripeInvoicePaymentId, externalPaymentId,
+  event.id, session.amount_total, session.currency
+ ];
+ const saved = await db.query(`
+  INSERT INTO commercial.stripe_test_payment_receipts
+   (invoice_id, checkout_session_id, stripe_invoice_id, invoice_payment_id, payment_intent_id,
+    event_id, amount_cents, currency)
+  SELECT a.invoice_id,a.stripe_test_session_id,$3,$4,$5,$6,i.amount_cents,lower(i.currency)
+  FROM commercial.checkout_attempts AS a
+  JOIN commercial.invoices AS i ON i.id = a.invoice_id
+  WHERE a.invoice_id = $1 AND a.stripe_test_session_id = $2 AND a.provider = 'stripe'
+    AND i.amount_cents = $7 AND lower(i.currency) = $8
+  ON CONFLICT DO NOTHING RETURNING payment_intent_id
+ `, values);
+ if (saved.rowCount === 1) return {action: 'recorded', externalPaymentId};
+
+ const duplicate = await db.query(`
+  SELECT 1 FROM commercial.stripe_test_payment_receipts
+  WHERE invoice_id = $1 AND checkout_session_id = $2 AND stripe_invoice_id = $3
+    AND invoice_payment_id = $4 AND payment_intent_id = $5
+    AND amount_cents = $7 AND currency = $8
+    AND NOT EXISTS (
+     SELECT 1 FROM commercial.stripe_test_payment_receipts
+     WHERE event_id = $6 AND payment_intent_id <> $5
+    )
+ `, values);
+ return duplicate.rowCount === 1 ? {action: 'duplicate', externalPaymentId} : {action: 'reconcile'};
+}
