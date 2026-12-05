@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {confirmReservedStripeTestPayment,createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,recordReservedStripeTestPayment,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+import {activateReservedStripeTestWebhook,confirmReservedStripeTestPayment,createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,recordReservedStripeTestPayment,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
 
 const invoiceId='00000000-0000-4000-8000-000000000101';
 const reservationKey='00000000-0000-4000-8000-000000000102';
@@ -133,7 +133,20 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  const body = Buffer.from(JSON.stringify(event));
  const signature = `t=${now},v1=${createHmac('sha256',secret).update(now+'.').update(body).digest('hex')}`;
  let receipt;
+ let activationCalls = 0;
+ let loseActivationAcknowledgement = true;
+ const subscriptionId = '00000000-0000-4000-8000-000000000110';
  const db = {async query(sql, args) {
+  if (sql.includes('commercial.activate_stripe_test_receipt')) {
+   assert.deepEqual(args, [invoiceId]);
+   assert.ok(receipt, 'receipt is recorded before activation');
+   activationCalls++;
+   if (loseActivationAcknowledgement) {
+    loseActivationAcknowledgement = false;
+    throw new Error('activation acknowledgement lost');
+   }
+   return {rowCount: 1, rows: [{subscription_id: subscriptionId}]};
+  }
   if (sql.includes('INSERT INTO commercial.stripe_test_payment_receipts')) {
    assert.match(sql, /a\.stripe_test_session_id = \$2/);
    if (receipt) return {rowCount: 0, rows: []};
@@ -179,10 +192,22 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  assert.equal(await run([payment, payment]), null);
  assert.equal(await run([payment], true), null);
  assert.deepEqual(await run([payment], false, {}, recordReservedStripeTestPayment),
-  {action: 'recorded', externalPaymentId: 'pi_bound123'});
+  {action: 'recorded', externalPaymentId: 'pi_bound123', invoiceId});
  assert.deepEqual(await run([payment], false, {}, recordReservedStripeTestPayment),
-  {action: 'duplicate', externalPaymentId: 'pi_bound123'});
+  {action: 'duplicate', externalPaymentId: 'pi_bound123', invoiceId});
  assert.deepEqual(await run([{...payment, payment: {type: 'payment_intent', payment_intent: 'pi_conflict'}}],
   false, {}, recordReservedStripeTestPayment), {action: 'reconcile'});
  assert.equal(receipt[4], 'pi_bound123');
+
+ const activate = (data, enabled) => run(data, false, {enabled}, activateReservedStripeTestWebhook);
+ assert.deepEqual(await activate([payment], false), {action: 'disabled'});
+ assert.deepEqual(await activate([], true), {action: 'unmatched'});
+ assert.equal(activationCalls, 0);
+ await assert.rejects(activate([payment], true), /activation acknowledgement lost/);
+ assert.deepEqual(await activate([payment], true),
+  {action: 'activated_test', externalPaymentId: 'pi_bound123', subscriptionId});
+ assert.equal(activationCalls, 2);
+ assert.deepEqual(await activate([{...payment, payment: {type: 'payment_intent', payment_intent: 'pi_conflict'}}], true),
+  {action: 'reconcile'});
+ assert.equal(activationCalls, 2);
 });
