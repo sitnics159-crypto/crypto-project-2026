@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
-import {confirmReservedStripeTestPayment,createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
+import {confirmReservedStripeTestPayment,createReservedStripeTestCheckout,createStripeTestCheckout,matchStripeTestCheckoutEvent,recordReservedStripeTestPayment,verifyReservedStripeTestWebhook,verifyStripeTestWebhook} from './stripe-test-checkout.mjs';
 
 const invoiceId='00000000-0000-4000-8000-000000000101';
 const reservationKey='00000000-0000-4000-8000-000000000102';
@@ -132,17 +132,29 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  };
  const body = Buffer.from(JSON.stringify(event));
  const signature = `t=${now},v1=${createHmac('sha256',secret).update(now+'.').update(body).digest('hex')}`;
- const db = {async query() {return {rows: [{
-  stripe_test_session_id: sessionId, idempotency_key: reservationKey, id: invoiceId,
-  plan_id: 'pro', amount_cents: 2900, currency: 'usd'
- }]};}};
+ let receipt;
+ const db = {async query(sql, args) {
+  if (sql.includes('INSERT INTO commercial.stripe_test_payment_receipts')) {
+   assert.match(sql, /a\.stripe_test_session_id = \$2/);
+   if (receipt) return {rowCount: 0, rows: []};
+   receipt = args;
+   return {rowCount: 1, rows: [{payment_intent_id: args[4]}]};
+  }
+  if (sql.includes('FROM commercial.stripe_test_payment_receipts')) {
+   return {rowCount: receipt.every((value, i) => i === 5 || value === args[i]) ? 1 : 0};
+  }
+  return {rows: [{
+   stripe_test_session_id: sessionId, idempotency_key: reservationKey, id: invoiceId,
+   plan_id: 'pro', amount_cents: 2900, currency: 'usd'
+  }]};
+ }};
  const payment = {
   id: 'inpay_bound123', object: 'invoice_payment', status: 'paid', livemode: false,
   invoice: stripeInvoiceId, amount_paid: 2900, currency: 'usd',
   payment: {type: 'payment_intent', payment_intent: 'pi_bound123'}
  };
  let calls = 0;
- const run = (data, hasMore = false, overrides = {}) => confirmReservedStripeTestPayment({
+ const run = (data, hasMore = false, overrides = {}, verify = confirmReservedStripeTestPayment) => verify({
   db, body, signature, secret, now, secretKey: 'sk_test_fixture',
   fetcher: async (address, request) => {
    calls++;
@@ -166,4 +178,11 @@ test('resolves exactly one full test-mode Stripe invoice payment for the verifie
  ]) assert.equal(await run([other]), null);
  assert.equal(await run([payment, payment]), null);
  assert.equal(await run([payment], true), null);
+ assert.deepEqual(await run([payment], false, {}, recordReservedStripeTestPayment),
+  {action: 'recorded', externalPaymentId: 'pi_bound123'});
+ assert.deepEqual(await run([payment], false, {}, recordReservedStripeTestPayment),
+  {action: 'duplicate', externalPaymentId: 'pi_bound123'});
+ assert.deepEqual(await run([{...payment, payment: {type: 'payment_intent', payment_intent: 'pi_conflict'}}],
+  false, {}, recordReservedStripeTestPayment), {action: 'reconcile'});
+ assert.equal(receipt[4], 'pi_bound123');
 });
