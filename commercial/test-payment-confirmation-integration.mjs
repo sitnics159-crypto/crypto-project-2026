@@ -4,8 +4,8 @@ import pg from 'pg';
 import {confirmSandboxPayment} from './sandbox-payment-confirmation.mjs';
 const pool=new pg.Pool({host:'localhost',user:'test',password:'test',database:'commercial_confirmation'});
 const key=randomBytes(32), user=randomUUID(), invoiceId=randomUUID(), reservationKey=randomUUID(), paymentId=randomUUID();
-function signed(eventId,amountCents=999){
- const body=Buffer.from(JSON.stringify({type:'sandbox.payment.succeeded',eventId,paymentId,invoiceId,reservationKey,amountCents,currency:'USD'}));
+function signed(eventId,amountCents=999,reservation=reservationKey){
+ const body=Buffer.from(JSON.stringify({type:'sandbox.payment.succeeded',eventId,paymentId,invoiceId,reservationKey:reservation,amountCents,currency:'USD'}));
  const timestamp=String(Math.floor(Date.now()/1000));
  return {body,timestamp,key,signature:createHmac('sha256',key).update('crypto-sandbox-webhook-v1.').update(timestamp).update('.').update(body).digest('hex')};
 }
@@ -34,6 +34,7 @@ try{
  const results=await Promise.all([confirmSandboxPayment(pool,a),confirmSandboxPayment(pool,b)]);
  assert.deepEqual(results.map(x=>x.action).sort(),['activated_sandbox','duplicate']);
  assert.equal((await confirmSandboxPayment(pool,a)).action,'duplicate');
+ assert.equal((await confirmSandboxPayment(pool,signed(randomUUID(),999,randomUUID()))).action,'reconcile');
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[invoiceId])).rows[0].n,1);
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[user])).rows[0].n,1);
  assert.equal((await pool.query("SELECT count(*)::int AS n FROM commercial.test_ledger WHERE kind='revenue'")).rows[0].n,before+1);
