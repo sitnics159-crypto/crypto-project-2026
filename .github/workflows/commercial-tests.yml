@@ -764,7 +764,9 @@ jobs:
           db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
           snapshot=$("${db[@]}" -c "SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce")
           test "$(printf '%s\n' "$snapshot" | wc -l)" = 3
-          sequence=$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
+          "${db[@]}" -f commercial/migrations/034_durable_test_recovery_checkpoint.sql
+          test "$("${db[@]}" -c "SELECT relpersistence FROM pg_class WHERE oid='commercial.test_recovery_gate'::regclass")" = p
+          sequence=$("${db[@]}" -c "SELECT checkpoint_sequence+1 FROM commercial.test_recovery_gate WHERE singleton")
           test "$("${db[@]}" -c "SELECT commercial.set_test_recovery_gate($sequence,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = t
           started=$("${db[@]}" -c "SELECT pg_postmaster_start_time()")
           container='${{ job.services.postgres.id }}'
@@ -783,4 +785,9 @@ jobs:
             test -z "$("${db[@]}" -c "INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES('$nonce') ON CONFLICT DO NOTHING RETURNING nonce")"
           done <<< "$snapshot"
           test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_consumed_nonces')" = 3
+          test "$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")" = "$sequence"
+          test "$("${db[@]}" -c "SELECT commercial.set_test_recovery_gate($((sequence-1)),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = f
+          test "$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")" = "$sequence"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp() AND server_started_at=pg_postmaster_start_time()")" = 0
+
 
