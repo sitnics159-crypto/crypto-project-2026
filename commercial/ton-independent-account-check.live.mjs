@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {readBoundedJson} from '../server/bounded-json.mjs';
+import {lookupTonRecipient} from './ton-recipient-source.mjs';
+import {crossCheckTonRecipient} from './ton-independent-account-check.mjs';
+const response=await fetch('https://toncenter.com/api/v3/transactions?workchain=0&limit=100',{redirect:'error',signal:AbortSignal.timeout(15000)});
+assert.ok(response.ok,'Public source unavailable');
+const data=await readBoundedJson(response);
+const hex=s=>Buffer.from(s,'base64').toString('hex');
+const t=data.transactions.find(t=>/^0:[0-9a-f]{64}$/i.test(t.account)&&t.in_msg?.destination?.toLowerCase()===t.account.toLowerCase()&&t.in_msg?.bounced===false&&t.description?.aborted===false&&t.description?.compute_ph?.success===true&&t.description?.action?.success===true&&Number.isSafeInteger(t.mc_block_seqno)&&t.mc_block_seqno>0&&typeof t.hash==='string'&&typeof t.in_msg.hash==='string'&&hex(t.hash).length===64&&hex(t.in_msg.hash).length===64);
+assert.ok(t,'No eligible public transaction');
+const recipient=t.account.toLowerCase(),hash=hex(t.hash),message=hex(t.in_msg.hash);
+await new Promise(r=>setTimeout(r,1500));
+const first=await lookupTonRecipient(message,recipient);
+assert.equal(first?.hash,t.hash);
+assert.equal(await crossCheckTonRecipient(hash,recipient,message),true);
+await new Promise(r=>setTimeout(r,1500));
+assert.equal(await crossCheckTonRecipient(hash,recipient,'0'.repeat(64)),false);
+console.log('Two indexed sources matched public recipient transaction; wrong message rejected; no funds moved.');

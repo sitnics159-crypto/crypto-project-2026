@@ -16,6 +16,10 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: production-live-api-checks
+  queue: max
+
 permissions:
   contents: read
 
@@ -256,8 +260,29 @@ jobs:
               // Playwright's API request context; the dedicated CORS regression verifies
               // that the published Pages origin remains the only browser origin allowed.
               await page.route('https://crypto-project-2026.onrender.com/api/sepolia/**', async route => {
-                const upstream = await route.fetch();
-                await route.fulfill({ response: upstream });
+                // Finish before the page's 15-second address lookup deadline.
+                const deadline = Date.now() + 13000;
+                let upstream;
+                try {
+                  for (let attempt = 0; attempt < 4; attempt++) {
+                    const remaining = deadline - Date.now();
+                    if (remaining <= 0) throw new Error('Live route deadline exceeded');
+                    upstream = await route.fetch({ timeout: remaining });
+                    if (upstream.status() !== 429 || attempt === 3) break;
+                    const retryAfter = Number(upstream.headers()['retry-after']);
+                    const delay = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1200 * (attempt + 1);
+                    if (Date.now() + delay + 1000 >= deadline) break;
+                    await upstream.dispose();
+                    upstream = undefined;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                  }
+                  await route.fulfill({ response: upstream });
+                } catch (error) {
+                  console.warn('Live Sepolia route failed:', new URL(route.request().url()).pathname, error.message);
+                  await route.abort().catch(() => {});
+                } finally {
+                  await upstream?.dispose().catch(() => {});
+                }
               });
             }
             const apiResponses = [];
@@ -514,6 +539,7 @@ jobs:
               }
               console.log('Relevant live API responses:', JSON.stringify(apiResponses, null, 2));
             } finally {
+              await page.unrouteAll({ behavior: 'ignoreErrors' });
               await browser.close();
             }
           })().catch(error => { console.error(error); process.exit(1); });
