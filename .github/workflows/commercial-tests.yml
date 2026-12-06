@@ -444,6 +444,11 @@ jobs:
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/025_test_google_nonce_privileges.sql
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/test-google-nonce-privileges.sql
 
+      - name: Verify dedicated nonce maintenance login and scheduler recovery
+        env:
+          TEST_DATABASE_URL: postgresql://test:test@localhost:5432/commercial_restore
+        run: node commercial/test-nonce-maintenance.mjs
+
       - name: Verify canonical payment identity and atomic activation
         run: |
           set -euo pipefail
