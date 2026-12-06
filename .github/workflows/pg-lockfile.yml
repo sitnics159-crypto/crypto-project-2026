@@ -1,0 +1,21 @@
+name: Generate PostgreSQL dependency lock
+on:
+  pull_request:
+    paths:
+      - package.json
+      - .github/workflows/pg-lockfile.yml
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --package-lock-only --ignore-scripts
+      - run: cat package-lock.json
+      - run: npm ci --ignore-scripts
+      - run: node --test server/commercial-db.test.mjs

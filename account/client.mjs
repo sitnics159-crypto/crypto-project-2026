@@ -1,0 +1,163 @@
+import { createAuthClient } from '@neon/auth';
+
+const auth = createAuthClient(location.origin + '/api/auth');
+const credentials = document.querySelector('#credentials');
+const verification = document.querySelector('#verification');
+const signup = document.querySelector('#signup');
+const signout = document.querySelector('#signout');
+const status = document.querySelector('#status');
+const recoveryEmail = document.querySelector('#recovery-email');
+const recoveryPassword = document.querySelector('#recovery-password');
+const backToSignIn = document.querySelector('#back-to-signin');
+let email = '';
+let recoveryAddress = '';
+
+function closeRecovery() {
+  recoveryEmail.reset();
+  recoveryEmail.elements.email.readOnly = false;
+  recoveryPassword.reset();
+  recoveryAddress = '';
+  recoveryEmail.hidden = true;
+  recoveryPassword.hidden = true;
+  backToSignIn.hidden = true;
+}
+
+async function refresh() {
+  const session = await auth.getSession();
+  if (session.error) throw new Error();
+  closeRecovery();
+  email = session.data?.user?.email ?? '';
+  credentials.hidden = Boolean(email);
+  signout.hidden = !email;
+  verification.hidden = true;
+  if (!email) {
+    status.textContent = 'Войдите или создайте аккаунт.';
+    return;
+  }
+  const response = await fetch('/api/account/subscription', { cache: 'no-store' });
+  const result = await response.json();
+  if (response.status === 403 && result.error === 'verify_email') {
+    verification.hidden = false;
+    status.textContent = 'Подтвердите электронную почту, чтобы увидеть подписку.';
+    return;
+  }
+  if (!response.ok) throw new Error();
+  status.textContent = 'Тариф: ' + result.plan;
+}
+
+function run(operation) {
+  const buttons = [...document.querySelectorAll('button')];
+  if (buttons.some(button => button.disabled)) return;
+  buttons.forEach(button => { button.disabled = true; });
+  operation().catch(() => { status.textContent = 'Не удалось выполнить запрос. Проверьте данные и повторите.'; })
+    .finally(() => { buttons.forEach(button => { button.disabled = false; }); });
+}
+
+credentials.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = credentials.elements.email.value.trim();
+    const result = await auth.signIn.email({
+      email: address, password: credentials.elements.password.value
+    });
+    if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+      credentials.elements.password.value = '';
+      email = address;
+      verification.hidden = false;
+      status.textContent = 'Подтвердите электронную почту, чтобы войти.';
+      return;
+    }
+    if (result.error) throw new Error();
+    credentials.reset();
+    await refresh();
+  });
+});
+signup.addEventListener('click', () => {
+  if (!credentials.reportValidity()) return;
+  run(async () => {
+    const address = credentials.elements.email.value.trim();
+    const result = await auth.signUp.email({ email: address, password: credentials.elements.password.value, name: address.split('@')[0] });
+    credentials.reset();
+    if (result.error) throw new Error();
+    await refresh();
+    if (!email) {
+      email = address;
+      verification.hidden = false;
+      status.textContent = 'Для завершения регистрации подтвердите электронную почту.';
+    }
+  });
+});
+signout.addEventListener('click', () => run(async () => {
+  const result = await auth.signOut();
+  if (result.error) throw new Error();
+  await refresh();
+}));
+document.querySelector('#send-code').addEventListener('click', () => run(async () => {
+  const result = await auth.emailOtp.sendVerificationOtp({ email, type: 'email-verification' });
+  if (result.error) throw new Error();
+  status.textContent = 'Код отправлен.';
+}));
+verification.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const result = await auth.emailOtp.verifyEmail({ email, otp: verification.elements.code.value });
+    verification.reset();
+    if (result.error) throw new Error();
+    await refresh();
+  });
+});
+
+document.querySelector('#recover').addEventListener('click', () => {
+  recoveryEmail.elements.email.value = credentials.elements.email.value;
+  credentials.elements.password.value = '';
+  credentials.hidden = true;
+  verification.hidden = true;
+  recoveryEmail.hidden = false;
+  backToSignIn.hidden = false;
+  status.textContent = 'Введите почту аккаунта для восстановления пароля.';
+  recoveryEmail.elements.email.focus();
+});
+backToSignIn.addEventListener('click', () => {
+  closeRecovery();
+  credentials.hidden = false;
+  status.textContent = 'Войдите или создайте аккаунт.';
+  credentials.elements.email.focus();
+});
+recoveryEmail.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryEmail.elements.email.value.trim();
+    const result = await auth.emailOtp.requestPasswordReset({ email: address });
+    if (result.error) throw new Error();
+    recoveryAddress = address;
+    recoveryEmail.elements.email.readOnly = true;
+    recoveryPassword.hidden = false;
+    status.textContent = 'Если аккаунт существует, на его почту отправлен код.';
+    recoveryPassword.elements.code.focus();
+  });
+});
+recoveryPassword.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryAddress;
+    if (!address) throw new Error();
+    const { code, password } = recoveryPassword.elements;
+    try {
+      const result = await auth.emailOtp.resetPassword({ email: address, otp: code.value, password: password.value });
+      if (result.error) throw new Error();
+    } catch {
+      status.textContent = 'Не удалось изменить пароль. Проверьте код или запросите новый.';
+      code.focus();
+      return;
+    } finally {
+      recoveryPassword.reset();
+    }
+    closeRecovery();
+    credentials.reset();
+    credentials.elements.email.value = address;
+    credentials.hidden = false;
+    status.textContent = 'Пароль изменён. Войдите с новым паролем.';
+    credentials.elements.password.focus();
+  });
+});
+run(refresh);

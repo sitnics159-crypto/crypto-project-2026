@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { createNeonAccount, createSubscriptionReader } from './neon-account.mjs';
+import { createSepoliaHttpServer } from './sepolia-http.mjs';
+
+const users = new Map([
+  ['alice', { id: 'subject-alice', emailVerified: true }],
+  ['bob', { id: 'subject-bob', emailVerified: true }],
+  ['unverified', { id: 'subject-unverified', emailVerified: false }]
+]);
+
+async function setup(t) {
+  const calls = [];
+  const reads = [];
+  const now = Date.now();
+  let subscriptionRow = {
+    plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000)
+  };
+  const origin = 'https://account.example';
+  const loadSubscription = createSubscriptionReader({
+    async query(sql, parameters) {
+      reads.push(parameters);
+      assert.match(sql, /i\.issuer = \$1 AND i\.subject = \$2/);
+      if (parameters[1] === 'subject-bob') return { rows: [] };
+      return { rows: subscriptionRow ? [subscriptionRow] : [] };
+    }
+  }, 'https://configured-provider.example/neondb/auth');
+  const account = createNeonAccount({
+    origin, assets: new Map(), loadSubscription,
+    async proxy(request, path) {
+      calls.push({ path, url: request.url, authorization: request.headers.get('authorization') });
+      if (path === 'email-otp/request-password-reset') return Response.json({ success: true });
+      if (path === 'email-otp/reset-password') {
+        return Response.json({ code: 'INVALID_OTP' }, { status: 400 });
+      }
+      if (path === 'sign-in/email') {
+        const input = await request.json();
+        const user = users.get(input.email);
+        if (!user || input.password !== 'fixture-password') return Response.json({}, { status: 401 });
+        const headers = new Headers();
+        headers.append('set-cookie', 'fixture=' + input.email + '; HttpOnly; Secure; SameSite=Lax');
+        headers.append('set-cookie', 'extra=1; Secure');
+        return Response.json({ user }, { headers });
+      }
+      const id = request.headers.get('cookie')?.split('=')[1];
+      if (path === 'sign-out') {
+        users.has(id) && revoked.add(id);
+        return Response.json({ success: true });
+      }
+      if (id === 'outage') return Response.json({}, { status: 502 });
+      if (id === 'mismatch') return Response.json({
+        user: users.get('alice'), session: { userId: 'subject-bob' }
+      });
+      const user = revoked.has(id) ? null : users.get(id);
+      return Response.json(user ? { user, session: { userId: user.id } } : null);
+    }
+  });
+  const revoked = new Set();
+  const server = createSepoliaHttpServer({ account: { origin, handle: account } });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const request = (path, options) => fetch('http://127.0.0.1:' + server.address().port + path, options);
+  const post = (path, value, headers = {}) => request(path, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(value)
+  });
+  const subscription = (cookie, extra = {}) =>
+    request('/api/account/subscription', { headers: { cookie: 'fixture=' + cookie, ...extra } });
+  const setSubscription = row => { subscriptionRow = row; };
+  return { request, post, subscription, reads, calls, setSubscription };
+}
+
+test('session and subscription ownership use the current verified provider subject', async t => {
+  const { request, post, subscription, reads, calls } = await setup(t);
+  assert.equal((await request('/healthz')).status, 200);
+  assert.equal((await subscription('none')).status, 401);
+  assert.equal((await subscription('unverified')).status, 403);
+  assert.equal((await subscription('mismatch')).status, 401);
+  assert.equal((await subscription('outage')).status, 503);
+  assert.deepEqual(reads, []);
+  assert.equal((await post('/api/auth/sign-in/email', { email: 'alice', password: 'wrong' })).status, 401);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.getSetCookie().length, 2);
+  const alice = await subscription('alice', { authorization: 'Bearer ignored', 'x-user-id': 'subject-bob' });
+  assert.equal(alice.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await alice.json(), { plan: 'pro' });
+  assert.deepEqual(await (await subscription('bob')).json(), { plan: 'free' });
+  assert.deepEqual(reads.map(values => values[1]), ['subject-alice', 'subject-bob']);
+  assert.equal(calls.at(-1).authorization, null);
+  assert.match(calls.at(-1).url, /disableCookieCache=true$/);
+  assert.equal((await post('/api/auth/sign-out', {}, { cookie: 'fixture=alice' })).status, 200);
+  assert.equal((await subscription('alice')).status, 401);
+});
+
+test('origin, route, method and body restrictions precede provider and database access', async t => {
+  const { request, post, subscription, reads, calls } = await setup(t);
+  assert.equal((await post('/api/auth/sign-in/email', {}, { origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await subscription('alice', { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await request('/api/account/subscription?userId=subject-alice')).status, 404);
+  assert.equal((await post('/api/auth/admin/list-users', {})).status, 404);
+  assert.equal((await post('/api/account/subscription', {})).status, 405);
+  assert.equal((await post('/api/auth/sign-in/email', { password: 'x'.repeat(9000) })).status, 413);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(reads, []);
+});
+
+test('one session falls back to Free when a subscription is cancelled or its term ends', async t => {
+  const { post, subscription, reads, setSubscription } = await setup(t);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  assert.match(login.headers.getSetCookie()[0], /^fixture=alice;/);
+
+  const expectPlan = async plan => {
+    const response = await subscription('alice');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { plan });
+  };
+  await expectPlan('pro');
+
+  // The active-only database query returns no row after cancellation.
+  setSubscription(null);
+  await expectPlan('free');
+
+  const now = Date.now();
+  const active = { plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000) };
+  setSubscription(active);
+  await expectPlan('pro');
+
+  // An expired subscription might still have the active status in the database.
+  setSubscription({ ...active, ends_at: new Date(now - 1000) });
+  await expectPlan('free');
+  assert.deepEqual(reads.map(([, subject]) => subject), Array(4).fill('subject-alice'));
+});
+
+test('account reports Basic and Enterprise for a verified owner with a current subscription', async t => {
+  const { subscription, setSubscription } = await setup(t);
+  const now = Date.now();
+  for (const plan of ['basic', 'enterprise']) {
+    setSubscription({ plan, status: 'active', starts_at: new Date(now - 1000), ends_at: new Date(now + 60000) });
+    const owner = await subscription('alice');
+    assert.equal(owner.status, 200);
+    assert.deepEqual(await owner.json(), { plan });
+    assert.deepEqual(await (await subscription('bob')).json(), { plan: 'free' });
+  }
+});
+
+test('disabled account explains its status and keeps its API unavailable', async t => {
+  const server = createSepoliaHttpServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const page = await fetch(origin + '/account');
+  assert.equal(page.status, 503);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(await page.text(), /Аккаунт пока недоступен/);
+  assert.equal((await fetch(origin + '/api/account/subscription')).status, 404);
+  assert.equal((await fetch(origin + '/api/auth/get-session')).status, 404);
+});
+
+test('password recovery accepts only same-origin posts on its two managed endpoints', async t => {
+  const { request, post, calls, reads } = await setup(t);
+  const start = '/api/auth/email-otp/request-password-reset';
+  const finish = '/api/auth/email-otp/reset-password';
+  assert.equal((await request(start)).status, 405);
+  assert.equal((await post(finish, {}, { origin: 'https://elsewhere.example' })).status, 403);
+  for (const email of ['alice', 'unknown']) {
+    const response = await post(start, { email });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { success: true });
+  }
+  const invalid = await post(finish, { email: 'alice', otp: '000000', password: 'unused-test-password' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.headers.get('set-cookie'), null);
+  assert.deepEqual(calls.map(call => call.path), [
+    'email-otp/request-password-reset', 'email-otp/request-password-reset', 'email-otp/reset-password'
+  ]);
+  assert.deepEqual(reads, []);
+});

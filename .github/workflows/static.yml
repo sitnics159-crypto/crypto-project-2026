@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/pages-site"
           install -m 644 index.html "${RUNNER_TEMP}/pages-site/index.html"
+          install -m 644 legal.html "${RUNNER_TEMP}/pages-site/legal.html"
           install -m 644 token-balances.mjs "${RUNNER_TEMP}/pages-site/token-balances.mjs"
           install -m 644 i18n.mjs "${RUNNER_TEMP}/pages-site/i18n.mjs"
           install -m 644 mainnet.html mainnet.mjs insight-report.mjs "${RUNNER_TEMP}/pages-site/"
@@ -83,7 +84,7 @@ jobs:
           actual_dir="$(mktemp -d)"
           for attempt in {1..10}; do
             matched=true
-            for file in index.html token-balances.mjs i18n.mjs; do
+            for file in index.html token-balances.mjs i18n.mjs legal.html; do
               if ! curl --fail --silent --show-error --max-time 15 \
                 -o "$actual_dir/$file" \
                 "${PAGE_URL%/}/$file?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt" ||

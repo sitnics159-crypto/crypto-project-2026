@@ -1,0 +1,19 @@
+name: TON live read-only screening
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-index-screening*'
+      - '.github/workflows/ton-index-live.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ton-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node commercial/ton-index-screening.live.mjs

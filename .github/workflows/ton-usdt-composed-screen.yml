@@ -1,0 +1,18 @@
+name: TON USDT composed screening
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-usdt-composed-screen*'
+      - '.github/workflows/ton-usdt-composed-screen.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-usdt-composed-screen.test.mjs
+      - run: node commercial/ton-usdt-composed-screen.live.mjs

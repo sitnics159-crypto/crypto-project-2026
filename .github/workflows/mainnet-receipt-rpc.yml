@@ -1,0 +1,17 @@
+name: Mainnet receipt RPC control
+on:
+  pull_request:
+    paths:
+      - 'commercial/mainnet-receipt-rpc*'
+      - '.github/workflows/mainnet-receipt-rpc.yml'
+permissions:
+  contents: read
+jobs:
+  control:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/mainnet-receipt-rpc.test.mjs
