@@ -215,7 +215,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
-    if (process.env.NONCE_MAINTENANCE_MODE === 'sandbox' && process.env.NONCE_MAINTENANCE_DATABASE_URL) {
+    const nonceModeEnabled = process.env.NONCE_MAINTENANCE_MODE === 'sandbox';
+    const nonceUrlPresent = Boolean(process.env.NONCE_MAINTENANCE_DATABASE_URL?.trim());
+    console.log(JSON.stringify({ event: 'nonce_maintenance_config', modeEnabled: nonceModeEnabled, urlPresent: nonceUrlPresent }));
+    if (nonceModeEnabled && nonceUrlPresent) {
+      console.log(JSON.stringify({ event: 'nonce_maintenance_starting' }));
       let stopped = false;
       server.once('close', () => { stopped = true; });
       Promise.all([import('../commercial/nonce-maintenance.mjs'), import('pg')]).then(([{ runMaintenance }, { Client }]) => runMaintenance({
@@ -226,7 +230,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         sleep: ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref(); }),
         stopped: () => stopped,
         log: event => console.log(JSON.stringify(event))
-      })).catch(() => console.warn('Sandbox nonce maintenance unavailable'));
+      })).catch(() => console.warn(JSON.stringify({ event: 'nonce_maintenance_runner_failed' })));
     }
     if (process.env.DATABASE_URL) {
       probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') { console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); console.log(JSON.stringify({ event: 'commercial_subscription_schema', status: await installSubscriptionSchema() })); console.log(JSON.stringify({ event: 'commercial_receipt_inbox', status: await initializeReceiptInbox() })); } }).catch(() => console.warn('Commercial database probe failed'));

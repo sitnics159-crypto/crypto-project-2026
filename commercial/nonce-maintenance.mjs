@@ -1,6 +1,12 @@
 // Sandbox-only maintenance runner. Dedicated database login required.
 import { Client } from 'pg';
 const interval = 15 * 60 * 1000;
+// Never log connection URLs, database error messages, or stack traces.
+export function maintenanceErrorCode(error) {
+  const code = error?.code;
+  return typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code) ? code :
+    ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND','EAI_AGAIN'].includes(code) ? code : 'unknown';
+}
 export async function cleanupOnce(client) {
   await client.query('BEGIN');
   try {
@@ -17,11 +23,13 @@ export async function cleanupOnce(client) {
 export async function runMaintenance({connect, sleep, stopped, log}) {
   while (!stopped()) {
     let client;
+    let stage = 'connect';
     try {
       client = await connect();
+      stage = 'cleanup';
       log({event:'nonce_cleanup', removed:await cleanupOnce(client)});
-    } catch {
-      log({event:'nonce_cleanup_failed'});
+    } catch (error) {
+      log({event:'nonce_cleanup_failed', stage, code:maintenanceErrorCode(error)});
     } finally {
       if (client) await client.end().catch(() => {});
     }

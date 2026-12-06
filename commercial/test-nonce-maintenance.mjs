@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { Client } from 'pg';
-import { cleanupOnce, runMaintenance } from './nonce-maintenance.mjs';
+import { cleanupOnce, runMaintenance, maintenanceErrorCode } from './nonce-maintenance.mjs';
+assert.equal(maintenanceErrorCode({code:'42501',message:'secret'}),'42501');
+assert.equal(maintenanceErrorCode({code:'ETIMEDOUT'}),'ETIMEDOUT');
+assert.equal(maintenanceErrorCode({code:'postgresql://secret',message:'secret'}),'unknown');
 const admin = new Client({connectionString:process.env.TEST_DATABASE_URL});
 await admin.connect();
 try {
@@ -21,8 +24,9 @@ try {
   const {rows} = await admin.query("SELECT count(*) AS n FROM commercial.test_google_nonces WHERE nonce_hash=decode(repeat('ef',32),'hex')");
   assert.equal(Number(rows[0].n),1);
   let attempts=0; const events=[];
-  await runMaintenance({connect:async()=>{if(++attempts===1)throw Error('simulated outage');return connect();},sleep:async ms=>assert.equal(ms,900000),stopped:()=>attempts===2,log:e=>events.push(e)});
+  await runMaintenance({connect:async()=>{if(++attempts===1)throw Object.assign(Error('simulated outage'), {code:'ECONNREFUSED'});return connect();},sleep:async ms=>assert.equal(ms,900000),stopped:()=>attempts===2,log:e=>events.push(e)});
   assert.deepEqual(events.map(e=>e.event),['nonce_cleanup_failed','nonce_cleanup']);
+  assert.deepEqual(events[0],{event:'nonce_cleanup_failed',stage:'connect',code:'ECONNREFUSED'});
 } finally {
   await admin.query("DELETE FROM commercial.test_google_nonces WHERE nonce_hash IN (decode(repeat('ab',32),'hex'),decode(repeat('ef',32),'hex'))");
   await admin.query('DROP ROLE IF EXISTS nonce_maintenance_ci');
