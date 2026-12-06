@@ -1,0 +1,22 @@
+name: License metadata checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  license-metadata:
+    name: Check dependency license metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Test license checker
+        run: python3 scripts/check-licenses.py --self-test
+      - name: Compare lockfile to reviewed inventory
+        run: python3 scripts/check-licenses.py
