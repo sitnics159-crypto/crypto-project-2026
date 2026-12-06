@@ -11,6 +11,9 @@ jobs:
         with:
           node-version: '22'
       - run: node --test commercial/*.test.mjs
+      - run: npm ci
+      - run: npm run build:account
+      - run: node --test server/neon-account.test.mjs tests/neon-account-link.test.mjs
 
   database:
     runs-on: ubuntu-latest
@@ -35,6 +38,17 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y postgresql-client
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/001_initial.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_initial.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/032_neon_identities.sql
+      - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_neon_identities.sql
+      - name: Verify launch catalog subscription migration
+        run: |
+          psql -h localhost -U test -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE commercial_catalog'
+          psql -h localhost -U test -d commercial_catalog -v ON_ERROR_STOP=1 \
+            -f commercial/migrations/001_initial.sql \
+            -f commercial/migrations/021_launch_catalog.sql \
+            -f commercial/migrations/032_neon_identities.sql \
+            -f commercial/migrations/033_subscriptions_launch_catalog.sql \
+            -f commercial/migrations/test_account_launch_catalog.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/002_test_payments.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/test_payments.sql
       - run: psql -h localhost -U test -d commercial_test -v ON_ERROR_STOP=1 -f commercial/migrations/003_sandbox_activation.sql
@@ -427,8 +441,23 @@ jobs:
 
       - name: Verify canonical payment identity and atomic activation
         run: |
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/028_sandbox_payment_identity.sql
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          snapshot() {
+            "${db[@]}" -c "SELECT md5(COALESCE(string_agg(to_jsonb(p)::text,E'\\n' ORDER BY p.id),'')) FROM (SELECT id,invoice_id,provider,external_event_id,amount_cents,currency,recorded_at FROM commercial.test_payments) p; SELECT md5(COALESCE(string_agg(to_jsonb(a)::text,E'\\n' ORDER BY a.invoice_id),'')) FROM commercial.test_activations a; SELECT md5(COALESCE(string_agg(to_jsonb(l)::text,E'\\n' ORDER BY l.id),'')) FROM commercial.test_ledger l;"
+          }
+          before=$(snapshot)
+          legacy=$("${db[@]}" -c "SELECT count(*) FROM commercial.test_payments")
+          test "$legacy" -gt 0
+          "${db[@]}" -f commercial/migrations/028_sandbox_payment_identity.sql
+          "${db[@]}" -f commercial/migrations/029_sandbox_payment_identity_guard.sql
+          test "$before" = "$(snapshot)"
+          test "$legacy" = "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')"
+          if "${db[@]}" -c 'ALTER TABLE commercial.test_payments VALIDATE CONSTRAINT test_payment_identity_required' > "$RUNNER_TEMP/legacy-validation.log" 2>&1; then
+            echo 'Unexpected validation of unresolved legacy payments'; exit 1
+          fi
+          grep -F 'test_payment_identity_required' "$RUNNER_TEMP/legacy-validation.log"
+          test "$before" = "$(snapshot)"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/test_payment_identity.sql
 
       - name: Verify concurrent canonical payment activation
@@ -459,4 +488,289 @@ jobs:
       - name: Verify signed payment handler and ledger integration
         run: |
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -f commercial/migrations/027_sandbox_webhook_inbox.sql
+          # Keep legacy recovery fixtures intact; exercise the new guard on a clean sandbox.
+          createdb -h localhost -U test commercial_confirmation
+          for migration in 001_initial 002_test_payments 003_sandbox_activation 004_test_ledger 019_checkout_attempts 027_sandbox_webhook_inbox 028_sandbox_payment_identity 029_sandbox_payment_identity_guard; do
+            psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "commercial/migrations/$migration.sql"
+          done
+          # Install the actual recovery gate in the isolated database. Roles are cluster-wide.
+          sed '/^CREATE ROLE commercial_test_recovery_verifier NOLOGIN;$/d' commercial/migrations/018_recovery_gate.sql > "$RUNNER_TEMP/confirmation-gate.sql"
+          # Use minimal unused trigger targets; activation target is the real migrated table.
+          psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -c "CREATE TABLE commercial.test_profit_approvals(id uuid); CREATE TABLE commercial.test_period_closes(id uuid); CREATE TABLE commercial.test_key_revocations(key_id uuid PRIMARY KEY);"
+          psql -h localhost -U test -d commercial_confirmation -v ON_ERROR_STOP=1 -f "$RUNNER_TEMP/confirmation-gate.sql"
           node commercial/test-payment-confirmation-integration.mjs
+
+      - name: Verify post-migration financial backup and isolated restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          container='${{ job.services.postgres.id }}'
+          snapshot() {
+            for table in invoices subscriptions test_payments test_activations test_ledger checkout_attempts; do
+              psql -h localhost -U test -d "$1" -Atq -v ON_ERROR_STOP=1 -c "SELECT count(*),md5(COALESCE(string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text),'')) FROM commercial.$table t"
+            done
+          }
+          before=$(snapshot commercial_confirmation)
+          test "$(psql -h localhost -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_payments')" -gt 0
+          docker exec "$container" pg_dump -U test -d commercial_confirmation --exclude-table-data=commercial.test_recovery_gate -Fc > "$RUNNER_TEMP/post-migration.dump"
+          createdb -h localhost -U test commercial_post_migration
+          docker exec -i "$container" pg_restore -U test -d commercial_post_migration --exit-on-error < "$RUNNER_TEMP/post-migration.dump"
+          test "$before" = "$(snapshot commercial_post_migration)"
+          db=(psql -h localhost -U test -d commercial_post_migration -Atq -v ON_ERROR_STOP=1)
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_gate')" = 0
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')" = 0
+          test "$("${db[@]}" -c "SELECT count(*) FROM pg_constraint WHERE conrelid='commercial.test_payments'::regclass AND conname='test_payment_identity_required'")" = 1
+
+      - name: Verify backup restore on independent PostgreSQL instance
+        shell: bash
+        run: |
+          set -euo pipefail
+          source='${{ job.services.postgres.id }}'
+          image=$(docker inspect -f '{{.Config.Image}}' "$source")
+          target=$(docker run -d --network none -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=commercial_confirmation "$image")
+          trap 'docker rm -f -v "$target" >/dev/null; docker start "$source" >/dev/null' EXIT
+          snapshot() {
+            for table in invoices subscriptions test_payments test_activations test_ledger checkout_attempts test_recovery_gate; do
+              docker exec "$1" psql -U test -d commercial_confirmation -Atq -v ON_ERROR_STOP=1 -c "SELECT count(*),md5(COALESCE(string_agg(to_jsonb(t)::text,E'\\n' ORDER BY to_jsonb(t)::text),'')) FROM commercial.$table t WHERE '$table' <> 'test_recovery_gate'"
+            done
+          }
+          before=$(snapshot "$source")
+          source_id=$(docker exec "$source" psql -U test -d commercial_confirmation -Atq -c 'SELECT system_identifier FROM pg_control_system()')
+          docker exec "$source" pg_dumpall -U test --roles-only --no-role-passwords > "$RUNNER_TEMP/restore-roles.sql"
+          # Bootstrap role test already exists on the new cluster.
+          sed '/^CREATE ROLE test;$/d' "$RUNNER_TEMP/restore-roles.sql" > "$RUNNER_TEMP/restore-roles-filtered.sql"
+          for i in $(seq 1 60); do
+            if docker exec "$target" pg_isready -U test -d commercial_confirmation -h 127.0.0.1 >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$target" pg_isready -U test -d commercial_confirmation -h 127.0.0.1
+          docker exec -i "$target" psql -U test -d commercial_confirmation -v ON_ERROR_STOP=1 < "$RUNNER_TEMP/restore-roles-filtered.sql"
+          # Ephemeral CI signing key; trusted public key is kept outside the backup.
+          umask 077
+          keydir=$(mktemp -d)
+          openssl genpkey -algorithm ED25519 -out "$keydir/private.pem"
+          openssl pkey -in "$keydir/private.pem" -pubout -out "$keydir/public.pem"
+          backup="$RUNNER_TEMP/post-migration.dump"
+          # Simulated trusted checkpoint outside the backup and its signed manifest.
+          printf '2\n' > "$keydir/trusted-sequence"
+          digest=$(sha256sum "$backup" | cut -d' ' -f1)
+          printf 'crypto-backup-v1:2:%s\n' "$digest" > "$keydir/manifest"
+          printf 'crypto-backup-v1:1:%s\n' "$digest" > "$keydir/stale-manifest"
+          for name in manifest stale-manifest; do
+            openssl pkeyutl -sign -rawin -inkey "$keydir/private.pem" -in "$keydir/$name" -out "$keydir/$name.sig"
+          done
+          mv "$keydir/manifest.sig" "$keydir/signature"
+          rm "$keydir/private.pem"
+          verify_backup() {
+            openssl pkeyutl -verify -rawin -pubin -inkey "$keydir/public.pem" -in "$2" -sigfile "$3" >/dev/null 2>&1 &&
+              test "$(cat "$2")" = "crypto-backup-v1:$(cat "$keydir/trusted-sequence"):$(sha256sum "$1" | cut -d' ' -f1)"
+          }
+          cp "$backup" "$keydir/damaged.dump"
+          printf 'tampered' >> "$keydir/damaged.dump"
+          printf 'crypto-backup-v1:2:%s\n' "$(sha256sum "$keydir/damaged.dump" | cut -d' ' -f1)" > "$keydir/forged-manifest"
+          cp "$keydir/signature" "$keydir/forged-signature"
+          printf 'tampered' >> "$keydir/forged-signature"
+          if verify_backup "$keydir/damaged.dump" "$keydir/manifest" "$keydir/signature"; then exit 1; fi
+          if verify_backup "$keydir/damaged.dump" "$keydir/forged-manifest" "$keydir/signature"; then exit 1; fi
+          if verify_backup "$backup" "$keydir/manifest" "$keydir/forged-signature"; then exit 1; fi
+          openssl pkeyutl -verify -rawin -pubin -inkey "$keydir/public.pem" -in "$keydir/stale-manifest" -sigfile "$keydir/stale-manifest.sig"
+          if verify_backup "$backup" "$keydir/stale-manifest" "$keydir/stale-manifest.sig"; then exit 1; fi
+          mv "$keydir/trusted-sequence" "$keydir/checkpoint-offline"
+          if verify_backup "$backup" "$keydir/manifest" "$keydir/signature"; then exit 1; fi
+          mv "$keydir/checkpoint-offline" "$keydir/trusted-sequence"
+          verify_backup "$backup" "$keydir/manifest" "$keydir/signature"
+          docker stop "$source"
+          test "$(docker inspect -f '{{.State.Running}}' "$source")" = false
+          verify_backup "$backup" "$keydir/manifest" "$keydir/signature"
+          docker exec -i "$target" pg_restore -U test -d commercial_confirmation --exit-on-error < "$RUNNER_TEMP/post-migration.dump"
+          rm -rf "$keydir"
+          test "$before" = "$(snapshot "$target")"
+          test "$source_id" != "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT system_identifier FROM pg_control_system()')"
+          test "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_recovery_gate')" = 0
+          test "$(docker exec "$target" psql -U test -d commercial_confirmation -Atq -c 'SELECT count(*) FROM commercial.test_payment_identity_reconciliation')" = 0
+          # A real attempted activation must fail on the independently restored cluster.
+          restored=(docker exec "$target" psql -U test -d commercial_confirmation -Atq -v ON_ERROR_STOP=1)
+          "${restored[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000310'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000311','00000000-0000-4000-8000-000000000310','pro',999,'USD',now()+interval '1 day');"
+          blocked_before=$(snapshot "$target")
+          if "${restored[@]}" -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000311','sandbox','restore-denial-event','restore-denial-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='restore-denial-payment'; COMMIT;" > "$RUNNER_TEMP/independent-denial.log" 2>&1; then
+            echo "Unexpected activation on restored cluster"; exit 1
+          fi
+          grep -F 'Financial recovery gate closed' "$RUNNER_TEMP/independent-denial.log"
+          test "$blocked_before" = "$(snapshot "$target")"
+          test "$("${restored[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000311'")" = pending
+          docker start "$source"
+          for i in $(seq 1 60); do
+            if psql -h localhost -U test -d commercial_restore -Atq -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          test "$(psql -h localhost -U test -d commercial_restore -Atq -c 'SELECT 1')" = 1
+
+      - name: Verify stale backup cannot activate payment before recovery gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000281'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000282','00000000-0000-4000-8000-000000000281','pro',999,'USD',now()+interval '1 day');"
+          # Preserve all rows. Restore the identity-bound proposal table under its original session identity.
+          docker exec ${{ job.services.postgres.id }} pg_dump -U test -d commercial_restore --exclude-table-data=commercial.test_recovery_gate -Fc > "$RUNNER_TEMP/stale.dump"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_profit_proposals WHERE prepared_by <> 'concurrent_preparer'")" = 0
+          "${db[@]}" -c "SELECT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='stale-payment';"
+          docker exec ${{ job.services.postgres.id }} createdb -U test commercial_stale
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -l < "$RUNNER_TEMP/stale.dump" > "$RUNNER_TEMP/stale.list"
+          sed -i '/ TABLE DATA commercial test_profit_proposals /s/^/;/' "$RUNNER_TEMP/stale.list"
+          docker cp "$RUNNER_TEMP/stale.list" "${{ job.services.postgres.id }}:/tmp/stale.list"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=pre-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          # Restore the known fixture as its original author, using the granted columns only.
+          psql -h localhost -U test -d commercial_stale -v ON_ERROR_STOP=1 -c "SET SESSION AUTHORIZATION concurrent_preparer; INSERT INTO commercial.test_profit_proposals(period,revenue_cents,expense_cents,tax_cents) VALUES(tstzrange('2029-01-01T00:00Z','2029-02-01T00:00Z','[)'),0,0,0);"
+          test "$("${db[@]}" -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")" = "$(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1 -c "SELECT to_jsonb(t) FROM commercial.test_profit_proposals t ORDER BY period")"
+          docker exec -i ${{ job.services.postgres.id }} pg_restore -U test -d commercial_stale --exit-on-error --section=post-data -L /tmp/stale.list < "$RUNNER_TEMP/stale.dump"
+          stale=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate")" = 0
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='stale-payment'")" = 0
+          if "${stale[@]}" -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='stale-payment'; COMMIT;" > "$RUNNER_TEMP/stale.log" 2>&1; then
+            echo 'Unexpected activation before reconciliation'; exit 1
+          fi
+          grep -F 'Financial recovery gate closed' "$RUNNER_TEMP/stale.log"
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='stale-payment'")" = 0
+          test "$("${stale[@]}" -c "SELECT status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000282'")" = pending
+          rm -f "$RUNNER_TEMP/stale.dump" "$RUNNER_TEMP/stale.log"
+
+      - name: Reconcile missing sandbox payment against surviving source
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=(psql -h localhost -U test -d commercial_restore -Atq -v ON_ERROR_STOP=1)
+          stale=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          receipt="SELECT p.invoice_id,p.provider,p.external_event_id,p.external_payment_id,p.amount_cents,p.currency FROM commercial.test_payments p JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.invoices i ON i.id=p.invoice_id WHERE p.external_payment_id='stale-payment' AND i.status='paid'"
+          test "$("${source[@]}" -c "$receipt")" = '00000000-0000-4000-8000-000000000282|sandbox|stale-event|stale-payment|999|USD'
+          test "$("${stale[@]}" -c "SELECT id,amount_cents,currency,status FROM commercial.invoices WHERE id='00000000-0000-4000-8000-000000000282'")" = '00000000-0000-4000-8000-000000000282|999|USD|pending'
+          sequence=$("${source[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
+          [[ "$sequence" =~ ^[0-9]+$ ]]
+          test "$("${source[@]}" -c "SELECT ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)")" = "$("${stale[@]}" -c "SELECT ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id)")"
+          node commercial/recovery-signed-gate.integration.mjs
+          replay() {
+            "${stale[@]}" -c "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended('sandbox:stale-payment',0)); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000282','sandbox','stale-event','stale-payment',999,'USD') ON CONFLICT(provider,external_payment_id) DO NOTHING; SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE provider='sandbox' AND external_payment_id='stale-payment'; COMMIT;"
+          }
+          first=$(replay)
+          test "$first" = "$(replay)"
+          test "$("${stale[@]}" -c "$receipt")" = "$("${source[@]}" -c "$receipt")"
+          query="SELECT count(DISTINCT a.subscription_id),count(l.id),sum(l.amount_cents) FROM commercial.test_payments p JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.test_ledger l ON l.payment_id=p.id WHERE p.external_payment_id='stale-payment'"
+          test "$("${stale[@]}" -c "$query")" = '1|1|999'
+          test "$("${stale[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000281'")" = 1
+          "${stale[@]}" -c "SELECT commercial.block_test_finance()"
+
+      - name: Verify signed recovery evidence and reject tampering
+        run: RECOVERY_EVIDENCE_TEST=1 node --test commercial/recovery-signed-evidence.test.mjs
+
+      - name: Reject direct recovery gate bypass by unprivileged application role
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "CREATE ROLE recovery_boundary_app NOLOGIN; GRANT USAGE ON SCHEMA commercial TO recovery_boundary_app;"
+          reject() {
+            if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_boundary_app; $1" > "$RUNNER_TEMP/recovery-denied.log" 2>&1; then
+              echo 'Unexpected privilege'; exit 1
+            fi
+            grep -Ei 'permission denied|must be owner' "$RUNNER_TEMP/recovery-denied.log"
+          }
+          reject "SELECT commercial.set_test_recovery_gate(0,ARRAY[]::uuid[])"
+          reject "UPDATE commercial.test_recovery_gate SET verified_until='infinity'"
+          reject "INSERT INTO commercial.test_recovery_gate(singleton) VALUES(true)"
+          reject "ALTER TABLE commercial.test_activations DISABLE TRIGGER recovery_gate"
+          reject "SET ROLE commercial_test_recovery_verifier"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp()")" = 0
+          test "$("${db[@]}" -c "SELECT count(*) FROM pg_trigger WHERE tgrelid='commercial.test_activations'::regclass AND tgname='recovery_gate' AND tgenabled='O'")" = 1
+          rm -f "$RUNNER_TEMP/recovery-denied.log"
+
+      - name: Separate activation permission from recovery authorization
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "CREATE ROLE recovery_activation_probe NOLOGIN; GRANT USAGE ON SCHEMA commercial TO recovery_activation_probe; GRANT EXECUTE ON FUNCTION commercial.activate_test_payment(uuid) TO recovery_activation_probe;"
+          test "$("${db[@]}" -c "SELECT has_function_privilege('recovery_activation_probe','commercial.activate_test_payment(uuid)','EXECUTE')")" = t
+          test "$("${db[@]}" -c "SELECT has_function_privilege('recovery_activation_probe','commercial.set_test_recovery_gate(bigint,uuid[])','EXECUTE')")" = f
+          test "$("${db[@]}" -c "SELECT pg_has_role('recovery_activation_probe','commercial_test_recovery_verifier','MEMBER')")" = f
+          if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; SELECT commercial.set_test_recovery_gate(0,ARRAY[]::uuid[])" > "$RUNNER_TEMP/role-denied.log" 2>&1; then
+            echo 'Unexpected recovery authorization'; exit 1
+          fi
+          grep -F 'permission denied' "$RUNNER_TEMP/role-denied.log"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp()")" = 0
+          rm -f "$RUNNER_TEMP/role-denied.log"
+
+      - name: Exercise restricted activation role with closed and open recovery gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000285'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000286','00000000-0000-4000-8000-000000000285','pro',999,'USD',now()+interval '1 day'); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','restricted-event','restricted-payment',999,'USD');"
+          "${db[@]}" -f commercial/migrations/030_test_ledger_trigger_boundary.sql
+          "${db[@]}" -f commercial/migrations/031_test_activation_function_boundary.sql
+          deny_write() {
+            if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; $1" > "$RUNNER_TEMP/activation-denied.log" 2>&1; then
+              echo 'Unexpected direct financial write'; exit 1
+            fi
+            grep -F 'permission denied' "$RUNNER_TEMP/activation-denied.log"
+          }
+          deny_write "UPDATE commercial.invoices SET status='paid'"
+          deny_write "UPDATE commercial.test_payments SET amount_cents=1"
+          deny_write "INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','forged-event','forged-payment',999,'USD')"
+          deny_write "UPDATE commercial.test_payments SET external_payment_id='forged-payment'"
+          deny_write "DELETE FROM commercial.test_payments"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='forged-payment'")" = 0
+          test "$("${db[@]}" -c "SELECT has_table_privilege('recovery_activation_probe','commercial.test_payments','INSERT')")" = f
+          test "$("${db[@]}" -c "SELECT has_table_privilege('recovery_activation_probe','commercial.test_payments','UPDATE')")" = f
+
+          deny_write "INSERT INTO commercial.subscriptions DEFAULT VALUES"
+          deny_write "INSERT INTO commercial.test_activations DEFAULT VALUES"
+
+          if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',1,'forged-expense')" > "$RUNNER_TEMP/ledger-denied.log" 2>&1; then
+            echo 'Unexpected direct ledger write'; exit 1
+          fi
+          grep -F 'permission denied' "$RUNNER_TEMP/ledger-denied.log"
+          payment=$("${db[@]}" -c "SELECT id FROM commercial.test_payments WHERE external_payment_id='restricted-payment'")
+          activate() {
+            "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; SELECT commercial.activate_test_payment('$payment');"
+          }
+          if activate > "$RUNNER_TEMP/restricted.log" 2>&1; then
+            echo 'Unexpected activation with closed gate'; exit 1
+          fi
+          grep -F 'Financial recovery gate closed' "$RUNNER_TEMP/restricted.log"
+          "${db[@]}" -c "SET SESSION AUTHORIZATION commercial_test_recovery_verifier; SELECT commercial.set_test_recovery_gate((SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton),ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id));"
+          first=$(activate)
+          test -n "$first"
+          test "$first" = "$(activate)"
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_activations WHERE payment_id='$payment'")" = 1
+          test "$("${db[@]}" -c "SELECT count(*) FROM commercial.subscriptions WHERE user_id='00000000-0000-4000-8000-000000000285'")" = 1
+          "${db[@]}" -c "SET SESSION AUTHORIZATION commercial_test_recovery_verifier; SELECT commercial.block_test_finance();"
+          rm -f "$RUNNER_TEMP/restricted.log"
+
+      - name: Verify consumed recovery authorizations survive abrupt PostgreSQL restart
+        shell: bash
+        run: |
+          set -euo pipefail
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
+          snapshot=$("${db[@]}" -c "SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce")
+          test "$(printf '%s\n' "$snapshot" | wc -l)" = 3
+          sequence=$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")
+          test "$("${db[@]}" -c "SELECT commercial.set_test_recovery_gate($sequence,ARRAY(SELECT key_id FROM commercial.test_key_revocations ORDER BY key_id))")" = t
+          started=$("${db[@]}" -c "SELECT pg_postmaster_start_time()")
+          container='${{ job.services.postgres.id }}'
+          docker kill --signal=KILL "$container"
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$container")" = 137
+          docker start "$container"
+          for i in $(seq 1 60); do
+            if "${db[@]}" -c 'SELECT 1' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          test "$("${db[@]}" -c 'SELECT 1')" = 1
+          test "$started" != "$("${db[@]}" -c 'SELECT pg_postmaster_start_time()')"
+          test "$snapshot" = "$("${db[@]}" -c 'SELECT nonce FROM commercial.test_recovery_consumed_nonces ORDER BY nonce')"
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp() AND server_started_at=pg_postmaster_start_time()')" = 0
+          while IFS= read -r nonce; do
+            test -z "$("${db[@]}" -c "INSERT INTO commercial.test_recovery_consumed_nonces(nonce) VALUES('$nonce') ON CONFLICT DO NOTHING RETURNING nonce")"
+          done <<< "$snapshot"
+          test "$("${db[@]}" -c 'SELECT count(*) FROM commercial.test_recovery_consumed_nonces')" = 3
+

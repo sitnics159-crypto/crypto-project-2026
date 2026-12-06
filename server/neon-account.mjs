@@ -1,0 +1,139 @@
+import { readFile } from 'node:fs/promises';
+import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
+import { readBoundedJson } from './bounded-json.mjs';
+
+const routes = new Map([
+  ['/api/auth/sign-up/email', 'POST'],
+  ['/api/auth/sign-in/email', 'POST'],
+  ['/api/auth/sign-out', 'POST'],
+  ['/api/auth/get-session', 'GET'],
+  ['/api/auth/email-otp/send-verification-otp', 'POST'],
+  ['/api/auth/email-otp/verify-email', 'POST'],
+  ['/api/auth/email-otp/request-password-reset', 'POST'],
+  ['/api/auth/email-otp/reset-password', 'POST']
+]);
+const privateHeaders = {
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer'
+};
+const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
+
+export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
+  let active = 0;
+  return async function account(request) {
+    const { pathname, search } = new URL(request.url);
+    const asset = assets.get(pathname);
+    if (asset && request.method === 'GET' && !search) {
+      return new Response(asset.body, { headers: asset.headers });
+    }
+    const isSubscription = pathname === '/api/account/subscription';
+    if (search || (!isSubscription && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== (isSubscription ? 'GET' : routes.get(pathname))) {
+      return json(405, { error: 'method_not_allowed' });
+    }
+    const source = request.headers.get('origin');
+    if ((source && source !== origin) || (request.method === 'POST' && source !== origin) ||
+        ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
+      return json(403, { error: 'origin_denied' });
+    }
+    if (active >= 8) return json(503, { error: 'busy' });
+    active++;
+    try {
+      if (!isSubscription) {
+        const upstreamRequest = pathname === '/api/auth/get-session'
+          ? new Request(request.url + '?disableCookieCache=true', request)
+          : request;
+        const upstream = await proxy(upstreamRequest, pathname.slice('/api/auth/'.length));
+        const headers = new Headers(privateHeaders);
+        headers.set('content-type', 'application/json');
+        for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
+        const body = upstream.body ? await readBoundedJson(upstream, 64 * 1024) : null;
+        return new Response(body === null ? 'null' : JSON.stringify(body), { status: upstream.status, headers });
+      }
+
+      // The managed service checks the session on every protected request.
+      const sessionRequest = new Request(origin + '/api/auth/get-session?disableCookieCache=true', {
+        headers: { cookie: request.headers.get('cookie') ?? '', origin },
+        signal: request.signal
+      });
+      const sessionResponse = await proxy(sessionRequest, 'get-session');
+      if ([401, 403].includes(sessionResponse.status)) return json(401, { error: 'sign_in_required' });
+      if (!sessionResponse.ok) return json(503, { error: 'unavailable' });
+      const data = await readBoundedJson(sessionResponse, 64 * 1024);
+      const user = data?.user;
+      if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
+          data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
+      if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      const subscription = await loadSubscription(user.id);
+      return json(200, { plan: effectiveLaunchPlan(subscription) });
+    } catch {
+      return json(503, { error: 'unavailable' });
+    } finally {
+      active--;
+    }
+  };
+}
+
+export function createSubscriptionReader(db, issuer) {
+  return async subject => {
+    const { rows } = await db.query(`
+      SELECT s.plan_id AS plan, s.status, s.starts_at, s.ends_at
+      FROM commercial.neon_identities AS i
+      JOIN commercial.subscriptions AS s ON s.user_id = i.user_id
+      WHERE i.issuer = $1 AND i.subject = $2 AND s.status = 'active'
+    `, [issuer, subject]);
+    const row = rows[0];
+    return row && {
+      plan: row.plan, status: row.status,
+      startsAtMs: row.starts_at.getTime(), endsAtMs: row.ends_at.getTime()
+    };
+  };
+}
+
+export async function installNeonAccount(env, server) {
+  if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') return;
+  const origin = new URL(env.COMMERCIAL_ACCOUNT_ORIGIN);
+  const auth = new URL(env.NEON_AUTH_BASE_URL);
+  const database = new URL(env.COMMERCIAL_ACCOUNT_DATABASE_URL);
+  const cookieSecret = env.NEON_AUTH_COOKIE_SECRET;
+  if (origin.origin !== env.COMMERCIAL_ACCOUNT_ORIGIN ||
+      !(origin.protocol === 'https:' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin.origin)) ||
+      auth.protocol !== 'https:' || !auth.hostname.includes('.neonauth.') ||
+      (!auth.hostname.endsWith('.neon.tech') && !auth.hostname.endsWith('.neon.build')) ||
+      auth.port || auth.username || auth.password || auth.search || auth.hash ||
+      !/^\/[\w-]+\/auth$/.test(auth.pathname) ||
+      !['postgres:', 'postgresql:'].includes(database.protocol) ||
+      !cookieSecret || cookieSecret.length < 32) throw new Error('Invalid account configuration');
+
+  const [{ handleAuthProxyRequest }, { Pool }, html, script] = await Promise.all([
+    import('@neon/auth/server'), import('pg'),
+    readFile(new URL('../account/index.html', import.meta.url)),
+    readFile(new URL('../dist/account.js', import.meta.url))
+  ]);
+  for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl', 'uselibpqcompat']) {
+    database.searchParams.delete(key);
+  }
+  const db = new Pool({
+    connectionString: database.href, ssl: { rejectUnauthorized: true }, max: 2,
+    connectionTimeoutMillis: 5000, query_timeout: 5000, statement_timeout: 5000
+  });
+  db.on('error', () => {});
+  server.once('close', () => { void db.end(); });
+  const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+  const assets = new Map([
+    ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': policy } }],
+    ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
+  ]);
+  return {
+    origin: origin.origin,
+    handle: createNeonAccount({
+      origin: origin.origin, assets,
+      proxy: (request, path) => handleAuthProxyRequest({
+        request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
+      }),
+      loadSubscription: createSubscriptionReader(db, auth.href)
+    })
+  };
+}
