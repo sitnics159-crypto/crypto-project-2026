@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://crypto-project-2026.onrender.com https://api.kraken.com; base-uri 'none'; form-action 'none'">
+<title>Crypto Project 2026 — Market Intelligence</title>
+<link rel="stylesheet" href="./market-intelligence.css">
+<script type="module" src="./market-intelligence.mjs"></script>
+</head>
+<body>
+<main>
+<header><a href="./">Crypto Project 2026</a><h1>Blockchain &amp; Market Intelligence</h1><p>Compare independent market data sources in USD.</p></header>
+<button id="refresh" type="button">Refresh market data</button>
+<p id="status" role="status" aria-live="polite">Loading market data…</p>
+<section aria-label="Market comparison" class="markets">
+<article><h2>Bitcoin · BTC/USD</h2><dl><dt>CoinMarketCap</dt><dd id="BTC-cmc">—</dd><dt>CMC updated (UTC)</dt><dd id="BTC-cmc-time">—</dd><dt>Kraken</dt><dd id="BTC-kraken">—</dd><dt>Kraken received (UTC)</dt><dd id="BTC-kraken-time">—</dd><dt>Difference (CMC − Kraken)</dt><dd id="BTC-diff">—</dd></dl></article>
+<article><h2>Ethereum · ETH/USD</h2><dl><dt>CoinMarketCap</dt><dd id="ETH-cmc">—</dd><dt>CMC updated (UTC)</dt><dd id="ETH-cmc-time">—</dd><dt>Kraken</dt><dd id="ETH-kraken">—</dd><dt>Kraken received (UTC)</dt><dd id="ETH-kraken-time">—</dd><dt>Difference (CMC − Kraken)</dt><dd id="ETH-diff">—</dd></dl></article>
+</section>
+<p>CoinMarketCap aggregates market data; Kraken reports exchange-specific last trades. Different timestamps and methodologies can produce price differences. Not a trading signal. Refreshes every 60 seconds while visible; CMC server cache may retain data for five minutes.</p>
+<footer><a href="https://coinmarketcap.com/">CoinMarketCap</a> · <a href="https://www.kraken.com/">Kraken</a></footer>
+</main></body></html>
