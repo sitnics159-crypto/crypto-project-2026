@@ -6,7 +6,7 @@ export function sandboxRefundConfig(env){
  if(env.STRIPE_TEST_REFUND_ENABLED!=='true')return null;
  const url=new URL(env.STRIPE_TEST_DATABASE_URL);
  if(!['postgres:','postgresql:'].includes(url.protocol)||
- url.hostname!=='ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech'||
+ !['ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech','ep-winter-wind-bgurmbsv-pooler.c-9.eu-central-1.aws.neon.tech'].includes(url.hostname)||
  url.username!=='stripe_refund_worker'||!url.password||url.pathname!=='/neondb'||
  (url.port&&url.port!=='5432')||url.hash||
  !/^sk_test_[A-Za-z0-9]+$/.test(env.STRIPE_TEST_SECRET_KEY??'')||
