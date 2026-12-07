@@ -18,7 +18,7 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
  for(const [plan,entry] of Object.entries(catalog)){
   if(!/^[a-z][a-z0-9_-]{0,31}$/.test(plan)||!entry||!/^price_[A-Za-z0-9]+$/.test(entry.priceId)||!Number.isSafeInteger(entry.amountCents)||entry.amountCents<=0||!currency(entry.currency))throw new Error('Invalid checkout catalog');
  }
- return async function createCheckout({invoiceId,planId,reservationKey,amountCents,currency:invoiceCurrency}={}){
+ return async function createCheckout({invoiceId,planId,reservationKey,amountCents,currency:invoiceCurrency,sessionExpiresAt}={}){
   const entry=catalog[planId];
   if(!uuid(invoiceId)||!uuid(reservationKey)||!entry||amountCents!==entry.amountCents||invoiceCurrency!==entry.currency)throw new Error('Invalid checkout order');
   const form=new URLSearchParams({
@@ -35,6 +35,11 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
    success_url:`${base}/account?checkout=success`,
    cancel_url:`${base}/account?checkout=cancelled`
   });
+  if(sessionExpiresAt!==undefined){
+   if(!Number.isSafeInteger(sessionExpiresAt)||sessionExpiresAt<=Math.floor(Date.now()/1000))throw Error('Expired Stripe checkout reservation');
+   form.set('expires_at',String(sessionExpiresAt));
+   form.set('payment_method_types[0]','card');
+  }
   let response;
   try{
    response=await fetcher('https://api.stripe.com/v1/checkout/sessions',{method:'POST',redirect:'error',headers:{Authorization:`Bearer ${secretKey}`,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':`checkout-${reservationKey}`},body:form,signal:AbortSignal.timeout(10000)});
@@ -45,6 +50,7 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
   let checkoutUrl;
   try{checkoutUrl=new URL(session?.url);}catch{throw new Error('Invalid Stripe checkout response');}
   if(session.livemode!==false||typeof session.id!=='string'||!/^cs_test_[A-Za-z0-9]+$/.test(session.id)||checkoutUrl.origin!=='https://checkout.stripe.com'||checkoutUrl.username||checkoutUrl.password)throw new Error('Invalid Stripe checkout response');
+  if(sessionExpiresAt!==undefined&&(session.expires_at!==sessionExpiresAt||session.status!=='open'||session.payment_status!=='unpaid'))throw Error('Stripe session requires reconciliation');
   return {id:session.id,url:checkoutUrl.href,livemode:false};
  };
 }
