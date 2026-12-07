@@ -19,8 +19,9 @@ for (const count of [50, 100]) {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     t.after(() => { release(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); });
     const base = 'http://127.0.0.1:' + server.address().port;
-    const path = '/api/sepolia/addresses/0x' + 'a'.repeat(40);
+    let seq=0;
     const request = async () => {
+      const path = '/api/sepolia/addresses/0x' + (++seq).toString(16).padStart(40,'0');
       const r = await fetch(base + path, {signal: AbortSignal.timeout(12000)});
       await r.text();
       return {status:r.status, retry:r.headers.get('retry-after')};

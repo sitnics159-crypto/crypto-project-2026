@@ -89,13 +89,13 @@ test('HTTP server rejects excess active requests and recovers', {timeout: 15000}
   const pending = [];
   try {
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const url = 'http://127.0.0.1:' + server.address().port + '/api/sepolia/addresses/0x' + 'ab'.repeat(20);
-    for (let i = 0; i < 10; i++) pending.push(fetch(url, {signal: AbortSignal.timeout(12000)}));
+    const url = i => 'http://127.0.0.1:' + server.address().port + '/api/sepolia/addresses/0x' + i.toString(16).padStart(40,'0');
+    for (let i = 0; i < 10; i++) pending.push(fetch(url(i), {signal: AbortSignal.timeout(12000)}));
     await Promise.race([allStarted, new Promise((_, reject) => {
       const timer = setTimeout(() => reject(Error('Requests did not reach upstream')), 5000);
       timer.unref();
     })]);
-    const excess = await fetch(url);
+    const excess = await fetch(url(10));
     assert.equal(excess.status, 503);
     assert.equal(excess.headers.get('retry-after'), '2');
     assert.deepEqual(await excess.json(), {error: 'Service busy'});
@@ -105,7 +105,7 @@ test('HTTP server rejects excess active requests and recovers', {timeout: 15000}
       assert.equal(response.status, 200);
       await response.text();
     }
-    assert.equal((await fetch(url)).status, 200);
+    assert.equal((await fetch(url(10))).status, 200);
   } finally {
     release();
     await Promise.allSettled(pending);
