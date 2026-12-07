@@ -128,12 +128,15 @@ try {
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('Не удалось загрузить следующую страницу'));
   assert.equal(txPageRequests, 1);
   assert.equal(await page.locator('#address-transactions').getByText(secondHash, { exact: true }).count(), 0);
+  // The first cursor response is cached for two seconds. Advance the fixture
+  // clock before retrying the same cursor so the provider can return fresh data.
+  time = 5000;
   await txMore.click();
   await page.waitForFunction(() => document.querySelector('#address-tx-status')?.textContent.includes('2 из 2'));
   assert.equal(txPageRequests, 2);
   await page.locator('#locale-toggle').click();
   assert.equal(await page.locator('html').getAttribute('lang'), 'en');
-  time = 4000;
+  time = 6000;
   await page.locator('#token-load-more').click();
   await page.waitForFunction(() => document.querySelectorAll('#address-token-transfers .token-transfer').length === 2);
   await page.waitForFunction(() => document.querySelector('#token-load-more')?.textContent === 'Show more transfers');
@@ -141,7 +144,7 @@ try {
   const csv = readFileSync(await download.path(), 'utf8');
   assert.match(csv, /"1\.234567","1234567","6"/);
   assert.ok(csv.includes(hash) && csv.includes(secondHash));
-  time = 5000;
+  time = 7000;
   await page.getByRole('button', { name: 'Load balances' }).click();
   const balance = page.locator('#token-balances-list li');
   await balance.waitFor();
