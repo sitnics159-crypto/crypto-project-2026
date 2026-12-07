@@ -1,7 +1,3 @@
-import { initializeReceiptInbox } from './commercial-db-receipts.mjs';
-import { installSubscriptionSchema } from './commercial-db-subscriptions.mjs';
-import { verifyCommercialPersistence } from './commercial-db-persistence.mjs';
-import { probeCommercialDatabase } from './commercial-db.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
@@ -19,7 +15,6 @@ import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
-import { installNeonAccount } from './neon-account.mjs';
 
 export function createNetworkStartLimits(now = Date.now) {
   let starts = [];
@@ -209,32 +204,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const account = {};
   const server = createSepoliaHttpServer({ account, clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   try {
+    const { installNeonAccount } = await import('./neon-account.mjs');
     Object.assign(account, await installNeonAccount(process.env, server));
   } catch {
     console.warn('Neon account disabled: configuration or assets unavailable');
   }
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
-    const nonceModeEnabled = process.env.NONCE_MAINTENANCE_MODE === 'sandbox';
-    const nonceUrlPresent = Boolean(process.env.NONCE_MAINTENANCE_DATABASE_URL?.trim());
-    console.log(JSON.stringify({ event: 'nonce_maintenance_config', modeEnabled: nonceModeEnabled, urlPresent: nonceUrlPresent }));
-    if (nonceModeEnabled && nonceUrlPresent) {
-      console.log(JSON.stringify({ event: 'nonce_maintenance_starting' }));
-      let stopped = false;
-      server.once('close', () => { stopped = true; });
-      Promise.all([import('../commercial/nonce-maintenance.mjs'), import('pg')]).then(([{ runMaintenance }, { Client }]) => runMaintenance({
-        connect: async () => {
-          const client = new Client({ connectionString: process.env.NONCE_MAINTENANCE_DATABASE_URL, connectionTimeoutMillis: 10000 });
-          try { await client.connect(); return client; } catch (error) { await client.end().catch(() => {}); throw error; }
-        },
-        sleep: ms => new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref(); }),
-        stopped: () => stopped,
-        log: event => console.log(JSON.stringify(event))
-      })).catch(() => console.warn(JSON.stringify({ event: 'nonce_maintenance_runner_failed' })));
-    }
-    if (process.env.DATABASE_URL) {
-      probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') { console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); console.log(JSON.stringify({ event: 'commercial_subscription_schema', status: await installSubscriptionSchema() })); console.log(JSON.stringify({ event: 'commercial_receipt_inbox', status: await initializeReceiptInbox() })); } }).catch(() => console.warn('Commercial database probe failed'));
-    }
+    import('./commercial-startup.mjs').then(({ startCommercialInfrastructure }) => startCommercialInfrastructure(server)).catch(() => console.warn('Commercial startup unavailable'));
     if (process.env.CHAINSTACK_STARTUP_PROBE === 'true') {
       Promise.resolve().then(async () => {
         const rpc = createSepoliaRpc({ endpoint: process.env.CHAINSTACK_SEPOLIA_RPC_URL?.trim() });
