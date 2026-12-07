@@ -198,3 +198,39 @@ test('verified account Professional reservation serializes parallel retries on P
   await assert.rejects(reserve({...input,subject:'bob'}),/Existing subscription/);
  } finally {await pool.end();}
 });
+
+test('reserved account checkout reuses Stripe idempotency key and persisted test session', {timeout:30000}, async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try {
+  const {readFile}=await import('node:fs/promises');
+  const {createAccountTestCheckout}=await import('./account-test-checkout.mjs');
+  await pool.query(await readFile(new URL('./migrations/034_stripe_test_checkout_session.sql',import.meta.url),'utf8'));
+  const issuer='https://sandbox.example/neondb/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES ($1,$2,$3)',[issuer,'checkout-user',user]);
+  const keys=[];
+  const opts={pool,issuer,enabled:true,secretKey:'sk_test_fixture',priceId:'price_fixture',origin:'https://example.com',fetcher:async(url,req)=>{
+   assert.equal(url,'https://api.stripe.com/v1/checkout/sessions');
+   assert.equal(req.body.get('line_items[0][price]'),'price_fixture');
+   keys.push(req.headers['Idempotency-Key']);
+   return {ok:true,json:async()=>({id:'cs_test_accountfixture',url:'https://checkout.stripe.com/c/pay/cs_test_accountfixture',livemode:false})};
+  }};
+  assert.throws(()=>createAccountTestCheckout({...opts,enabled:false}));
+  assert.throws(()=>createAccountTestCheckout({...opts,secretKey:'sk_live_fixture'}));
+  const checkout=createAccountTestCheckout(opts);
+  const input={subject:'checkout-user',planId:'pro',amountCents:2900,currency:'usd'};
+  await assert.rejects(checkout({...input,subject:'unknown'}));
+  await assert.rejects(checkout({...input,amountCents:1}));
+  assert.equal(keys.length,0);
+  const sessions=await Promise.all(Array.from({length:10},()=>checkout(input)));
+  assert.ok(sessions.every(s=>s.id==='cs_test_accountfixture'&&s.livemode===false));
+  assert.equal(new Set(keys).size,1);
+  const saved=await pool.query('SELECT i.amount_cents,a.idempotency_key,a.stripe_test_session_id FROM commercial.invoices i JOIN commercial.checkout_attempts a ON a.invoice_id=i.id WHERE i.user_id=$1',[user]);
+  assert.equal(saved.rowCount,1);
+  assert.equal(saved.rows[0].amount_cents,2900);
+  assert.equal(saved.rows[0].stripe_test_session_id,'cs_test_accountfixture');
+  assert.equal(keys[0],'checkout-'+saved.rows[0].idempotency_key);
+ } finally {await pool.end();}
+});
