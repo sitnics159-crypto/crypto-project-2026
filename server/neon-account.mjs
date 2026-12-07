@@ -19,7 +19,7 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -28,8 +28,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
       return new Response(asset.body, { headers: asset.headers });
     }
     const isSubscription = pathname === '/api/account/subscription';
-    if (search || (!isSubscription && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== (isSubscription ? 'GET' : routes.get(pathname))) {
+    const isCheckout = pathname === '/api/account/test-checkout';
+    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== (isSubscription ? 'GET' : isCheckout ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     const source = request.headers.get('origin');
@@ -40,7 +41,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isSubscription) {
+      if (!isSubscription && !isCheckout) {
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)
           : request;
@@ -66,7 +67,22 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
           data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
       const subscription = await loadSubscription(user.id);
-      return json(200, { plan: effectiveLaunchPlan(subscription) });
+      const plan = effectiveLaunchPlan(subscription);
+      if (isCheckout) {
+        if (plan !== 'free') return json(409, { error: 'existing_subscription' });
+        const input = await readBoundedJson(request, 1024);
+        if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 1 || input.plan !== 'pro') {
+          return json(400, { error: 'invalid_plan' });
+        }
+        const session = await startTestCheckout({ subject: user.id, planId: 'pro', amountCents: 2900, currency: 'usd' });
+        const url = new URL(session?.url);
+        if (session.livemode !== false || !/^cs_test_[A-Za-z0-9]+$/.test(session.id ?? '') ||
+            url.origin !== 'https://checkout.stripe.com' || url.username || url.password) {
+          return json(503, { error: 'unavailable' });
+        }
+        return json(200, { url: url.href, mode: 'test' });
+      }
+      return json(200, { plan });
     } catch {
       return json(503, { error: 'unavailable' });
     } finally {
