@@ -29,7 +29,9 @@ test('checkout uses the trusted price, stable reservation key and test-only sess
  assert.equal(new URLSearchParams(sent.body).get('line_items[0][price]'),'price_test123');
  assert.equal(new URLSearchParams(sent.body).get('metadata[invoice_id]'),invoiceId);
  assert.equal(new URLSearchParams(sent.body).get('metadata[reservation_key]'),reservationKey);
- assert.equal(new URLSearchParams(sent.body).get('success_url'),'https://example.com/account/?checkout=success&session_id={CHECKOUT_SESSION_ID}');
+ assert.equal(new URLSearchParams(sent.body).get('success_url'),'https://example.com/account?checkout=success');
+ assert.equal(sent.body.get('cancel_url'),'https://example.com/account?checkout=cancelled');
+ assert.equal(sent.body.get('success_url').includes('session_id'),false);
  await assert.rejects(create({...order,amountCents:1}));
  const wrongHost=createStripeTestCheckout({enabled:true,secretKey:'sk_test_fixture',catalog,origin:'https://example.com',fetcher:async()=>({ok:true,json:async()=>({id:'cs_test_session1',livemode:false,url:'https://checkout.stripe.com.attacker.example/session'})})});
  await assert.rejects(wrongHost(order));

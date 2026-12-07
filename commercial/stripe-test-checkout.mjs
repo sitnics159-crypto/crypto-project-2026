@@ -32,8 +32,8 @@ export function createStripeTestCheckout({enabled=false,secretKey,catalog,origin
    'metadata[plan_id]':planId,
    'subscription_data[metadata][invoice_id]':invoiceId,
    'subscription_data[metadata][plan_id]':planId,
-   success_url:`${base}/account/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-   cancel_url:`${base}/account/?checkout=cancelled`
+   success_url:`${base}/account?checkout=success`,
+   cancel_url:`${base}/account?checkout=cancelled`
   });
   let response;
   try{
