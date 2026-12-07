@@ -82,7 +82,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         return json(200, { url: url.href, mode: 'test' });
       }
-      return json(200, { plan });
+      return json(200, { plan, ...(plan === 'free' && typeof startTestCheckout === 'function' ? {testCheckout:true} : {}) });
     } catch {
       return json(503, { error: 'unavailable' });
     } finally {
