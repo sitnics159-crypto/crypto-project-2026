@@ -165,3 +165,36 @@ test('parallel checkout reservation on disposable PostgreSQL',{timeout:30000},as
   }finally{await restarted.end();}
  }finally{await pool.end();}
 });
+
+test('verified account Professional reservation serializes parallel retries on PostgreSQL', {timeout:30000}, async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try {
+  const {readFile}=await import('node:fs/promises');
+  const {createAccountTestReservation}=await import('./account-test-reservation.mjs');
+  await pool.query(await readFile(new URL('./migrations/032_neon_identities.sql',import.meta.url),'utf8'));
+  const issuer='https://sandbox.example/neondb/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  const other=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES ($1,$2,$3),($1,$4,$5)',[issuer,'alice',user,'bob',other]);
+  const input={subject:'alice',planId:'pro',amountCents:2900,currency:'usd'};
+  assert.throws(()=>createAccountTestReservation({pool,issuer}));
+  const reserve=createAccountTestReservation({pool,issuer,enabled:true});
+  await assert.rejects(reserve({...input,amountCents:1}));
+  await assert.rejects(reserve({...input,subject:'missing'}),/Unbound/);
+  const results=await Promise.all(Array.from({length:10},()=>reserve(input)));
+  assert.ok(results.every(r=>r.userId===user&&r.invoiceId===results[0].invoiceId&&r.reservationKey===results[0].reservationKey));
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.invoices WHERE user_id=$1',[user])).rows[0].n,1);
+  const saved=await pool.query('SELECT i.amount_cents,i.currency,a.idempotency_key FROM commercial.invoices i JOIN commercial.checkout_attempts a ON a.invoice_id=i.id WHERE i.id=$1',[results[0].invoiceId]);
+  assert.deepEqual(saved.rows,[{amount_cents:2900,currency:'USD',idempotency_key:results[0].reservationKey}]);
+  const bob=await reserve({...input,subject:'bob'});
+  assert.notEqual(bob.invoiceId,results[0].invoiceId);
+  assert.equal(bob.userId,other);
+  await pool.query("UPDATE commercial.invoices SET created_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 hour' WHERE id=$1",[results[0].invoiceId]);
+  await assert.rejects(reserve(input),/reconciliation/);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.invoices WHERE user_id=$1',[user])).rows[0].n,1);
+  await pool.query("INSERT INTO commercial.subscriptions(user_id,plan_id,status,starts_at,ends_at) VALUES($1,'pro','active',now(),now()+interval '1 month')",[other]);
+  await assert.rejects(reserve({...input,subject:'bob'}),/Existing subscription/);
+ } finally {await pool.end();}
+});
