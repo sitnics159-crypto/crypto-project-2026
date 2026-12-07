@@ -326,3 +326,33 @@ test('ten concurrent verified identity bindings on disposable PostgreSQL',{timeo
   }
  } finally {await pool.end();}
 });
+
+
+test('timed reservations retain one key and expiry on ten concurrent requests',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/043_timed_stripe_checkout.sql',import.meta.url),'utf8'));
+  const issuer='https://timed.example/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'timed-fixture',user]);
+  const clients=await Promise.all(Array.from({length:10},()=>pool.connect()));
+  try{
+   await Promise.all(clients.map(c=>c.query('SET ROLE stripe_checkout_worker')));
+   const reserve=c=>c.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'timed-fixture']);
+   const results=await Promise.all(clients.map(reserve));
+   const first=results[0].rows[0];
+   assert.ok(first.reservation_key);
+   for(const r of results)assert.deepEqual(r.rows[0],first);
+   const stored=(await pool.query('SELECT i.id,extract(epoch FROM i.expires_at)::bigint AS order_expiry,a.stripe_test_expires_at FROM commercial.invoices i JOIN commercial.checkout_attempts a ON a.invoice_id=i.id WHERE i.user_id=$1',[user])).rows;
+   assert.equal(stored.length,1);
+   assert.equal(stored[0].stripe_test_expires_at,first.session_expires_at);
+   assert.ok(Math.abs(Number(stored[0].order_expiry)-Number(first.session_expires_at)-900)<=1);
+   await pool.query("UPDATE commercial.invoices SET created_at=clock_timestamp()-interval '2 hours',expires_at=clock_timestamp()-interval '1 hour' WHERE id=$1",[first.invoice_id]);
+   await assert.rejects(reserve(clients[0]),/reconciliation/);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.invoices WHERE user_id=$1',[user])).rows[0].n,1);
+  }finally{for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}}
+ }finally{await pool.end();}
+});
