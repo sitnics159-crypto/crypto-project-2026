@@ -9,7 +9,18 @@ function decimal(units){
  const n=BigInt(units),d=10n**18n,f=(n%d).toString().padStart(18,'0').replace(/0+$/,'');
  return (n/d).toString()+(f?'.'+f:'');
 }
-const reader=createEtherlinkReader();
+const origin='https://sitnics159-crypto.github.io';
+const permitsOrigin=r=>['*',origin].includes(r.headers.get('access-control-allow-origin'));
+const preflight=await fetch(ETHERLINK_SHADOWNET.rpc,{method:'OPTIONS',redirect:'error',headers:{Origin:origin,'Access-Control-Request-Method':'POST','Access-Control-Request-Headers':'content-type'},signal:AbortSignal.timeout(8000)});
+assert.ok(preflight.ok && permitsOrigin(preflight),'Browser origin preflight rejected');
+const tokens=(response,key)=>(response.headers.get(key)||'').toLowerCase().split(',').map(x=>x.trim());
+assert.ok(tokens(preflight,'access-control-allow-methods').some(x=>x==='post'||x==='*'),'POST not permitted');
+assert.ok(tokens(preflight,'access-control-allow-headers').some(x=>x==='content-type'||x==='*'),'JSON content type not permitted');
+const reader=createEtherlinkReader({fetchImpl:async(url,options)=>{
+ const r=await fetch(url,{...options,headers:{...options.headers,Origin:origin}});
+ assert.ok(permitsOrigin(r),'Browser origin not permitted on RPC response');
+ return r;
+}});
 await reader.verifyNetwork();
 for(const hash of hashes){
  const r=await reader.readTransaction(hash);
