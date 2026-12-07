@@ -10,7 +10,7 @@ const users = new Map([
   ['unverified', { id: 'subject-unverified', emailVerified: false }]
 ]);
 
-async function setup(t) {
+async function setup(t, startTestCheckout) {
   const calls = [];
   const reads = [];
   const now = Date.now();
@@ -27,7 +27,7 @@ async function setup(t) {
     }
   }, 'https://configured-provider.example/neondb/auth');
   const account = createNeonAccount({
-    origin, assets: new Map([['/account', { body: '<h1>Account fixture</h1>', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }], ['/account.js', { body: '/* fixture */', headers: { 'content-type': 'text/javascript' } }]]), loadSubscription,
+    startTestCheckout, origin, assets: new Map([['/account', { body: '<h1>Account fixture</h1>', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }], ['/account.js', { body: '/* fixture */', headers: { 'content-type': 'text/javascript' } }]]), loadSubscription,
     async proxy(request, path) {
       calls.push({ path, url: request.url, authorization: request.headers.get('authorization') });
       if (path === 'email-otp/request-password-reset') return Response.json({ success: true });
@@ -222,4 +222,43 @@ test('account landing accepts tracking queries without relaxing API or script ro
   assert.equal((await request('/api/account/subscription?utm_source=chatgpt.com')).status, 404);
   assert.deepEqual(calls, []);
   assert.deepEqual(reads, []);
+});
+
+
+test('test checkout is disabled by default', async t => {
+ const { post, calls, reads } = await setup(t);
+ assert.equal((await post('/api/account/test-checkout', {plan:'pro'}, {cookie:'fixture=bob'})).status, 404);
+ assert.deepEqual(calls, []);
+ assert.deepEqual(reads, []);
+});
+test('test checkout trusts only a verified session and fixed server catalog', async t => {
+ const started = [];
+ const {post, request} = await setup(t, async input => {
+   started.push(input);
+   return {id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/cs_test_fixture',livemode:false};
+ });
+ const path = '/api/account/test-checkout';
+ const bob = {cookie:'fixture=bob'};
+ assert.equal((await request(path)).status,405);
+ assert.equal((await post(path,{plan:'pro'})).status,401);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=unverified'})).status,403);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=mismatch'})).status,401);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=alice'})).status,409);
+ assert.equal((await post(path,{plan:'pro',amountCents:1},bob)).status,400);
+ assert.equal((await post(path,{plan:'basic'},bob)).status,400);
+ assert.equal((await post(path,{plan:'pro'},{...bob,origin:'https://other.example'})).status,403);
+ assert.deepEqual(started,[]);
+ const response = await post(path,{plan:'pro'},{...bob,'x-user-id':'subject-alice'});
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{url:'https://checkout.stripe.com/c/pay/cs_test_fixture',mode:'test'});
+ assert.deepEqual(started,[{subject:'subject-bob',planId:'pro',amountCents:2900,currency:'usd'}]);
+});
+test('checkout rejects live mode and external redirects', async t => {
+ let session = {id:'cs_test_fixture',url:'https://other.example/pay',livemode:false};
+ const {post} = await setup(t,async()=>session);
+ const checkout = ()=>post('/api/account/test-checkout',{plan:'pro'},{cookie:'fixture=bob'});
+ assert.equal((await checkout()).status,503);
+ session = {id:'cs_live_fixture',url:'https://checkout.stripe.com/pay',livemode:true};
+ assert.equal((await checkout()).status,503);
 });
