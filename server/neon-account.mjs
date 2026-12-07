@@ -19,7 +19,7 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -66,6 +66,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (bindIdentity) await bindIdentity(data);
       const subscription = await loadSubscription(user.id);
       const plan = effectiveLaunchPlan(subscription);
       if (isCheckout) {
@@ -136,6 +137,13 @@ export async function installNeonAccount(env, server) {
   });
   db.on('error', () => {});
   server.once('close', () => { void db.end(); });
+  let bindIdentity;
+  try {
+    const { installAccountIdentity } = await import('./account-identity-startup.mjs');
+    bindIdentity = await installAccountIdentity(env, server, auth.href, database);
+  } catch {
+    console.warn('Sandbox account identity binding disabled: configuration unavailable');
+  }
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
   const assets = new Map([
     ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
@@ -145,7 +153,7 @@ export async function installNeonAccount(env, server) {
   return {
     origin: origin.origin,
     handle: createNeonAccount({
-      origin: origin.origin, assets,
+      origin: origin.origin, assets, bindIdentity,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
