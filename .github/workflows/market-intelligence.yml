@@ -1,0 +1,19 @@
+name: Market intelligence tests
+on:
+  push:
+    branches: ['commercial/market-intelligence-ui']
+  pull_request:
+    paths:
+      - 'market-intelligence.*'
+      - '.github/workflows/market-intelligence.yml'
+permissions:
+  contents: read
+jobs:
+  market:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test market-intelligence.test.mjs
