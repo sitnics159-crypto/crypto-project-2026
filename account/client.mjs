@@ -9,6 +9,9 @@ const status = document.querySelector('#status');
 const recoveryEmail = document.querySelector('#recovery-email');
 const recoveryPassword = document.querySelector('#recovery-password');
 const backToSignIn = document.querySelector('#back-to-signin');
+const checkout = document.querySelector('#test-checkout');
+const refreshPlan = document.querySelector('#refresh-plan');
+const paymentMode = document.querySelector('#payment-mode');
 let email = '';
 let recoveryAddress = '';
 
@@ -23,6 +26,9 @@ function closeRecovery() {
 }
 
 async function refresh() {
+  checkout.hidden = true;
+  refreshPlan.hidden = true;
+  paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
   const session = await auth.getSession();
   if (session.error) throw new Error();
   closeRecovery();
@@ -42,7 +48,15 @@ async function refresh() {
     return;
   }
   if (!response.ok) throw new Error();
-  status.textContent = 'Тариф: ' + result.plan;
+  status.textContent = 'Тариф: ' + (result.plan === 'pro' ? 'Professional' : result.plan);
+  refreshPlan.hidden = false;
+  if (result.plan === 'free' && result.testCheckout === true) {
+    checkout.hidden = false;
+    paymentMode.textContent = 'Stripe Sandbox: только тестовая оплата, без реальных списаний.';
+  }
+  if (result.plan === 'free' && new URLSearchParams(location.search).get('checkout') === 'success') {
+    status.textContent += '. Подтверждение оплаты ещё не получено. Обновите тариф.';
+  }
 }
 
 function run(operation) {
@@ -160,4 +174,17 @@ recoveryPassword.addEventListener('submit', event => {
     credentials.elements.password.focus();
   });
 });
+checkout.addEventListener('click', () => run(async () => {
+  if (checkout.hidden) return;
+  const response = await fetch('/api/account/test-checkout', {
+    method: 'POST', headers: {'content-type':'application/json'},
+    credentials:'same-origin', cache:'no-store', body:JSON.stringify({plan:'pro'})
+  });
+  if (!response.ok) throw new Error();
+  const result = await response.json();
+  const url = new URL(result.url);
+  if (result.mode !== 'test' || url.origin !== 'https://checkout.stripe.com' || url.username || url.password) throw new Error();
+  location.assign(url.href);
+}));
+refreshPlan.addEventListener('click', () => run(refresh));
 run(refresh);
