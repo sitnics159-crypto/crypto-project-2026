@@ -14,6 +14,16 @@ function diagnosticFailure(reason, ...args) {
 
 export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = Date.now, reserveStart } = {}) {
   let recentRequests = [];
+  const pending = new Map(), cache = new Map();
+  let cacheBytes = 0, providerRetryUntil = 0;
+  const maxCacheBytes = 2 * 1024 * 1024;
+  const clone = result => new Response(result.body, {status:result.status,headers:result.headers});
+  function remember(key,result){
+    const size=Buffer.byteLength(result.body);
+    if(size>maxCacheBytes)return;
+    while(cache.size>=64||cacheBytes+size>maxCacheBytes){const first=cache.keys().next().value;cacheBytes-=cache.get(first).size;cache.delete(first);}
+    cache.set(key,{result,size,until:now()+2000});cacheBytes+=size;
+  }
 
   return async function handle(request) {
     if (request.method !== 'GET') return failure(405, 'Method not allowed', { allow: 'GET' });
@@ -34,6 +44,24 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     if (input.pathname.endsWith('/token-transfers')) upstream.searchParams.set('type', 'ERC-20');
 
     if (!apiKey) return diagnosticFailure('NOT_CONFIGURED', 503, 'Data service is not configured');
+    upstream.searchParams.sort();
+    const key = upstream.href;
+    const cached = cache.get(key);
+    if(cached){if(cached.until>now())return clone(cached.result);cacheBytes-=cached.size;cache.delete(key);}
+    if(request.signal.aborted)return failure(502,'Request cancelled');
+    if(pending.has(key))return clone(await pending.get(key));
+    if(pending.size>=10)return failure(503,'Service busy',{'retry-after':'2'});
+    if(providerRetryUntil>now())return failure(429,'Provider rate limit reached',{'retry-after':String(Math.ceil((providerRetryUntil-now())/1000))});
+    const task=(async()=>{
+      const response=await load();
+      const result={body:await response.text(),status:response.status,headers:Object.fromEntries(response.headers)};
+      if(result.status===200)remember(key,result);
+      return result;
+    })();
+    pending.set(key,task);
+    try{return clone(await task);}finally{pending.delete(key);}
+
+    async function load(){
     if (reserveStart) {
       try {
         if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
@@ -49,7 +77,7 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     upstream.searchParams.set('apikey', apiKey);
 
     const deadline = AbortSignal.timeout(10000);
-    const signal = AbortSignal.any([request.signal, deadline]);
+    const signal = deadline;
     try {
       const response = await fetchUpstream(upstream, {
         headers: { accept: 'application/json' },
@@ -64,14 +92,16 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
         const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) : 1;
+        providerRetryUntil=Math.max(providerRetryUntil,now()+Math.min(seconds,3600)*1000);
         return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
       if (!response.ok) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
       const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
-        ? 'PROVIDER_TIMEOUT' : request.signal.aborted ? 'REQUEST_CANCELLED' : 'PROVIDER_RESPONSE_UNAVAILABLE';
+        ? 'PROVIDER_TIMEOUT' : 'PROVIDER_RESPONSE_UNAVAILABLE';
       return diagnosticFailure(reason, 502, 'Provider response unavailable');
+    }
     }
   };
 }
