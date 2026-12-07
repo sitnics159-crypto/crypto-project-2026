@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - 'server/coinmarketcap*.mjs'
+      - 'server/sepolia-http.mjs'
       - '.github/workflows/cmc-adapter.yml'
 permissions:
   contents: read
@@ -16,4 +17,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test server/coinmarketcap.test.mjs
+      - run: node --test server/coinmarketcap.test.mjs server/coinmarketcap-http.test.mjs
