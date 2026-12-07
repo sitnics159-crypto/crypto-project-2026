@@ -356,3 +356,40 @@ test('timed reservations retain one key and expiry on ten concurrent requests',{
   }finally{for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}}
  }finally{await pool.end();}
 });
+
+
+test('durable payment link binding rejects cross-order and cross-route reuse',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/044_stripe_payment_link_binding.sql',import.meta.url),'utf8'));
+  const issuer='https://link.example/auth';
+  const users=[];
+  for(const subject of ['link-a','link-b']){
+   const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+   await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,subject,user]);
+   users.push(user);
+  }
+  const clients=await Promise.all(Array.from({length:10},()=>pool.connect()));
+  try{
+   await Promise.all(clients.map(c=>c.query('SET ROLE stripe_checkout_worker')));
+   const reserve=async subject=>(await clients[0].query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,subject])).rows[0];
+   const a=await reserve('link-a'),b=await reserve('link-b');
+   const bind=(c,o,id,user=o.user_id)=>c.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4) AS link',[user,o.invoice_id,o.reservation_key,id]);
+   const results=await Promise.all(clients.map(c=>bind(c,a,'plink_fixtureA')));
+   assert.ok(results.every(r=>r.rows[0].link==='plink_fixtureA'));
+   await assert.rejects(bind(clients[0],a,'plink_fixtureB'),/reconciliation/);
+   await assert.rejects(bind(clients[0],a,'plink_fixtureA',b.user_id),/reconciliation/);
+   await assert.rejects(bind(clients[0],b,'plink_fixtureA'),/duplicate key/);
+   await assert.rejects(clients[0].query('SELECT commercial.record_account_stripe_test_session($1,$2,$3,$4)',[a.user_id,a.invoice_id,a.reservation_key,'cs_test_linkfixture']),/reconciliation/);
+   await clients[0].query('BEGIN');
+   try{await bind(clients[0],b,'plink_fixtureB');}finally{await clients[0].query('ROLLBACK');}
+   assert.equal((await pool.query('SELECT stripe_test_payment_link_id FROM commercial.checkout_attempts WHERE invoice_id=$1',[b.invoice_id])).rows[0].stripe_test_payment_link_id,null);
+   await assert.rejects(clients[0].query("UPDATE commercial.checkout_attempts SET stripe_test_payment_link_id='plink_forged'"),/permission denied/);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.checkout_attempts WHERE stripe_test_payment_link_id=$1',['plink_fixtureA'])).rows[0].n,1);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=ANY($1::uuid[])',[users])).rows[0].n,0);
+  }finally{for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}}
+ }finally{await pool.end();}
+});
