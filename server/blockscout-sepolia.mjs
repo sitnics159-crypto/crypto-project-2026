@@ -46,9 +46,9 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     if (!apiKey) return diagnosticFailure('NOT_CONFIGURED', 503, 'Data service is not configured');
     upstream.searchParams.sort();
     const key = upstream.href;
+    if(request.signal.aborted)return diagnosticFailure('REQUEST_CANCELLED',502,'Provider response unavailable');
     const cached = cache.get(key);
     if(cached){if(cached.until>now())return clone(cached.result);cacheBytes-=cached.size;cache.delete(key);}
-    if(request.signal.aborted)return failure(502,'Request cancelled');
     let entry=pending.get(key);
     if(entry?.controller.signal.aborted)return failure(503,'Service busy',{'retry-after':'2'});
     if(!entry){
