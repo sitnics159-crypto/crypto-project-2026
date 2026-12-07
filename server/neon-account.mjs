@@ -24,7 +24,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets }) {
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
     const asset = assets.get(pathname);
-    if (asset && request.method === 'GET' && !search) {
+    if (asset && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
     }
     const isSubscription = pathname === '/api/account/subscription';

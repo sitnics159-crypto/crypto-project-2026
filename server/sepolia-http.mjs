@@ -53,7 +53,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       await stripeRefund(incoming, outgoing);
       return;
     }
-    if (incoming.method === 'GET' && incoming.url === '/account' && !account?.handle) {
+    if (incoming.method === 'GET' && accountPath === '/account' && !account?.handle) {
       outgoing.writeHead(503, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
