@@ -20,3 +20,7 @@ jobs:
         run: python3 scripts/check-licenses.py --self-test
       - name: Compare lockfile to reviewed inventory
         run: python3 scripts/check-licenses.py
+      - name: Test open-core boundary checker
+        run: python3 scripts/check-open-core-boundaries.py --self-test
+      - name: Validate proposed open-core boundary
+        run: python3 scripts/check-open-core-boundaries.py
