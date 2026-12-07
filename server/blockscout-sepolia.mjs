@@ -49,19 +49,38 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     const cached = cache.get(key);
     if(cached){if(cached.until>now())return clone(cached.result);cacheBytes-=cached.size;cache.delete(key);}
     if(request.signal.aborted)return failure(502,'Request cancelled');
-    if(pending.has(key))return clone(await pending.get(key));
-    if(pending.size>=10)return failure(503,'Service busy',{'retry-after':'2'});
-    if(providerRetryUntil>now())return failure(429,'Provider rate limit reached',{'retry-after':String(Math.ceil((providerRetryUntil-now())/1000))});
-    const task=(async()=>{
-      const response=await load();
-      const result={body:await response.text(),status:response.status,headers:Object.fromEntries(response.headers)};
-      if(result.status===200)remember(key,result);
-      return result;
-    })();
-    pending.set(key,task);
-    try{return clone(await task);}finally{pending.delete(key);}
+    let entry=pending.get(key);
+    if(entry?.controller.signal.aborted)return failure(503,'Service busy',{'retry-after':'2'});
+    if(!entry){
+      if(pending.size>=10)return failure(503,'Service busy',{'retry-after':'2'});
+      if(providerRetryUntil>now())return failure(429,'Provider rate limit reached',{'retry-after':String(Math.ceil((providerRetryUntil-now())/1000))});
+      const controller=new AbortController();
+      entry={controller,waiters:0};
+      const current=entry;
+      pending.set(key,current);
+      current.task=Promise.resolve().then(async()=>{
+        const response=await load(controller.signal);
+        const result={body:await response.text(),status:response.status,headers:Object.fromEntries(response.headers)};
+        if(result.status===200&&!controller.signal.aborted)remember(key,result);
+        return result;
+      }).finally(()=>{if(pending.get(key)===current)pending.delete(key);});
+    }
+    entry.waiters++;
+    let abort;
+    try{
+      const cancelled=new Promise(resolve=>{
+        abort=()=>resolve(null);
+        request.signal.addEventListener('abort',abort,{once:true});
+        if(request.signal.aborted)abort();
+      });
+      const result=await Promise.race([entry.task,cancelled]);
+      return result?clone(result):failure(502,'Request cancelled');
+    }finally{
+      request.signal.removeEventListener('abort',abort);
+      if(--entry.waiters===0&&pending.get(key)===entry)entry.controller.abort();
+    }
 
-    async function load(){
+    async function load(sharedSignal){
     if (reserveStart) {
       try {
         if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
@@ -77,8 +96,9 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
     upstream.searchParams.set('apikey', apiKey);
 
     const deadline = AbortSignal.timeout(10000);
-    const signal = deadline;
+    const signal = AbortSignal.any([sharedSignal,deadline]);
     try {
+      signal.throwIfAborted();
       const response = await fetchUpstream(upstream, {
         headers: { accept: 'application/json' },
         redirect: 'error',
@@ -92,14 +112,14 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
         const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) : 1;
-        providerRetryUntil=Math.max(providerRetryUntil,now()+Math.min(seconds,3600)*1000);
+        providerRetryUntil=Math.max(providerRetryUntil,now()+seconds*1000);
         return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
       if (!response.ok) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
     } catch {
       const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
-        ? 'PROVIDER_TIMEOUT' : 'PROVIDER_RESPONSE_UNAVAILABLE';
+        ? 'PROVIDER_TIMEOUT' : sharedSignal.aborted ? 'REQUEST_CANCELLED' : 'PROVIDER_RESPONSE_UNAVAILABLE';
       return diagnosticFailure(reason, 502, 'Provider response unavailable');
     }
     }
