@@ -232,12 +232,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
   const account = {};
-  const server = createSepoliaHttpServer({ account, clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  let refundHandler;
+  const server = createSepoliaHttpServer({ account, stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   try {
     const { installNeonAccount } = await import('./neon-account.mjs');
     Object.assign(account, await installNeonAccount(process.env, server));
   } catch {
     console.warn('Neon account disabled: configuration or assets unavailable');
+  }
+  try {
+    const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
+    refundHandler = await installStripeRefundReceiver(process.env, server);
+  } catch {
+    console.warn('Stripe Sandbox refund receiver disabled: configuration unavailable');
   }
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
