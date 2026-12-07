@@ -15,7 +15,7 @@ export function checkoutStartupConfig(env,{authIssuer,accountDatabase,bindIdenti
 
 export async function verifyAccountCheckoutWorker(db){
  const {rows:[p]}=await db.query(`SELECT current_user AS role,
- has_function_privilege(current_user,'commercial.reserve_account_stripe_test_order(text,text)','EXECUTE') AS reserve_ok,
+ has_function_privilege(current_user,'commercial.reserve_timed_stripe_test_order(text,text)','EXECUTE') AS reserve_ok,
  has_function_privilege(current_user,'commercial.record_account_stripe_test_session(uuid,uuid,uuid,text)','EXECUTE') AS session_ok,
  has_function_privilege(current_user,'commercial.activate_stripe_test_receipt(uuid)','EXECUTE') AS activate_ok,
  has_any_column_privilege(current_user,'commercial.invoices','INSERT,UPDATE') AS invoice_write,
@@ -39,7 +39,7 @@ export async function installAccountCheckout(env,server,dependencies){
  db.on('error',()=>{});
  try{
   await verifyAccountCheckoutWorker(db);
-  const checkout=createAccountCheckoutWorker({db,issuer:config.issuer,enabled:true,secretKey:config.secretKey,priceId:config.priceId,origin:config.origin});
+  const checkout=createAccountCheckoutWorker({db,issuer:config.issuer,enabled:true,timed:true,secretKey:config.secretKey,priceId:config.priceId,origin:config.origin});
   server.once('close',()=>{void db.end();});
   return checkout;
  }catch(error){await db.end();throw error;}
