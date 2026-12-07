@@ -1,3 +1,4 @@
+import { fetchCmcQuotes } from './coinmarketcap.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
 import { createServer } from 'node:http';
@@ -34,6 +35,9 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
     try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
   };
   let active = 0;
+  let cmcCache, cmcPending, cmcNextAttempt = 0;
+  const cmcFetch = options.cmcFetch ?? fetchCmcQuotes;
+
   const allowClient = createClientRateGuard();
   const reserveStart = createNetworkStartLimits(options.now ?? Date.now);
   const handle = createBlockscoutHandler({ ...options, reserveStart: () => reserveStart('sepolia') });
@@ -121,6 +125,24 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       return;
     }
     const path = target?.split('?', 1)[0];
+    if (path === '/api/market/coinmarketcap') {
+      const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', vary: 'Origin' };
+      if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') headers['access-control-allow-origin'] = incoming.headers.origin;
+      try {
+        if (!cmcCache || Date.now() - cmcCache.time >= 300000) {
+          if (!cmcPending && Date.now() >= cmcNextAttempt) {
+            cmcNextAttempt = Date.now() + 60000;
+            cmcPending = Promise.resolve().then(() => cmcFetch()).then(data => { cmcCache = { data, time: Date.now() }; }).finally(() => { cmcPending = undefined; });
+          }
+          if (cmcPending) await cmcPending;
+          if (!cmcCache || Date.now() - cmcCache.time >= 300000) throw new Error('unavailable');
+        }
+        if (!outgoing.destroyed) outgoing.writeHead(200, headers).end(JSON.stringify(cmcCache.data));
+      } catch {
+        if (!outgoing.destroyed) outgoing.writeHead(503, { ...headers, 'retry-after': '60' }).end(JSON.stringify({ error: 'Market data temporarily unavailable' }));
+      }
+      return;
+    }
     if (path === '/healthz') {
       outgoing.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
