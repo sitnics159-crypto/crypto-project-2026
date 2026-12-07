@@ -1,6 +1,6 @@
 BEGIN;
 -- Explicit isolated Sandbox installation only.
-ALTER TABLE commercial.checkout_attempts ADD COLUMN IF NOT EXISTS stripe_test_expires_at bigint CHECK (stripe_test_expires_at > 0 AND provider='stripe');
+ALTER TABLE commercial.checkout_attempts ADD COLUMN IF NOT EXISTS stripe_test_expires_at bigint CHECK (stripe_test_expires_at IS NULL OR (stripe_test_expires_at > 0 AND provider='stripe'));
 CREATE OR REPLACE FUNCTION commercial.reserve_timed_stripe_test_order(p_issuer text, p_subject text)
  RETURNS TABLE(user_id uuid, invoice_id uuid, reservation_key uuid, session_expires_at bigint)
  LANGUAGE plpgsql
