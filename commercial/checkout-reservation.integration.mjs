@@ -285,3 +285,44 @@ test('restricted account checkout functions preserve one reservation and session
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[user])).rows[0].n,0);
  } finally {await pool.end();}
 });
+
+
+test('ten concurrent verified identity bindings on disposable PostgreSQL',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try {
+  const {readFile}=await import('node:fs/promises');
+  const {randomUUID}=await import('node:crypto');
+  const {createSandboxIdentityBinder}=await import('./sandbox-identity.mjs');
+  const issuer='https://ep-winter-wind-bgurmbsv.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
+  await pool.query('CREATE SCHEMA neon_auth');
+  await pool.query('CREATE TABLE neon_auth."user" (id uuid PRIMARY KEY,"emailVerified" boolean NOT NULL,banned boolean)');
+  const subjects=[randomUUID(),randomUUID(),randomUUID(),randomUUID()];
+  await pool.query('INSERT INTO neon_auth."user" VALUES ($1,true,false),($2,false,false),($3,true,true),($4,true,false)',subjects);
+  await pool.query(await readFile(new URL('./migrations/042_sandbox_verified_identity.sql',import.meta.url),'utf8'));
+  const clients=await Promise.all(Array.from({length:10},()=>pool.connect()));
+  try {
+   await Promise.all(clients.map(c=>c.query('SET ROLE stripe_checkout_worker')));
+   const session=id=>({user:{id,emailVerified:true},session:{userId:id}});
+   const bind=c=>createSandboxIdentityBinder({db:c,authIssuer:issuer,enabled:true});
+   const start=await pool.query('SELECT count(*)::int AS n FROM commercial.users');
+   const results=await Promise.all(clients.map(c=>bind(c)(session(subjects[0]))));
+   assert.equal(new Set(results).size,1);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.neon_identities WHERE issuer=$1 AND subject=$2',[issuer,subjects[0]])).rows[0].n,1);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.users')).rows[0].n,start.rows[0].n+1);
+   assert.equal(await bind(clients[0])(session(subjects[0])),results[0]);
+   for(const id of [subjects[1],subjects[2],randomUUID()])await assert.rejects(bind(clients[0])(session(id)),/Unverified sandbox identity/);
+   await assert.rejects(clients[0].query('SELECT commercial.bind_verified_sandbox_identity($1,$2)',['https://wrong.example/auth',subjects[0]]),/Invalid sandbox identity/);
+   await assert.rejects(clients[0].query('INSERT INTO commercial.users DEFAULT VALUES'),/permission denied/);
+   await assert.rejects(clients[0].query('UPDATE commercial.subscriptions SET status=\'active\''),/permission denied/);
+   await clients[0].query('BEGIN');
+   try {await bind(clients[0])(session(subjects[3]));} finally {await clients[0].query('ROLLBACK');}
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.neon_identities WHERE issuer=$1 AND subject=$2',[issuer,subjects[3]])).rows[0].n,0);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.users')).rows[0].n,start.rows[0].n+1);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[results[0]])).rows[0].n,0);
+  } finally {
+   for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}
+  }
+ } finally {await pool.end();}
+});
