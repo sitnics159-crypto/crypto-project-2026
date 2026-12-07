@@ -234,3 +234,54 @@ test('reserved account checkout reuses Stripe idempotency key and persisted test
   assert.equal(keys[0],'checkout-'+saved.rows[0].idempotency_key);
  } finally {await pool.end();}
 });
+
+test('restricted account checkout functions preserve one reservation and session', {timeout:30000}, async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try {
+  const {readFile}=await import('node:fs/promises');
+  const {createAccountCheckoutWorker}=await import('./account-checkout-worker.mjs');
+  await pool.query('CREATE ROLE stripe_checkout_worker NOLOGIN');
+  await pool.query('GRANT USAGE ON SCHEMA commercial TO stripe_checkout_worker');
+  await pool.query(await readFile(new URL('./migrations/041_account_stripe_test_worker.sql',import.meta.url),'utf8'));
+  // Run in a disposable CI database; do not alter the legacy catalog for other tests.
+  await pool.query("UPDATE commercial.plans SET price_cents=2900 WHERE id='pro'");
+  const issuer='https://sandbox.example/neondb/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES ($1,$2,$3)',[issuer,'worker-fixture',user]);
+  const db={async query(sql,args){
+   const client=await pool.connect();
+   try {
+    await client.query('SET ROLE stripe_checkout_worker');
+    return await client.query(sql,args);
+   } finally {
+    try {await client.query('RESET ROLE');client.release();}
+    catch {client.release(true);}
+   }
+  }};
+  await assert.rejects(db.query('INSERT INTO commercial.users DEFAULT VALUES'),/permission denied/);
+  await assert.rejects(db.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+  const keys=[];
+  const run=createAccountCheckoutWorker({db,issuer,enabled:true,secretKey:'sk_test_fixture',priceId:'price_fixture',origin:'https://example.com',fetcher:async(url,req)=>{
+   keys.push(req.headers['Idempotency-Key']);
+   return {ok:true,json:async()=>({id:'cs_test_workerfixture',livemode:false,url:'https://checkout.stripe.com/c/pay/cs_test_workerfixture'})};
+  }});
+  const input={subject:'worker-fixture',planId:'pro',amountCents:2900,currency:'usd'};
+  await assert.rejects(run({...input,subject:'unknown'}),/Unbound account/);
+  assert.equal(keys.length,0);
+  const sessions=await Promise.all(Array.from({length:10},()=>run(input)));
+  assert.ok(sessions.every(s=>s.id==='cs_test_workerfixture'));
+  assert.equal(new Set(keys).size,1);
+  const saved=await pool.query('SELECT i.id,i.amount_cents,a.idempotency_key,a.stripe_test_session_id FROM commercial.invoices i JOIN commercial.checkout_attempts a ON a.invoice_id=i.id WHERE i.user_id=$1',[user]);
+  assert.equal(saved.rowCount,1);
+  const row=saved.rows[0];
+  assert.equal(row.amount_cents,2900);
+  assert.equal(keys[0],'checkout-'+row.idempotency_key);
+  assert.equal(row.stripe_test_session_id,'cs_test_workerfixture');
+  for(const id of ['cs_live_fixture','cs_test_otherfixture']){
+   await assert.rejects(db.query('SELECT commercial.record_account_stripe_test_session($1,$2,$3,$4)',[user,row.id,row.idempotency_key,id]));
+  }
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[user])).rows[0].n,0);
+ } finally {await pool.end();}
+});
