@@ -108,7 +108,7 @@ export function createSubscriptionReader(db, issuer) {
   };
 }
 
-export async function installNeonAccount(env, server) {
+export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') return;
   const origin = new URL(env.COMMERCIAL_ACCOUNT_ORIGIN);
   const auth = new URL(env.NEON_AUTH_BASE_URL);
@@ -144,6 +144,13 @@ export async function installNeonAccount(env, server) {
   } catch {
     console.warn('Sandbox account identity binding disabled: configuration unavailable');
   }
+  let startTestCheckout;
+  try {
+    const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
+    startTestCheckout=await installAccountCheckout(env,server,{authIssuer:auth.href,accountDatabase:database,bindIdentity,webhookReady});
+  } catch {
+    console.warn('Sandbox account checkout disabled: configuration unavailable');
+  }
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
   const assets = new Map([
     ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
@@ -153,7 +160,7 @@ export async function installNeonAccount(env, server) {
   return {
     origin: origin.origin,
     handle: createNeonAccount({
-      origin: origin.origin, assets, bindIdentity,
+      origin: origin.origin, assets, bindIdentity, startTestCheckout,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),

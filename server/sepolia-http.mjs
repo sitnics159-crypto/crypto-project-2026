@@ -243,12 +243,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let refundHandler, checkoutHandler;
   const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   try {
-    const { installNeonAccount } = await import('./neon-account.mjs');
-    Object.assign(account, await installNeonAccount(process.env, server));
-  } catch {
-    console.warn('Neon account disabled: configuration or assets unavailable');
-  }
-  try {
     const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
     refundHandler = await installStripeRefundReceiver(process.env, server);
   } catch {
@@ -260,6 +254,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (checkoutHandler) console.log('Stripe Sandbox checkout receiver ready');
   } catch {
     console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
+  }
+  try {
+    const { installNeonAccount } = await import('./neon-account.mjs');
+    Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
+  } catch {
+    console.warn('Neon account disabled: configuration or assets unavailable');
   }
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
