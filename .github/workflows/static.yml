@@ -38,6 +38,7 @@ jobs:
           install -m 644 token-balances.mjs "${RUNNER_TEMP}/pages-site/token-balances.mjs"
           install -m 644 i18n.mjs "${RUNNER_TEMP}/pages-site/i18n.mjs"
           install -m 644 mainnet.html mainnet.mjs insight-report.mjs "${RUNNER_TEMP}/pages-site/"
+          install -m 644 market-intelligence.html market-intelligence.css market-intelligence.mjs "${RUNNER_TEMP}/pages-site/"
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
@@ -84,7 +85,7 @@ jobs:
           actual_dir="$(mktemp -d)"
           for attempt in {1..10}; do
             matched=true
-            for file in index.html token-balances.mjs i18n.mjs legal.html; do
+            for file in index.html token-balances.mjs i18n.mjs legal.html market-intelligence.html market-intelligence.css market-intelligence.mjs; do
               if ! curl --fail --silent --show-error --max-time 15 \
                 -o "$actual_dir/$file" \
                 "${PAGE_URL%/}/$file?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt" ||
