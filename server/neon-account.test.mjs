@@ -182,3 +182,24 @@ test('password recovery accepts only same-origin posts on its two managed endpoi
   ]);
   assert.deepEqual(reads, []);
 });
+
+test('refund shortens paid term without revoking earlier paid access in the same session', async t => {
+  const { post, subscription, setSubscription, reads } = await setup(t);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  const now = Date.now();
+  const row = { plan: 'pro', status: 'active', starts_at: new Date(now - 60*86400000), ends_at: new Date(now + 31*86400000) };
+  const expectPlan = async plan => {
+    const response = await subscription('alice');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { plan });
+  };
+  setSubscription(row);
+  await expectPlan('pro');
+  setSubscription({ ...row, ends_at: new Date(now + 86400000) });
+  await expectPlan('pro');
+  setSubscription({ ...row, ends_at: new Date(now - 1000) });
+  await expectPlan('free');
+  assert.deepEqual(reads.map(([, subject]) => subject), Array(3).fill('subject-alice'));
+});
