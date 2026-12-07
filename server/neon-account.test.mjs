@@ -27,7 +27,7 @@ async function setup(t) {
     }
   }, 'https://configured-provider.example/neondb/auth');
   const account = createNeonAccount({
-    origin, assets: new Map(), loadSubscription,
+    origin, assets: new Map([['/account', { body: '<h1>Account fixture</h1>', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }], ['/account.js', { body: '/* fixture */', headers: { 'content-type': 'text/javascript' } }]]), loadSubscription,
     async proxy(request, path) {
       calls.push({ path, url: request.url, authorization: request.headers.get('authorization') });
       if (path === 'email-otp/request-password-reset') return Response.json({ success: true });
@@ -153,6 +153,9 @@ test('disabled account explains its status and keeps its API unavailable', async
   await once(server, 'listening');
   t.after(() => new Promise(resolve => server.close(resolve)));
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const tracked = await fetch(origin + '/account?utm_source=chatgpt.com');
+  assert.equal(tracked.status, 503);
+  assert.match(await tracked.text(), /Аккаунт пока недоступен/);
   const page = await fetch(origin + '/account');
   assert.equal(page.status, 503);
   assert.equal(page.headers.get('cache-control'), 'no-store');
@@ -202,4 +205,21 @@ test('refund shortens paid term without revoking earlier paid access in the same
   setSubscription({ ...row, ends_at: new Date(now - 1000) });
   await expectPlan('free');
   assert.deepEqual(reads.map(([, subject]) => subject), Array(3).fill('subject-alice'));
+});
+
+
+test('account landing accepts tracking queries without relaxing API or script routes', async t => {
+  const { request, calls, reads } = await setup(t);
+  for (const path of ['/account', '/account?utm_source=chatgpt.com', '/account?utm_source=chatgpt.com&utm_medium=referral']) {
+    const page = await request(path);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    assert.match(await page.text(), /Account fixture/);
+  }
+  assert.equal((await request('/account.js?utm_source=chatgpt.com')).status, 404);
+  assert.equal((await request('/api/auth/get-session?utm_source=chatgpt.com')).status, 404);
+  assert.equal((await request('/api/account/subscription?utm_source=chatgpt.com')).status, 404);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(reads, []);
 });
