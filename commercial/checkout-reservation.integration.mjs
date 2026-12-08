@@ -393,3 +393,48 @@ test('durable payment link binding rejects cross-order and cross-route reuse',{t
   }finally{for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}}
  }finally{await pool.end();}
 });
+
+
+test('restricted Payment Link session binding is idempotent and fails closed',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/045_stripe_payment_link_session.sql',import.meta.url),'utf8'));
+  const issuer='https://session-link.example/auth';
+  const orders=[];
+  for(const subject of ['session-a','session-b']){
+   const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+   await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,subject,user]);
+   const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,subject])).rows[0];
+   o.link='plink_'+subject.replace('-','');
+   await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[o.user_id,o.invoice_id,o.reservation_key,o.link]);
+   orders.push(o);
+  }
+  const [a,b]=orders;
+  const bind=(db,o,session,link=o.link,user=o.user_id)=>db.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5) AS session',[user,o.invoice_id,o.reservation_key,link,session]);
+  const worker=await pool.connect();
+  try{
+   await worker.query('SET ROLE stripe_checkout_worker');
+   await assert.rejects(bind(worker,a,'cs_test_link045'),/permission denied/);
+  }finally{try{await worker.query('RESET ROLE');worker.release();}catch{worker.release(true);}}
+  const results=await Promise.all(Array.from({length:10},()=>bind(pool,a,'cs_test_link045')));
+  assert.ok(results.every(r=>r.rows[0].session==='cs_test_link045'));
+  await assert.rejects(bind(pool,a,'cs_test_replacement'),/reconciliation/);
+  await assert.rejects(bind(pool,a,'cs_test_link045',b.link),/reconciliation/);
+  await assert.rejects(bind(pool,a,'cs_test_link045',a.link,b.user_id),/reconciliation/);
+  await assert.rejects(bind(pool,b,'cs_test_link045'),/duplicate key/);
+  await assert.rejects(bind(pool,b,'cs_live_invalid'),/Invalid test link session/);
+  const client=await pool.connect();
+  try{
+   await client.query('BEGIN');
+   try{await bind(client,b,'cs_test_link045B');}finally{await client.query('ROLLBACK');}
+  }finally{client.release();}
+  assert.equal((await pool.query('SELECT stripe_test_session_id FROM commercial.checkout_attempts WHERE invoice_id=$1',[b.invoice_id])).rows[0].stripe_test_session_id,null);
+  await pool.query('UPDATE commercial.checkout_attempts SET stripe_test_expires_at=1 WHERE invoice_id=$1',[b.invoice_id]);
+  await assert.rejects(bind(pool,b,'cs_test_link045B'),/reconciliation/);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=ANY($1::uuid[])',[[a.user_id,b.user_id]])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=ANY($1::uuid[])',[[a.invoice_id,b.invoice_id]])).rows[0].n,0);
+ }finally{await pool.end();}
+});
