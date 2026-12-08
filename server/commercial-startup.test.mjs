@@ -115,7 +115,7 @@ test('Paynet fixture runtime refuses primary database and excessive privileges',
  assert.ok(paynetFixtureConfig(env));
  assert.throws(()=>paynetFixtureConfig({...env,DATABASE_URL:env.PAYNET_FIXTURE_DATABASE_URL}));
  assert.throws(()=>paynetFixtureConfig({...env,PAYNET_FIXTURE_DATABASE_URL:env.PAYNET_FIXTURE_DATABASE_URL.replace('paynet_fixture_service','owner')}));
- const valid={identity:true,member:true,reserve_ok:true,record_ok:true,elevated:false,direct_access:false,other_definer:false};
+ const valid={identity:true,member:true,reserve_ok:true,record_ok:true,reconcile_ok:true,elevated:false,direct_access:false,other_definer:false};
  assert.equal(await verifyPaynetFixtureRole({query:async()=>({rows:[valid]})}),true);
  for(const key of Object.keys(valid))assert.equal(await verifyPaynetFixtureRole({query:async()=>({rows:[{...valid,[key]:!valid[key]}]})}),false);
  let queries=0,closed=0;const events=[];
