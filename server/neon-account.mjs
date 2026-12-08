@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
+import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 
 const routes = new Map([
@@ -100,12 +101,22 @@ export function createSubscriptionReader(db, issuer) {
       FROM commercial.neon_identities AS i
       JOIN commercial.subscriptions AS s ON s.user_id = i.user_id
       WHERE i.issuer = $1 AND i.subject = $2 AND s.status = 'active'
+      LIMIT 2
     `, [issuer, subject]);
+    // An ambiguous or corrupt record is not equivalent to an unpaid account.
+    // Reject checkout as well as plan display until authoritative data is available.
+    if (!Array.isArray(rows) || rows.length > 1) throw new Error('Invalid subscription result');
+    if (rows.length === 0) return undefined;
     const row = rows[0];
-    return row && {
-      plan: row.plan, status: row.status,
-      startsAtMs: row.starts_at.getTime(), endsAtMs: row.ends_at.getTime()
-    };
+    const startsAtMs = row?.starts_at instanceof Date ? row.starts_at.getTime() : NaN;
+    const endsAtMs = row?.ends_at instanceof Date ? row.ends_at.getTime() : NaN;
+    if (row?.status !== 'active' || typeof row.plan !== 'string' ||
+        !Object.hasOwn(LAUNCH_CATALOG, row.plan) ||
+        !Number.isSafeInteger(startsAtMs) || !Number.isSafeInteger(endsAtMs) ||
+        startsAtMs < 0 || endsAtMs <= startsAtMs) {
+      throw new Error('Invalid subscription record');
+    }
+    return { plan: row.plan, status: row.status, startsAtMs, endsAtMs };
   };
 }
 
