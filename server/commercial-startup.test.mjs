@@ -39,3 +39,36 @@ test('commercial startup without configured credentials does not launch workers 
   assert.equal(r.stderr, '');
   assert.deepEqual(JSON.parse(r.stdout.trim()), {event:'nonce_maintenance_config',modeEnabled:false,urlPresent:false});
 });
+
+test('Stripe recovery runtime requires explicit Sandbox mode and isolated credentials',async()=>{
+ const {stripeRecoveryConfig}=await import('./stripe-link-recovery-startup.mjs');
+ const env={STRIPE_LINK_RECOVERY_MODE:'sandbox',STRIPE_LINK_RECOVERY_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_LINK_RECOVERY_DATABASE_URL:'postgres://verification:fixture@isolated.example/db',STRIPE_LINK_ACTIVATION_DATABASE_URL:'postgres://activation:fixture@isolated.example/db',DATABASE_URL:'postgres://primary:fixture@primary.example/db'};
+ assert.equal(stripeRecoveryConfig({}),null);
+ assert.ok(stripeRecoveryConfig(env));
+ assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_LINK_RECOVERY_TEST_SECRET_KEY:'sk_live_fixture'}));
+ assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_LINK_ACTIVATION_DATABASE_URL:env.STRIPE_LINK_RECOVERY_DATABASE_URL}));
+ assert.throws(()=>stripeRecoveryConfig({...env,DATABASE_URL:'postgres://primary:fixture@isolated-pooler.example/db'}));
+ assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_LINK_ACTIVATION_DATABASE_URL:'postgres://activation:fixture@other.example/db'}));
+});
+test('Stripe worker role verification fails closed on excessive permissions',async()=>{
+ const {verifyStripeWorkerRole}=await import('./stripe-link-recovery-startup.mjs');
+ const valid={member:true,other:false,allowed:true,denied:false,elevated:false,direct_access:false};
+ for(const kind of ['recovery','activation']){
+  assert.equal(await verifyStripeWorkerRole({query:async()=>({rows:[valid]})},kind),true);
+  for(const patch of [{member:false},{other:true},{allowed:false},{denied:true},{elevated:true},{direct_access:true}])
+   assert.equal(await verifyStripeWorkerRole({query:async()=>({rows:[{...valid,...patch}]})},kind),false);
+ }
+});
+test('Stripe startup remains disabled or closes pools on failed role probe',async()=>{
+ const {startStripeLinkRecoveryRuntime}=await import('./stripe-link-recovery-startup.mjs');
+ const {EventEmitter}=await import('node:events');
+ const server=new EventEmitter(),events=[];let opened=0,closed=0;
+ const poolFactory=()=>{opened++;return {query:async()=>({rows:[{member:false}]}),end:async()=>{closed++;}}};
+ await startStripeLinkRecoveryRuntime(server,{env:{},poolFactory,log:e=>events.push(e)});
+ assert.equal(opened,0);
+ await startStripeLinkRecoveryRuntime(server,{env:{STRIPE_LINK_RECOVERY_MODE:'sandbox',STRIPE_LINK_RECOVERY_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_LINK_RECOVERY_DATABASE_URL:'postgres://verification:fixture@isolated.example/db',STRIPE_LINK_ACTIVATION_DATABASE_URL:'postgres://activation:fixture@isolated.example/db'},poolFactory,log:e=>events.push(e)});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(opened,2);assert.equal(closed,2);
+ assert.equal(server.listenerCount('close'),0);
+ assert.deepEqual(events,[{event:'stripe_link_recovery_unavailable'}]);
+});
