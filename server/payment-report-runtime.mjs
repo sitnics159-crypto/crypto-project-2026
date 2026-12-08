@@ -27,10 +27,31 @@ export async function readPaymentReport(db){
   return {action:attention?'attention':'reported',stripe_currency:'USD',paynet_currency:'EUR',...Object.fromEntries(fields.map(k=>[k,r[k]]))};
  }catch{return {action:'unavailable'};}
 }
+// In-memory alert transitions only; no writes or external notification claims.
+export function createPaymentReportAlerts(log){
+ let previous=null;
+ return result=>{
+  const codes=[];
+  if(result.action==='unavailable')codes.push('report_unavailable');
+  else if(result.action==='reconcile')codes.push('report_invalid');
+  else if(result.action==='attention'){
+   const keys=['stripe_ledger_mismatches','stripe_unactivated_receipts','stripe_recovery_pending','stripe_recovery_review','stripe_cancel_pending','stripe_cancel_review','paynet_pending','paynet_expired','paynet_invalid','paynet_review_open','paynet_review_unchecked'];
+   for(const k of keys)if(typeof result[k]==='string'&&/^[0-9]{1,30}$/.test(result[k])&&BigInt(result[k])>0n)codes.push(k);
+   if(!codes.length)codes.push('report_attention');
+  }else if(result.action!=='reported')codes.push('report_invalid');
+  const signature=codes.join(',');
+  if(signature===previous)return;
+  const hadIssue=previous!==null&&previous!=='';
+  previous=signature;
+  if(codes.length)log({event:'payment_report_alert',mode:'sandbox',severity:codes.some(k=>['report_unavailable','report_invalid','stripe_ledger_mismatches','paynet_invalid'].includes(k))?'error':'warning',codes});
+  else if(hadIssue)log({event:'payment_report_recovered',mode:'sandbox'});
+ };
+}
 export async function startPaymentReportRuntime(server,{env=process.env,poolFactory,log=e=>console.log(JSON.stringify(e)),schedule=setTimeout,cancel=clearTimeout,intervalMs=900000}={}){
  let url;try{url=paymentReportConfig(env);}catch{log({event:'payment_report_unavailable'});return;}
  if(!url)return;
  if(!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'payment_report_unavailable'});return;}
+ const alert=createPaymentReportAlerts(log);
  let stopped=false,timer,inflight;
  const stop=()=>{stopped=true;if(timer!==undefined)cancel(timer);};
  server.once('close',stop);
@@ -45,8 +66,8 @@ export async function startPaymentReportRuntime(server,{env=process.env,poolFact
     if(!await verifyPaymentReportRole(db))throw Error('Unsafe report role');
     if(stopped)return;
     const result=await readPaymentReport(db);
-    if(!stopped)log({event:'payment_report_batch',mode:'sandbox',...result});
-   }catch{if(!stopped)log({event:'payment_report_unavailable'});}
+    if(!stopped){alert(result);log({event:'payment_report_batch',mode:'sandbox',...result});}
+   }catch{if(!stopped){alert({action:'unavailable'});log({event:'payment_report_unavailable'});}}
    finally{if(db)try{await db.end();}catch{if(!stopped)log({event:'payment_report_close_failed'});}}
   })().finally(()=>{inflight=undefined;if(!stopped){timer=schedule(tick,intervalMs);timer?.unref?.();}});
   return inflight;
