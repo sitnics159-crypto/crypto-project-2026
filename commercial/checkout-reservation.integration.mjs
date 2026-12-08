@@ -929,3 +929,36 @@ test('Paynet fixture review records expired cases once, with bounded collection 
   assert.deepEqual(await snapshot(),before);
  }finally{await pool.end();}
 });
+
+test('Paynet review recheck preserves history and recognizes late recorded valid fixture evidence',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/059_paynet_fixture_review_recheck.sql',import.meta.url),'utf8'));
+  const snapshot=async()=> (await pool.query("SELECT (SELECT count(*) FROM commercial.test_ledger) AS ledger,(SELECT count(*) FROM commercial.test_activations) AS activations,(SELECT count(*) FROM commercial.test_payments) AS payments,(SELECT count(*) FROM commercial.subscriptions) AS subscriptions")).rows[0];
+  const before=await snapshot();
+  const recheck='SELECT * FROM commercial.recheck_paynet_fixture_review($1)';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE paynet_fixture_recheck_worker');
+   await assert.rejects(c.query(recheck,[101]),/invalid recheck limit/);
+   await assert.rejects(c.query('SELECT * FROM commercial.paynet_fixture_review_checks'),/permission denied/);
+   await assert.rejects(c.query('SELECT * FROM commercial.collect_paynet_fixture_review(100)'),/permission denied/);
+   await assert.rejects(c.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+   assert.deepEqual((await c.query(recheck,[1])).rows[0],{checked_cases:'1',matched_cases:'0',open_cases:'1'});
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  const concurrent=await Promise.all(Array.from({length:6},()=>pool.query(recheck,[100])));
+  assert.equal(concurrent.reduce((n,r)=>n+Number(r.rows[0].checked_cases),0),2);
+  assert.deepEqual((await pool.query(recheck,[100])).rows[0],{checked_cases:'0',matched_cases:'0',open_cases:'0'});
+  const o=(await pool.query("SELECT o.invoice_id,o.reservation_key,o.amount_cents,o.currency,(o.created_at+interval '1 second')::text AS paid FROM commercial.paynet_fixture_orders o JOIN commercial.paynet_fixture_review v USING(invoice_id) WHERE v.reason='expired_unpaid' ORDER BY o.invoice_id LIMIT 1")).rows[0];
+  assert.equal((await pool.query('SELECT commercial.record_paynet_fixture($1,$2,$3,$4,$5,$6,$7) AS action',[o.invoice_id,o.reservation_key,'fixture_payment059','fixture_event059',o.amount_cents,o.currency,o.paid])).rows[0].action,'fixture_recorded');
+  // Advance fixture history only in disposable CI to simulate elapsed time.
+  await pool.query("UPDATE commercial.paynet_fixture_review_checks SET checked_at=checked_at-interval '16 minutes'");
+  assert.deepEqual((await pool.query(recheck,[100])).rows[0],{checked_cases:'3',matched_cases:'1',open_cases:'2'});
+  assert.equal((await pool.query('SELECT count(*) AS n FROM commercial.paynet_fixture_review_checks')).rows[0].n,'6');
+  assert.deepEqual(await snapshot(),before);
+ }finally{await pool.end();}
+});
