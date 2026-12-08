@@ -438,3 +438,38 @@ test('restricted Payment Link session binding is idempotent and fails closed',{t
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=ANY($1::uuid[])',[[a.invoice_id,b.invoice_id]])).rows[0].n,0);
  }finally{await pool.end();}
 });
+
+test('dedicated Stripe API verification role only reads and binds reserved link orders',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:4,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/046_stripe_link_verification_worker.sql',import.meta.url),'utf8'));
+  const issuer='https://verify-link.example/auth',subject='verify-worker';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,subject,user]);
+  const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,subject])).rows[0];
+  await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[o.user_id,o.invoice_id,o.reservation_key,'plink_verify046']);
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_verification_worker');
+   const r=await c.query('SELECT * FROM commercial.read_stripe_test_link_order($1)',[o.invoice_id]);
+   assert.equal(r.rows.length,1);
+   assert.equal(r.rows[0].user_id,user);
+   assert.equal(r.rows[0].payment_link_id,'plink_verify046');
+   assert.ok(Number(r.rows[0].created_at)<Number(r.rows[0].expires_at));
+   await assert.rejects(c.query('SELECT * FROM commercial.invoices'),/permission denied/);
+   await assert.rejects(c.query('SELECT * FROM commercial.test_payments'),/permission denied/);
+   await assert.rejects(c.query('UPDATE commercial.checkout_attempts SET stripe_test_session_id=NULL'),/permission denied/);
+   await assert.rejects(c.query('SELECT commercial.activate_test_payment($1)',[o.invoice_id]),/permission denied/);
+   const bind=()=>c.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5) AS session',[user,o.invoice_id,o.reservation_key,'plink_verify046','cs_test_verify046']);
+   assert.equal((await bind()).rows[0].session,'cs_test_verify046');
+   assert.equal((await bind()).rows[0].session,'cs_test_verify046');
+   await c.query('RESET ROLE');
+   await c.query('SET ROLE stripe_checkout_worker');
+   await assert.rejects(c.query('SELECT * FROM commercial.read_stripe_test_link_order($1)',[o.invoice_id]),/permission denied/);
+  }finally{try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[o.invoice_id])).rows[0].n,0);
+ }finally{await pool.end();}
+});
