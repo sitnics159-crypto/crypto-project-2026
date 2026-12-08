@@ -123,3 +123,50 @@ test('Paynet fixture runtime refuses primary database and excessive privileges',
  assert.equal(queries,1);assert.equal(closed,1);
  assert.deepEqual(events,[{event:'paynet_fixture_ready',mode:'offline_fixture'}]);
 });
+
+test('Paynet periodic reconciliation gates startup and recovers from connection outage without overlapping cycles',async()=>{
+ const {startPaynetFixtureReconciliation}=await import('./paynet-fixture-reconciliation-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_RECONCILE_MODE:'offline_fixture'};
+ const server=new EventEmitter(),events=[],timers=[];
+ let opens=0,closes=0;
+ const schedule=(fn,ms)=>{const timer={fn,ms,cancelled:false,unref(){}};timers.push(timer);return timer;};
+ const cancel=t=>{t.cancelled=true;};
+ const openRuntime=async()=>{opens++;if(opens===1)throw Error('database offline');return {reconcile:async()=>({action:'reported',total_orders:'1',matched_orders:'1',pending_orders:'0',expired_orders:'0',invalid_orders:'0',matched_cents:'2900'}),close:async()=>{closes++;}};};
+ const opts={openRuntime,schedule,cancel,log:e=>events.push(e)};
+ await startPaynetFixtureReconciliation(server,{...opts,env:{}});
+ await startPaynetFixtureReconciliation(server,{...opts,env:{...env,PAYNET_FIXTURE_RECONCILE_MODE:'live'}});
+ assert.equal(timers.length,0);
+ const runtime=await startPaynetFixtureReconciliation(server,{...opts,env});
+ assert.equal(timers[0].ms,0);
+ await timers[0].fn();
+ assert.equal(events.at(-1).event,'paynet_fixture_reconcile_unavailable');
+ assert.equal(timers[1].ms,900000);
+ await timers[1].fn();
+ assert.equal(opens,2);assert.equal(closes,1);
+ assert.equal(events.at(-1).event,'paynet_fixture_reconcile_batch');
+ assert.equal(events.at(-1).matched_cents,'2900');
+ assert.equal(timers.length,3);
+ await runtime.stop();
+ assert.equal(timers[2].cancelled,true);
+ await timers[2].fn();
+ assert.equal(opens,2);assert.equal(server.listenerCount('close'),0);
+});
+test('Paynet reconciliation closes in-flight database after server shutdown without publishing stale data',async()=>{
+ const {startPaynetFixtureReconciliation}=await import('./paynet-fixture-reconciliation-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const server=new EventEmitter(),events=[],timers=[];
+ let finish,closed=0;
+ const pending=new Promise(resolve=>{finish=resolve;});
+ const runtime=await startPaynetFixtureReconciliation(server,{
+ env:{PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_RECONCILE_MODE:'offline_fixture'},
+ schedule:(fn,ms)=>{timers.push(fn);return {unref(){}};},cancel:()=>{},log:e=>events.push(e),
+ openRuntime:async()=>({reconcile:()=>pending,close:async()=>{closed++;}})
+ });
+ const active=timers[0]();await Promise.resolve();
+ server.emit('close');
+ finish({action:'reported',total_orders:'0',matched_orders:'0',pending_orders:'0',expired_orders:'0',invalid_orders:'0',matched_cents:'0'});
+ await active;await runtime.stop();
+ assert.equal(closed,1);assert.equal(timers.length,1);
+ assert.equal(events.some(e=>e.event==='paynet_fixture_reconcile_batch'),false);
+});
