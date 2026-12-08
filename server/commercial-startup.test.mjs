@@ -282,3 +282,33 @@ test('Payment report alerts deduplicate incident transitions and emit recovery w
  alert({action:'attention',paynet_review_open:'1'});assert.equal(events.length,6);
  assert.equal(JSON.stringify(events).includes('private'),false);
 });
+
+test('Persistent sandbox incident writer checks privileges and retries observations across connections',async()=>{
+ const {paymentIncidentConfig,verifyPaymentIncidentRole,persistPaymentIncident}=await import('./payment-incident-runtime.mjs');
+ const env={PAYMENT_REPORT_MODE:'sandbox',PAYMENT_INCIDENT_MODE:'sandbox',PAYMENT_INCIDENT_DATABASE_URL:'postgres://payment_incident_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(paymentIncidentConfig({}),null);
+ assert.equal(paymentIncidentConfig({...env,PAYMENT_INCIDENT_MODE:'live'}),null);
+ assert.ok(paymentIncidentConfig(env));
+ assert.throws(()=>paymentIncidentConfig({...env,DATABASE_URL:env.PAYMENT_INCIDENT_DATABASE_URL}));
+ const role={identity:true,member:true,record_ok:true,read_ok:true,elevated:false,direct_access:false,other_definer:false};
+ for(const key of Object.keys(role))assert.equal(await verifyPaymentIncidentRole({query:async()=>({rows:[{...role,[key]:!role[key]}]})}),false);
+ let opened=0,closed=0,prior=null,id=0;
+ const events=[];
+ const poolFactory=()=>{opened++;return {query:async(sql,args)=>{
+  if(sql.includes('current_user'))return {rows:[role]};
+  assert.equal(sql,'SELECT * FROM commercial.record_payment_report_incident($1::text[])');
+  if(opened===1)throw Error('offline');
+  const signature=args[0].join(',');
+  const action=signature===prior?'unchanged':signature?'alert':'recovered';
+  if(action!=='unchanged'){prior=signature;id++;}
+  return {rows:[{action,incident_id:String(id)}]};
+ },end:async()=>{closed++;}};};
+ const persist=codes=>persistPaymentIncident(codes,{env,poolFactory,log:e=>events.push(e)});
+ assert.equal(await persist(['report_unavailable']),'unavailable');
+ assert.equal(await persist(['report_unavailable']),'alert');
+ assert.equal(await persist(['report_unavailable']),'unchanged');
+ assert.equal(await persist([]),'recovered');
+ assert.equal(opened,4);assert.equal(closed,4);
+ assert.equal(events[0].event,'payment_incident_unavailable');
+ assert.equal(events.at(-1).action,'recovered');
+});
