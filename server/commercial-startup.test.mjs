@@ -264,3 +264,21 @@ test('Unified sandbox report retries outage and closes each connection',async()=
  await runtime.stop();assert.equal(timers[2].cancelled,true);
  await timers[2].fn();assert.equal(opened,2);
 });
+
+test('Payment report alerts deduplicate incident transitions and emit recovery without leaking data',async()=>{
+ const {createPaymentReportAlerts}=await import('./payment-report-runtime.mjs');
+ const events=[],alert=createPaymentReportAlerts(e=>events.push(e));
+ alert({action:'reported'});assert.equal(events.length,0);
+ alert({action:'attention',stripe_ledger_mismatches:'1',secret:'private'});
+ alert({action:'attention',stripe_ledger_mismatches:'2'});
+ assert.deepEqual(events,[{event:'payment_report_alert',mode:'sandbox',severity:'error',codes:['stripe_ledger_mismatches']}]);
+ alert({action:'attention',paynet_pending:'1'});
+ assert.equal(events.at(-1).severity,'warning');
+ alert({action:'unavailable'});alert({action:'unavailable'});
+ assert.equal(events.length,3);assert.deepEqual(events.at(-1).codes,['report_unavailable']);
+ alert({action:'reconcile'});assert.deepEqual(events.at(-1).codes,['report_invalid']);
+ alert({action:'reported'});alert({action:'reported'});
+ assert.equal(events.length,5);assert.deepEqual(events.at(-1),{event:'payment_report_recovered',mode:'sandbox'});
+ alert({action:'attention',paynet_review_open:'1'});assert.equal(events.length,6);
+ assert.equal(JSON.stringify(events).includes('private'),false);
+});
