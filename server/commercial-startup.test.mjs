@@ -199,3 +199,33 @@ test('Paynet review resumes after outage and stops scheduling on shutdown',async
  await runtime.stop();assert.equal(timers[2].cancelled,true);
  await timers[2].fn();assert.equal(opened,2);
 });
+
+test('Paynet recheck rejects unsafe roles and inconsistent counts',async()=>{
+ const {paynetRecheckConfig,verifyPaynetRecheckRole,recheckPaynetFixtures}=await import('./paynet-fixture-recheck-runtime.mjs');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_DATABASE_URL:'postgres://paynet_fixture_recheck_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(paynetRecheckConfig({}),null);
+ assert.equal(paynetRecheckConfig({...env,PAYNET_FIXTURE_RECHECK_MODE:'live'}),null);
+ assert.ok(paynetRecheckConfig(env));
+ assert.throws(()=>paynetRecheckConfig({...env,DATABASE_URL:env.PAYNET_FIXTURE_RECHECK_DATABASE_URL}));
+ assert.throws(()=>paynetRecheckConfig({...env,PAYNET_FIXTURE_RECHECK_DATABASE_URL:env.PAYNET_FIXTURE_RECHECK_DATABASE_URL.replace('paynet_fixture_recheck_service','owner')}));
+ const valid={identity:true,member:true,recheck_ok:true,elevated:false,direct_access:false,other_definer:false};
+ assert.equal(await verifyPaynetRecheckRole({query:async()=>({rows:[valid]})}),true);
+ for(const key of Object.keys(valid))assert.equal(await verifyPaynetRecheckRole({query:async()=>({rows:[{...valid,[key]:!valid[key]}]})}),false);
+ assert.deepEqual(await recheckPaynetFixtures({query:async(sql,args)=>{assert.equal(sql,'SELECT * FROM commercial.recheck_paynet_fixture_review($1)');assert.deepEqual(args,[100]);return {rows:[{checked_cases:'3',matched_cases:'1',open_cases:'2'}]};}}),{action:'checked',checked_cases:'3',matched_cases:'1',open_cases:'2'});
+ assert.equal((await recheckPaynetFixtures({query:async()=>({rows:[{checked_cases:'3',matched_cases:'1',open_cases:'1'}]})})).action,'reconcile');
+});
+test('Paynet recheck recovers from outage and stops scheduling at shutdown',async()=>{
+ const {startPaynetRecheckRuntime}=await import('./paynet-fixture-recheck-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_DATABASE_URL:'postgres://paynet_fixture_recheck_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ const server=new EventEmitter(),timers=[],events=[];
+ let opened=0,closed=0;
+ const poolFactory=()=>{opened++;return {query:async(sql)=>{if(opened===1)throw Error('offline');return {rows:[sql.includes('current_user')?{identity:true,member:true,recheck_ok:true,elevated:false,direct_access:false,other_definer:false}:{checked_cases:'1',matched_cases:'1',open_cases:'0'}]};},end:async()=>{closed++;}};};
+ const runtime=await startPaynetRecheckRuntime(server,{env,poolFactory,schedule:(fn,ms)=>{const t={fn,ms,unref(){}};timers.push(t);return t;},cancel:t=>{t.cancelled=true;},log:e=>events.push(e)});
+ await timers[0].fn();assert.equal(events.at(-1).event,'paynet_fixture_recheck_unavailable');
+ assert.equal(timers[1].ms,900000);
+ await timers[1].fn();assert.equal(events.at(-1).action,'checked');
+ assert.equal(opened,2);assert.equal(closed,2);
+ await runtime.stop();assert.equal(timers[2].cancelled,true);
+ await timers[2].fn();assert.equal(opened,2);
+});
