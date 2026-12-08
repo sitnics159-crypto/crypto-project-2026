@@ -598,3 +598,42 @@ test('persisted timely Stripe link payment recovers after reservation expiry',{t
   }
  }finally{await pool.end();}
 });
+
+test('expired link recovery binds and records missing evidence atomically',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/050_stripe_expired_link_evidence.sql',import.meta.url),'utf8'));
+  const issuer='https://recovery050.example/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'recovery050',user]);
+  const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'recovery050'])).rows[0];
+  const link='plink_recovery050',session='cs_test_recovery050';
+  await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+  const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint-10 AS paid')).rows[0].paid;
+  await pool.query('UPDATE commercial.invoices SET created_at=to_timestamp($2::bigint-3600),expires_at=to_timestamp($2::bigint+1) WHERE id=$1',[o.invoice_id,paid]);
+  await pool.query('UPDATE commercial.checkout_attempts SET stripe_test_expires_at=$2::bigint+1 WHERE invoice_id=$1',[o.invoice_id,paid]);
+  const args=[o.invoice_id,user,o.reservation_key,link,session,'in_recovery050','inpay_recovery050','pi_recovery050','ch_recovery050','sub_recovery050',paid,2900,'usd'];
+  const sql='SELECT commercial.recover_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS action';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_verification_worker');
+   assert.equal((await c.query('SELECT * FROM commercial.read_expired_stripe_test_link_order($1)',[o.invoice_id])).rows.length,1);
+   const late=args.slice();late[10]=Number(paid)+1;
+   await assert.rejects(c.query(sql,late),/reconciliation/);
+   const bad=args.slice();bad[8]='bad-charge';
+   await assert.rejects(c.query(sql,bad));
+   await c.query('RESET ROLE');
+   assert.equal((await c.query('SELECT stripe_test_session_id FROM commercial.checkout_attempts WHERE invoice_id=$1',[o.invoice_id])).rows[0].stripe_test_session_id,null);
+   await c.query('SET ROLE stripe_link_verification_worker');
+   assert.equal((await c.query(sql,args)).rows[0].action,'recorded');
+   assert.equal((await c.query(sql,args)).rows[0].action,'duplicate');
+   await assert.rejects(c.query('SELECT commercial.activate_verified_stripe_test_order($1)',[o.invoice_id]),/permission denied/);
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[o.invoice_id])).rows[0].n,0);
+  assert.ok((await pool.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id])).rows[0].sid);
+ }finally{await pool.end();}
+});
