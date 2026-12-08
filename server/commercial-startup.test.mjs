@@ -72,3 +72,12 @@ test('Stripe startup remains disabled or closes pools on failed role probe',asyn
  assert.equal(server.listenerCount('close'),0);
  assert.deepEqual(events,[{event:'stripe_link_recovery_unavailable'}]);
 });
+
+test('recovery can reuse existing test key but never bypasses explicit mode or dedicated invalid key',async()=>{
+ const {stripeRecoveryConfig}=await import('./stripe-link-recovery-startup.mjs');
+ const env={STRIPE_LINK_RECOVERY_MODE:'sandbox',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_LINK_RECOVERY_DATABASE_URL:'postgres://verification:fixture@isolated.example/db',STRIPE_LINK_ACTIVATION_DATABASE_URL:'postgres://activation:fixture@isolated.example/db'};
+ assert.equal(stripeRecoveryConfig(env).secretKey,'sk_test_fixture');
+ assert.equal(stripeRecoveryConfig({...env,STRIPE_LINK_RECOVERY_MODE:'off'}),null);
+ assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_TEST_SECRET_KEY:'sk_live_fixture'}));
+ assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_LINK_RECOVERY_TEST_SECRET_KEY:'sk_live_fixture'}));
+});
