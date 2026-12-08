@@ -668,3 +668,39 @@ test('expired link discovery only lists unresolved eligible orders',{timeout:300
   }finally{c.release();}
  }finally{await pool.end();}
 });
+
+test('durable recovery queue leases, retries and fences stale acknowledgements',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,connectionTimeoutMillis:5000,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/052_stripe_recovery_queue.sql',import.meta.url),'utf8'));
+  const claim=()=>pool.query('SELECT * FROM commercial.claim_stripe_test_recovery_jobs(1)');
+  const claims=(await Promise.all([claim(),claim()])).flatMap(r=>r.rows);
+  assert.ok(claims.length>=1);
+  assert.equal(new Set(claims.map(r=>r.invoice_id)).size,claims.length);
+  const j=claims[0];
+  const finish=(token,result)=>pool.query('SELECT commercial.finish_stripe_test_recovery_job($1,$2,$3) AS accepted',[j.invoice_id,token,result]);
+  await pool.query("UPDATE commercial.stripe_test_recovery_jobs SET lease_until=clock_timestamp()-interval '1 second',next_attempt_at=clock_timestamp()-interval '1 day' WHERE invoice_id=$1",[j.invoice_id]);
+  assert.equal((await finish(j.lease_token,'recorded')).rows[0].accepted,false);
+  const retry=(await claim()).rows[0];
+  assert.equal(retry.invoice_id,j.invoice_id);
+  assert.notEqual(retry.lease_token,j.lease_token);
+  assert.equal(retry.attempts,j.attempts+1);
+  assert.equal((await finish(j.lease_token,'recorded')).rows[0].accepted,false);
+  assert.equal((await finish(retry.lease_token,'unavailable')).rows[0].accepted,true);
+  const status=(await pool.query('SELECT state,lease_token,next_attempt_at>clock_timestamp() AS delayed FROM commercial.stripe_test_recovery_jobs WHERE invoice_id=$1',[j.invoice_id])).rows[0];
+  assert.deepEqual(status,{state:'pending',lease_token:null,delayed:true});
+  await pool.query("UPDATE commercial.stripe_test_recovery_jobs SET attempts=12,next_attempt_at=clock_timestamp() WHERE invoice_id=$1",[j.invoice_id]);
+  await claim();
+  assert.equal((await pool.query('SELECT state FROM commercial.stripe_test_recovery_jobs WHERE invoice_id=$1',[j.invoice_id])).rows[0].state,'review');
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_verification_worker');
+   await assert.rejects(c.query('SELECT * FROM commercial.stripe_test_recovery_jobs'),/permission denied/);
+   await assert.rejects(c.query('SELECT * FROM commercial.claim_stripe_test_recovery_jobs(11)'),/Invalid recovery batch/);
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+ }finally{await pool.end();}
+});
