@@ -992,3 +992,48 @@ test('Unified test payment report isolates currency totals and grants aggregate-
   }finally{c.release();}
  }finally{await pool.end();}
 });
+
+test('Payment incident history persists transitions across connections and rejects invalid codes',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/061_payment_report_incidents.sql',import.meta.url),'utf8'));
+  const snapshot=async()=> (await pool.query("SELECT md5(string_agg(row_to_json(l)::text,',' ORDER BY l.id)) AS digest FROM commercial.test_ledger l")).rows[0];
+  const before=await snapshot();
+  const record='SELECT * FROM commercial.record_payment_report_incident($1::text[])';
+  const latest='SELECT * FROM commercial.read_payment_report_incident()';
+  const restricted=async(sql,args=[])=>{
+   const c=await pool.connect();
+   try{await c.query('SET ROLE payment_incident_worker');return (await c.query(sql,args)).rows;}
+   finally{await c.query('RESET ROLE');c.release();}
+  };
+  assert.deepEqual(await restricted(latest),[]);
+  assert.deepEqual(await restricted(record,[[]]),[{action:'unchanged',incident_id:null}]);
+  await assert.rejects(restricted(record,[['secret']]),/invalid incident codes/);
+  await assert.rejects(restricted('SELECT * FROM commercial.payment_report_incidents'),/permission denied/);
+  await assert.rejects(restricted('SELECT * FROM commercial.test_ledger'),/permission denied/);
+  await assert.rejects(restricted("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+  await assert.rejects(restricted('SELECT * FROM commercial.read_test_payment_report()'),/permission denied/);
+  const codes=['report_unavailable','stripe_ledger_mismatches'];
+  const results=await Promise.all(Array.from({length:6},()=>restricted(record,[codes])));
+  assert.equal(results.filter(r=>r[0].action==='alert').length,1);
+  assert.equal(results.filter(r=>r[0].action==='unchanged').length,5);
+  const first=(await restricted(latest))[0];
+  assert.deepEqual(first.codes,codes);
+  const restarted=new pg.Pool({connectionString,max:1,statement_timeout:10000});
+  try{
+   const c=await restarted.connect();
+   try{
+    await c.query('SET ROLE payment_incident_worker');
+    assert.equal((await c.query(latest)).rows[0].incident_id,first.incident_id);
+    assert.deepEqual((await c.query(record,[[...codes].reverse()])).rows,[{action:'unchanged',incident_id:first.incident_id}]);
+    assert.equal((await c.query(record,[[]])).rows[0].action,'recovered');
+    assert.deepEqual((await c.query(latest)).rows[0].codes,[]);
+   }finally{c.release();}
+  }finally{await restarted.end();}
+  assert.equal((await pool.query('SELECT count(*) AS n FROM commercial.payment_report_incidents')).rows[0].n,'2');
+  assert.deepEqual(await snapshot(),before);
+ }finally{await pool.end();}
+});
