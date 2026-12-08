@@ -23,6 +23,9 @@ export function startCommercialInfrastructure(server) {
       log: event => console.log(JSON.stringify(event))
     })).catch(() => console.warn(JSON.stringify({ event: 'nonce_maintenance_runner_failed' })));
   }
+  if (process.env.STRIPE_LINK_RECOVERY_MODE === 'sandbox') {
+    import('./stripe-link-recovery-startup.mjs').then(({startStripeLinkRecoveryRuntime})=>startStripeLinkRecoveryRuntime(server)).catch(()=>console.warn(JSON.stringify({event:'stripe_link_recovery_unavailable'})));
+  }
   if (process.env.DATABASE_URL) {
     probeCommercialDatabase().then(async status => { console.log(JSON.stringify({ event: 'commercial_database_probe', status })); if (status === 'ready') { console.log(JSON.stringify({ event: 'commercial_persistence_probe', status: await verifyCommercialPersistence() })); console.log(JSON.stringify({ event: 'commercial_subscription_schema', status: await installSubscriptionSchema() })); console.log(JSON.stringify({ event: 'commercial_receipt_inbox', status: await initializeReceiptInbox() })); } }).catch(() => console.warn('Commercial database probe failed'));
   }
