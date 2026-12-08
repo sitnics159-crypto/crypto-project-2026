@@ -12,8 +12,11 @@ const {chromium} = require('playwright');
  await page.locator('#network-mainnet').click();
  await page.waitForURL('**/mainnet.html');
  assert.match(await page.title(),/Mainnet/);
- await page.locator('nav a').click();
- await page.waitForURL('http://127.0.0.1:4173/');
+ assert.equal(await page.locator('#network-sepolia').getAttribute('href'),'./sepolia.html');
+ // The repository preview keeps index.html as the Sepolia source; the Pages build publishes it as sepolia.html.
+ await page.route('http://127.0.0.1:4173/sepolia.html',async route=>{const response=await route.fetch({url:'http://127.0.0.1:4173/index.html'});await route.fulfill({response});});
+ await page.locator('#network-sepolia').click();
+ await page.waitForURL('http://127.0.0.1:4173/sepolia.html');
  assert.match(await page.title(),/Sepolia/);
  await page.locator('#network-mainnet').click();
  await page.waitForURL('**/mainnet.html');
