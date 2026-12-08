@@ -132,6 +132,17 @@ const path = require('node:path');
         networkFocus.outlineWidth === '0px') {
       throw new Error('Visible network-switch keyboard focus regression: ' + JSON.stringify(networkFocus));
     }
+    for (const id of ['network-etherlink','network-market']) {
+      await page.keyboard.press('Tab');
+      const focus = await page.evaluate(() => ({
+        id: document.activeElement?.id || '',
+        outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+        outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+      }));
+      if (focus.id !== id || focus.outlineStyle === 'none' || focus.outlineWidth === '0px') {
+        throw new Error('Visible additional navigation keyboard focus regression: ' + JSON.stringify(focus));
+      }
+    }
     await page.keyboard.press('Tab');
     const keyboardFocus = await page.evaluate(() => ({
       id: document.activeElement?.id || '',
