@@ -44,6 +44,10 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
   const handleMainnet = createMainnetHandler({ ...mainnet, reserveStart: () => reserveStart('mainnet') });
   const modules = new Map([['/i18n.mjs', preview?.localeModule], ['/token-balances.mjs', preview?.balanceModule], ['/insight-report.mjs', preview?.insightReport], ['/insight-report-view.mjs', preview?.insightReportView]]);
   const server = createServer(async (incoming, outgoing) => {
+    outgoing.setHeader('X-Content-Type-Options', 'nosniff');
+    outgoing.setHeader('Referrer-Policy', 'no-referrer');
+    outgoing.setHeader('X-Frame-Options', 'DENY');
+    if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const accountPath = incoming.url?.split('?', 1)[0];
     if (accountPath === '/api/stripe/test/checkout-webhook') {
       if (typeof stripeCheckout !== 'function') {
