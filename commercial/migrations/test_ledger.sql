@@ -12,10 +12,22 @@ BEGIN
  BEGIN
  UPDATE commercial.test_ledger SET amount_cents=1;
  RAISE EXCEPTION 'Mutation accepted' USING ERRCODE='XX000';
- EXCEPTION WHEN raise_exception THEN NULL; END;
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Journal is append-only' THEN RAISE; END IF;
+ END;
  BEGIN
  DELETE FROM commercial.test_ledger;
  RAISE EXCEPTION 'Deletion accepted' USING ERRCODE='XX000';
- EXCEPTION WHEN raise_exception THEN NULL; END;
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Journal is append-only' THEN RAISE; END IF;
+ END;
+ BEGIN
+ TRUNCATE commercial.test_ledger;
+ RAISE EXCEPTION 'Truncation accepted' USING ERRCODE='XX000';
+ EXCEPTION WHEN raise_exception THEN
+ IF SQLERRM <> 'Journal is append-only' THEN RAISE; END IF;
+ END;
+ IF (SELECT count(*) FROM commercial.test_ledger WHERE payment_id=pid) <> 1 THEN RAISE EXCEPTION 'Payment ledger changed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM commercial.test_ledger WHERE reference='expense:test' AND amount_cents=200) THEN RAISE EXCEPTION 'Expense ledger changed'; END IF;
 END $$;
 ROLLBACK;
