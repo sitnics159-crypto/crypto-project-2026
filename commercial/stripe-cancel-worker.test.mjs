@@ -33,3 +33,38 @@ test('batch exposes lost database acknowledgement',async()=>{
  const db={query:async(sql)=>{if(sql.includes('claim'))return {rows:[{payment_id:'00000000-0000-4000-8000-000000000055',lease_token:'00000000-0000-4000-8000-000000000056',stripe_subscription_id:id}]};throw Error('lost ack');}};
  assert.deepEqual(await runStripeCancellationBatch({db,enabled:true,secretKey,fetcher:async()=>response(record('canceled'))}),{action:'processed',results:[{action:'canceled',acknowledged:false}]});
 });
+
+test('restart after remote cancellation and lost acknowledgement preserves financial state',async()=>{
+ const payment_id='00000000-0000-4000-8000-000000000055';
+ const ledger=Object.freeze([{kind:'revenue',amount:2900},{kind:'expense',amount:2900}]);
+ const before=JSON.stringify(ledger);let state='pending',lease=null,attempts=0,remote='active',deletes=0,failAck=true;
+ const db={query:async(sql,args)=>{
+  if(sql.includes('claim')){
+   if(state!=='pending'||lease)return {rows:[]};
+   lease='00000000-0000-4000-8000-'+String(++attempts).padStart(12,'0');
+   return {rows:[{payment_id,lease_token:lease,stripe_subscription_id:id}]};
+  }
+  if(failAck)throw Error('connection lost after provider cancellation');
+  assert.equal(args[0],payment_id);assert.equal(args[1],lease);assert.equal(args[2],'canceled');
+  state='done';lease=null;return {rows:[{accepted:true}]};
+ }};
+ const fetcher=async(url,o)=>{if(o.method==='DELETE'){deletes++;assert.equal(o.body,'invoice_now=false&prorate=false');remote='canceled';}return response(record(remote));};
+ const run=()=>runStripeCancellationBatch({db,enabled:true,secretKey,fetcher});
+ assert.equal((await run()).results[0].acknowledged,false);
+ assert.equal(remote,'canceled');assert.equal(state,'pending');
+ assert.equal((await run()).results.length,0);
+ // Simulate expiration of the abandoned database lease while worker is offline.
+ lease=null;failAck=false;
+ assert.equal((await run()).results[0].acknowledged,true);
+ assert.equal(state,'done');assert.equal(deletes,1);assert.equal(attempts,2);
+ assert.equal((await run()).results.length,0);
+ assert.equal(JSON.stringify(ledger),before);
+});
+test('provider outage defers cancellation without performing DELETE',async()=>{
+ const methods=[];const result=await cancelRefundedStripeTestSubscription({id,enabled:true,secretKey,fetcher:async(url,o)=>{methods.push(o.method);return {ok:false,status:503};}});
+ assert.equal(result,'unavailable');assert.deepEqual(methods,['GET']);
+});
+test('database outage before claim prevents all provider operations',async()=>{
+ const result=await runStripeCancellationBatch({db:{query:async()=>{throw Error('database offline');}},enabled:true,secretKey,fetcher:()=>assert.fail('Stripe must not be contacted')});
+ assert.deepEqual(result,{action:'reconcile'});
+});
