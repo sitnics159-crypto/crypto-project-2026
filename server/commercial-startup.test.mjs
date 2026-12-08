@@ -170,3 +170,32 @@ test('Paynet reconciliation closes in-flight database after server shutdown with
  assert.equal(closed,1);assert.equal(timers.length,1);
  assert.equal(events.some(e=>e.event==='paynet_fixture_reconcile_batch'),false);
 });
+
+test('Paynet review runtime rejects unsafe roles and primary database',async()=>{
+ const {paynetReviewConfig,verifyPaynetReviewRole,collectPaynetReview}=await import('./paynet-fixture-review-runtime.mjs');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_REVIEW_MODE:'offline_fixture',PAYNET_FIXTURE_REVIEW_DATABASE_URL:'postgres://paynet_fixture_review_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(paynetReviewConfig({}),null);
+ assert.ok(paynetReviewConfig(env));
+ assert.throws(()=>paynetReviewConfig({...env,DATABASE_URL:env.PAYNET_FIXTURE_REVIEW_DATABASE_URL}));
+ assert.throws(()=>paynetReviewConfig({...env,PAYNET_FIXTURE_REVIEW_DATABASE_URL:env.PAYNET_FIXTURE_REVIEW_DATABASE_URL.replace('paynet_fixture_review_service','owner')}));
+ const valid={identity:true,member:true,collect_ok:true,elevated:false,direct_access:false,other_definer:false};
+ assert.equal(await verifyPaynetReviewRole({query:async()=>({rows:[valid]})}),true);
+ for(const key of Object.keys(valid))assert.equal(await verifyPaynetReviewRole({query:async()=>({rows:[{...valid,[key]:!valid[key]}]})}),false);
+ assert.deepEqual(await collectPaynetReview({query:async(sql,args)=>{assert.equal(sql,'SELECT * FROM commercial.collect_paynet_fixture_review($1)');assert.deepEqual(args,[100]);return {rows:[{new_cases:'1',total_cases:'3'}]};}}),{action:'collected',new_cases:'1',total_cases:'3'});
+ assert.equal((await collectPaynetReview({query:async()=>({rows:[{new_cases:'101',total_cases:'200'}]})})).action,'reconcile');
+});
+test('Paynet review resumes after outage and stops scheduling on shutdown',async()=>{
+ const {startPaynetReviewRuntime}=await import('./paynet-fixture-review-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_REVIEW_MODE:'offline_fixture',PAYNET_FIXTURE_REVIEW_DATABASE_URL:'postgres://paynet_fixture_review_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ const server=new EventEmitter(),timers=[],events=[];
+ let opened=0,closed=0;
+ const poolFactory=()=>{opened++;return {query:async(sql)=>{if(opened===1)throw Error('offline');return {rows:[sql.includes('current_user')?{identity:true,member:true,collect_ok:true,elevated:false,direct_access:false,other_definer:false}:{new_cases:'0',total_cases:'1'}]};},end:async()=>{closed++;}};};
+ const runtime=await startPaynetReviewRuntime(server,{env,poolFactory,schedule:(fn,ms)=>{const t={fn,ms,unref(){}};timers.push(t);return t;},cancel:t=>{t.cancelled=true;},log:e=>events.push(e)});
+ await timers[0].fn();assert.equal(events.at(-1).event,'paynet_fixture_review_unavailable');
+ assert.equal(timers[1].ms,900000);
+ await timers[1].fn();assert.equal(events.at(-1).action,'collected');
+ assert.equal(opened,2);assert.equal(closed,2);
+ await runtime.stop();assert.equal(timers[2].cancelled,true);
+ await timers[2].fn();assert.equal(opened,2);
+});
