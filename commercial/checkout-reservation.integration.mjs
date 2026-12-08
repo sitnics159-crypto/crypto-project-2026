@@ -473,3 +473,54 @@ test('dedicated Stripe API verification role only reads and binds reserved link 
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[o.invoice_id])).rows[0].n,0);
  }finally{await pool.end();}
 });
+
+test('verified Stripe link receipts are unique, restricted and recoverable',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/047_stripe_test_link_receipts.sql',import.meta.url),'utf8'));
+  const issuer='https://receipt-link.example/auth';
+  const orders=[];
+  for(const suffix of ['A','B']){
+   const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+   await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'receipt'+suffix,user]);
+   const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'receipt'+suffix])).rows[0];
+   const link='plink_receipt047'+suffix,session='cs_test_receipt047'+suffix;
+   await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+   await pool.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5)',[user,o.invoice_id,o.reservation_key,link,session]);
+   const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS paid')).rows[0].paid;
+   orders.push([o.invoice_id,user,o.reservation_key,link,session,'in_receipt047'+suffix,'inpay_receipt047'+suffix,'pi_receipt047'+suffix,'ch_receipt047'+suffix,'sub_receipt047'+suffix,paid,2900,'usd']);
+  }
+  const [a,b]=orders;
+  const write=(c,args)=>c.query('SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS action',args);
+  const clients=await Promise.all(Array.from({length:10},()=>pool.connect()));
+  try{
+   await Promise.all(clients.map(c=>c.query('SET ROLE stripe_link_verification_worker')));
+   const invalid=[...a];invalid[11]=2899;
+   await assert.rejects(write(clients[0],invalid),/reconciliation/);
+   const wrongUser=[...a];wrongUser[1]=b[1];
+   await assert.rejects(write(clients[0],wrongUser),/reconciliation/);
+   await clients[0].query('BEGIN');
+   try{assert.equal((await write(clients[0],a)).rows[0].action,'recorded');}
+   finally{await clients[0].query('ROLLBACK');}
+   const results=await Promise.all(clients.map(c=>write(c,a)));
+   assert.equal(results.filter(r=>r.rows[0].action==='recorded').length,1);
+   assert.equal(results.filter(r=>r.rows[0].action==='duplicate').length,9);
+   const changed=[...a];changed[8]='ch_changed047';
+   await assert.rejects(write(clients[0],changed),/reconciliation/);
+   const reused=[...b];reused[7]=a[7];
+   await assert.rejects(write(clients[0],reused),/duplicate key/);
+   await assert.rejects(clients[0].query('SELECT * FROM commercial.stripe_test_link_receipts'),/permission denied/);
+   await assert.rejects(clients[0].query('UPDATE commercial.stripe_test_link_receipts SET amount_cents=1'),/permission denied/);
+   assert.equal((await write(clients[0],a)).rows[0].action,'duplicate');
+   await clients[0].query('RESET ROLE');
+   await clients[0].query('SET ROLE stripe_checkout_worker');
+   await assert.rejects(write(clients[0],b),/permission denied/);
+  }finally{for(const c of clients){try{await c.query('RESET ROLE');c.release();}catch{c.release(true);}}}
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.stripe_test_link_receipts WHERE invoice_id=ANY($1::uuid[])',[[a[0],b[0]]])).rows[0].n,1);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=ANY($1::uuid[])',[[a[0],b[0]]])).rows[0].n,0);
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=ANY($1::uuid[])',[[a[1],b[1]]])).rows[0].n,0);
+ }finally{await pool.end();}
+});
