@@ -962,3 +962,33 @@ test('Paynet review recheck preserves history and recognizes late recorded valid
   assert.deepEqual(await snapshot(),before);
  }finally{await pool.end();}
 });
+
+test('Unified test payment report isolates currency totals and grants aggregate-only access',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:2,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/060_test_payment_report.sql',import.meta.url),'utf8'));
+  const c=await pool.connect();
+  try{
+   const snapshot=()=>c.query("SELECT md5(string_agg(row_to_json(l)::text,',' ORDER BY l.id)) AS digest FROM commercial.test_ledger l");
+   const before=(await snapshot()).rows[0];
+   const expected=(await c.query("SELECT coalesce(sum(p.amount_cents::numeric),0) AS cents FROM commercial.test_payments p JOIN commercial.test_activations a ON a.payment_id=p.id WHERE p.provider='stripe_test'")).rows[0].cents;
+   const paynet=(await c.query('SELECT * FROM commercial.reconcile_paynet_fixtures()')).rows[0];
+   await c.query('SET ROLE payment_report_worker');
+   const r=(await c.query('SELECT * FROM commercial.read_test_payment_report()')).rows[0];
+   assert.equal(r.stripe_initial_cents,expected);
+   assert.equal(BigInt(r.stripe_net_cents),BigInt(r.stripe_initial_cents)+BigInt(r.stripe_renewal_cents)-BigInt(r.stripe_refund_cents));
+   assert.equal(r.paynet_total,paynet.total_orders);
+   assert.equal(r.paynet_matched_cents,paynet.matched_cents);
+   assert.equal(BigInt(r.paynet_total),BigInt(r.paynet_matched)+BigInt(r.paynet_pending)+BigInt(r.paynet_expired)+BigInt(r.paynet_invalid));
+   assert.equal(r.paynet_review_open,'2');assert.equal(r.paynet_review_matched,'1');assert.equal(r.paynet_review_unchecked,'0');
+   await assert.rejects(c.query('SELECT * FROM commercial.test_ledger'),/permission denied/);
+   await assert.rejects(c.query('SELECT * FROM commercial.recheck_paynet_fixture_review(100)'),/permission denied/);
+   await assert.rejects(c.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+   await c.query('RESET ROLE');
+   assert.deepEqual((await snapshot()).rows[0],before);
+  }finally{c.release();}
+ }finally{await pool.end();}
+});
