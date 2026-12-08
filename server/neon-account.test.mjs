@@ -17,13 +17,15 @@ async function setup(t, startTestCheckout) {
   let subscriptionRow = {
     plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000)
   };
+  let databaseUnavailable = false;
   const origin = 'https://account.example';
   const loadSubscription = createSubscriptionReader({
     async query(sql, parameters) {
       reads.push(parameters);
       assert.match(sql, /i\.issuer = \$1 AND i\.subject = \$2/);
+      if (databaseUnavailable) throw new Error('fixture database unavailable');
       if (parameters[1] === 'subject-bob') return { rows: [] };
-      return { rows: subscriptionRow ? [subscriptionRow] : [] };
+      return { rows: Array.isArray(subscriptionRow) ? subscriptionRow : subscriptionRow ? [subscriptionRow] : [] };
     }
   }, 'https://configured-provider.example/neondb/auth');
   const account = createNeonAccount({
@@ -68,7 +70,7 @@ async function setup(t, startTestCheckout) {
   const subscription = (cookie, extra = {}) =>
     request('/api/account/subscription', { headers: { cookie: 'fixture=' + cookie, ...extra } });
   const setSubscription = row => { subscriptionRow = row; };
-  return { request, post, subscription, reads, calls, setSubscription };
+  return { request, post, subscription, reads, calls, setSubscription, setDatabaseUnavailable: value => { databaseUnavailable = value; } };
 }
 
 test('session and subscription ownership use the current verified provider subject', async t => {
@@ -261,4 +263,40 @@ test('checkout rejects live mode and external redirects', async t => {
  assert.equal((await checkout()).status,503);
  session = {id:'cs_live_fixture',url:'https://checkout.stripe.com/pay',livemode:true};
  assert.equal((await checkout()).status,503);
+});
+
+test('ambiguous and corrupt subscription rows block checkout and recover from authoritative state', async t => {
+ const started=[];
+ const {subscription,post,setSubscription,setDatabaseUnavailable}=await setup(t,async input=>{
+  started.push(input);
+  return {id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/cs_test_fixture',livemode:false};
+ });
+ const now=Date.now();
+ const row={plan:'pro',status:'active',starts_at:new Date(now-1000),ends_at:new Date(now+60000)};
+ const checkout=()=>post('/api/account/test-checkout',{plan:'pro'},{cookie:'fixture=alice'});
+ const expectUnavailable=async()=>{
+  for(const response of [await subscription('alice'),await checkout()]){
+   assert.equal(response.status,503);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await response.json(),{error:'unavailable'});
+  }
+  assert.deepEqual(started,[]);
+ };
+ setSubscription(row);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ setDatabaseUnavailable(true);
+ await expectUnavailable();
+ setDatabaseUnavailable(false);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ for(const invalid of [[row,row],{...row,plan:'unknown'},{...row,starts_at:new Date(NaN)},{...row,ends_at:row.starts_at},{...row,ends_at:null},{...row,status:'pending'}]){
+  setSubscription(invalid);
+  await expectUnavailable();
+ }
+ setSubscription(row);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ assert.equal((await checkout()).status,409);
+ setSubscription({...row,ends_at:new Date(now-1)});
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'free',testCheckout:true});
+ assert.equal((await checkout()).status,200);
+ assert.deepEqual(started,[{subject:'subject-alice',planId:'pro',amountCents:2900,currency:'usd'}]);
 });
