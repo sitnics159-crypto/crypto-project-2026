@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {identityConfig,installAccountIdentity} from '../server/account-identity-startup.mjs';
+import {identityConfig,installAccountIdentity,identityFailureCode} from '../server/account-identity-startup.mjs';
 import {createNeonAccount} from '../server/neon-account.mjs';
 const issuer='https://ep-winter-wind-bgurmbsv.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
 const url='postgresql://stripe_checkout_worker:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb';
@@ -23,4 +23,15 @@ test('verified session is bound before reading subscription; failure stays close
  const res=await account(req());assert.equal(res.status,200);assert.deepEqual(await res.json(),{plan:'free'});assert.deepEqual(calls,['bind','read']);
  calls=[];verified=false;assert.equal((await account(req())).status,403);assert.deepEqual(calls,[]);
  verified=true;fail=true;assert.equal((await account(req())).status,503);assert.deepEqual(calls,['bind']);
+});
+
+test('identity startup diagnostics distinguish branch mismatches and never emit credentials',()=>{
+ const classify=(fn)=>{try{fn();assert.fail('expected rejection');}catch(error){return identityFailureCode(error);}};
+ assert.equal(classify(()=>identityConfig(env,'https://wrong.example/auth',new URL(url))),'auth_issuer_not_sandbox');
+ assert.equal(classify(()=>identityConfig(env,issuer,new URL(url.replace('ep-winter-wind-bgurmbsv','ep-ancient-fog-bg5vp81z')))),'account_database_not_sandbox');
+ assert.equal(classify(()=>identityConfig({...env,STRIPE_TEST_ACCOUNT_CHECKOUT_DATABASE_URL:'invalid secret fixture'},issuer,new URL(url))),'checkout_url_invalid');
+ assert.equal(classify(()=>identityConfig({...env,STRIPE_TEST_ACCOUNT_CHECKOUT_DATABASE_URL:url.replace('stripe_checkout_worker','neondb_owner')},issuer,new URL(url))),'checkout_url_invalid');
+ assert.equal(identityFailureCode(Object.assign(new Error('private credential fixture'),{code:'28P01'})),'identity_database_auth_failed');
+ assert.equal(identityFailureCode(new Error('private credential fixture')),'identity_startup_failed');
+ assert.equal(identityFailureCode({code:'auth_issuer_not_sandbox'}),'identity_startup_failed');
 });
