@@ -48,7 +48,9 @@ async function refresh() {
     return;
   }
   if (!response.ok) throw new Error();
-  status.textContent = 'Тариф: ' + (result.plan === 'pro' ? 'Professional' : result.plan);
+  const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
+  if (!Object.hasOwn(names, result.plan)) throw new Error();
+  status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
   refreshPlan.hidden = false;
   if (result.plan === 'free' && result.testCheckout === true) {
     checkout.hidden = false;
