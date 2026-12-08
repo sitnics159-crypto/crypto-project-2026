@@ -831,3 +831,49 @@ test('refund cancellation queue survives lost lease and rejects duplicate acknow
   assert.equal((await pool.query('SELECT state FROM commercial.stripe_test_cancel_jobs WHERE payment_id=$1',[job.payment_id])).rows[0].state,'done');
  }finally{await pool.end();}
 });
+
+test('Paynet offline EUR evidence persists once and cannot activate real subscriptions',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  const {randomUUID}=await import('node:crypto');
+  await pool.query(await readFile(new URL('./migrations/056_paynet_fixture_persistence.sql',import.meta.url),'utf8'));
+  const snapshot=async()=> (await pool.query("SELECT (SELECT count(*) FROM commercial.test_ledger) AS ledger,(SELECT count(*) FROM commercial.test_activations) AS activations,(SELECT count(*) FROM commercial.subscriptions) AS subscriptions,(SELECT count(*) FROM commercial.test_payments) AS payments")).rows[0];
+  const before=await snapshot();
+  const ids=[randomUUID(),randomUUID(),randomUUID()];
+  const expiry=new Date(Date.now()+3600000).toISOString();
+  const reserve='SELECT commercial.reserve_paynet_fixture($1,$2,$3,$4,$5,$6) AS action';
+  const record='SELECT commercial.record_paynet_fixture($1,$2,$3,$4,$5,$6,$7) AS action';
+  const order=[...ids,2900,'EUR',expiry];
+  const reserved=await Promise.all(Array.from({length:6},()=>pool.query(reserve,order)));
+  assert.equal(reserved.filter(r=>r.rows[0].action==='fixture_reserved').length,1);
+  assert.equal(reserved.filter(r=>r.rows[0].action==='fixture_duplicate').length,5);
+  assert.equal((await pool.query(reserve,[...ids,2901,'EUR',expiry])).rows[0].action,'reconcile');
+  assert.equal((await pool.query(reserve,[randomUUID(),ids[1],randomUUID(),2900,'USD',expiry])).rows[0].action,'denied');
+  const second=[randomUUID(),ids[1],randomUUID(),2900,'EUR',expiry];
+  assert.equal((await pool.query(reserve,second)).rows[0].action,'fixture_reserved');
+  const paid=(await pool.query("SELECT clock_timestamp()::text AS paid")).rows[0].paid;
+  const evidence=[ids[0],ids[2],'fixture_payment056','fixture_event056',2900,'EUR',paid];
+  for(const args of [[...evidence.slice(0,4),2899,'EUR',paid],[...evidence.slice(0,5),'USD',paid],[ids[0],randomUUID(),...evidence.slice(2)],[...evidence.slice(0,6),new Date(Date.now()+7200000).toISOString()]])assert.equal((await pool.query(record,args)).rows[0].action,'unmatched');
+  const c=await pool.connect();
+  try{
+   await c.query('BEGIN');
+   await c.query('SET LOCAL ROLE paynet_fixture_worker');
+   assert.equal((await c.query(record,evidence)).rows[0].action,'fixture_recorded');
+   await c.query('ROLLBACK');
+   await c.query('SET ROLE paynet_fixture_worker');
+   await assert.rejects(c.query('SELECT * FROM commercial.paynet_fixture_receipts'),/permission denied/);
+   await assert.rejects(c.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  const recorded=await Promise.all(Array.from({length:6},()=>pool.query(record,evidence)));
+  assert.equal(recorded.filter(r=>r.rows[0].action==='fixture_recorded').length,1);
+  assert.equal(recorded.filter(r=>r.rows[0].action==='fixture_duplicate').length,5);
+  assert.equal((await pool.query(record,[second[0],second[2],...evidence.slice(2)])).rows[0].action,'reconcile');
+  assert.equal((await pool.query(record,[...evidence.slice(0,3),'fixture_other056',...evidence.slice(4)])).rows[0].action,'reconcile');
+  assert.equal((await pool.query('SELECT count(*)::integer AS n FROM commercial.paynet_fixture_receipts')).rows[0].n,1);
+  assert.deepEqual(await snapshot(),before);
+ }finally{await pool.end();}
+});
