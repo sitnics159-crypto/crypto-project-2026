@@ -12,6 +12,38 @@ const backToSignIn = document.querySelector('#back-to-signin');
 const checkout = document.querySelector('#test-checkout');
 const refreshPlan = document.querySelector('#refresh-plan');
 const paymentMode = document.querySelector('#payment-mode');
+const entitlements = document.querySelector('#entitlements');
+const entitlementStatus = document.querySelector('#entitlements-status');
+const featureNodes = {
+  advancedAnalytics: document.querySelector('#feature-analytics'),
+  professionalPdf: document.querySelector('#feature-pdf'),
+  corporateReports: document.querySelector('#feature-corporate')
+};
+function clearEntitlements() {
+  entitlements.hidden = true;
+  entitlementStatus.hidden = true;
+  entitlementStatus.textContent = '';
+  for (const node of Object.values(featureNodes)) node.textContent = '';
+}
+async function refreshEntitlements() {
+  clearEntitlements();
+  try {
+    const response = await fetch('/api/account/entitlements', {cache:'no-store'});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (data?.mode !== 'preview' || data.paidFeaturesEnabled !== false ||
+        !data.features || Object.keys(data.features).length !== 3 ||
+        !Object.keys(featureNodes).every(key => Object.hasOwn(data.features,key) && typeof data.features[key] === 'boolean')) throw new Error();
+    for (const [key,node] of Object.entries(featureNodes)) {
+      node.textContent = data.features[key] ? 'Предусмотрено тарифом' : 'Не предусмотрено тарифом';
+    }
+    entitlements.hidden = false;
+  } catch {
+    clearEntitlements();
+    entitlementStatus.textContent = 'Не удалось проверить возможности тарифа. Обновите тариф.';
+    entitlementStatus.hidden = false;
+  }
+}
 let email = '';
 let recoveryAddress = '';
 
@@ -26,6 +58,7 @@ function closeRecovery() {
 }
 
 async function refresh() {
+  clearEntitlements();
   checkout.hidden = true;
   refreshPlan.hidden = true;
   paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
@@ -50,6 +83,7 @@ async function refresh() {
   if (!response.ok) throw new Error();
   const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
   if (!Object.hasOwn(names, result.plan)) throw new Error();
+  await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
   refreshPlan.hidden = false;
   if (result.plan === 'free' && result.testCheckout === true) {
@@ -104,6 +138,9 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
+  clearEntitlements();
+  checkout.hidden = true;
+  refreshPlan.hidden = true;
   const result = await auth.signOut();
   if (result.error) throw new Error();
   await refresh();
