@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
+import { launchAllows } from '../commercial/launch-entitlements.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 
 const routes = new Map([
@@ -31,8 +32,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     }
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
-    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== (isSubscription ? 'GET' : isCheckout ? 'POST' : routes.get(pathname))) {
+    const isEntitlements = pathname === '/api/account/entitlements';
+    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !isEntitlements && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isSubscription || isEntitlements) ? 'GET' : isCheckout ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     const source = request.headers.get('origin');
@@ -43,7 +45,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isSubscription && !isCheckout) {
+      if (!isSubscription && !isCheckout && !isEntitlements) {
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)
           : request;
@@ -71,6 +73,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (bindIdentity) await bindIdentity(data);
       const subscription = await loadSubscription(user.id);
       const plan = effectiveLaunchPlan(subscription);
+      if (isEntitlements) {
+        // Preview the launch policy only; no paid feature is enabled by this response.
+        const now = Date.now();
+        const record = subscription && {...subscription, catalogVersion: 'launch-v1'};
+        const features = Object.fromEntries(['advancedAnalytics','professionalPdf','corporateReports']
+          .map(feature => [feature, launchAllows(record, feature, now)]));
+        return json(200, { mode: 'preview', paidFeaturesEnabled: false, features });
+      }
       if (isCheckout) {
         if (plan !== 'free') return json(409, { error: 'existing_subscription' });
         const input = await readBoundedJson(request, 1024);
