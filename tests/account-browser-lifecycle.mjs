@@ -80,6 +80,27 @@ try{
   await page.locator('#refresh-plan').click();
   await page.locator('#entitlements').waitFor();
   assert.equal(await page.locator('#feature-pdf').innerText(),'Предусмотрено тарифом');
+  // Simulate an unavailable subscription database via the server's HTTP response.
+  await page.route('**/api/account/subscription',unavailable);
+  await page.locator('#refresh-plan').click();
+  await waitStatus('Подписка временно недоступна');
+  assert.equal(await page.locator('#entitlements').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#refresh-plan').isVisible(),true);
+  await page.unroute('**/api/account/subscription',unavailable);
+  // The bounded automatic read retry restores the confirmed plan without reload.
+  await waitStatus('Professional');
+  assert.equal(await page.locator('#feature-pdf').innerText(),'Предусмотрено тарифом');
+  assert.equal(checkoutCalls,1);
+  const disconnected=route=>route.abort('internetdisconnected');
+  await page.route('**/api/account/subscription',disconnected);
+  await page.locator('#refresh-plan').click();
+  await waitStatus('Подписка временно недоступна');
+  await page.unroute('**/api/account/subscription',disconnected);
+  await page.evaluate(()=>window.dispatchEvent(new Event('online')));
+  await waitStatus('Professional');
+  assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(checkoutCalls,1);
   await page.reload();await waitStatus('Professional');
   subscription={...subscription,endsAtMs:Date.now()-1};
   await page.locator('#refresh-plan').click();await waitStatus('Тариф по данным сервера: Free');
