@@ -35,6 +35,9 @@ export function startCommercialInfrastructure(server) {
   if (process.env.PAYNET_FIXTURE_MODE === 'offline_fixture' && process.env.PAYNET_FIXTURE_RECHECK_MODE === 'offline_fixture') {
     import('./paynet-fixture-recheck-runtime.mjs').then(({startPaynetRecheckRuntime})=>startPaynetRecheckRuntime(server)).catch(()=>console.warn(JSON.stringify({event:'paynet_fixture_recheck_unavailable'})));
   }
+  if (process.env.PAYMENT_REPORT_MODE === 'sandbox') {
+    import('./payment-report-runtime.mjs').then(({startPaymentReportRuntime})=>startPaymentReportRuntime(server)).catch(()=>console.warn(JSON.stringify({event:'payment_report_unavailable'})));
+  }
   if (process.env.PAYNET_FIXTURE_MODE === 'offline_fixture') {
     import('./paynet-fixture-startup.mjs').then(({probePaynetFixtureRuntime})=>probePaynetFixtureRuntime()).catch(()=>console.warn(JSON.stringify({event:'paynet_fixture_unavailable'})));
   }
