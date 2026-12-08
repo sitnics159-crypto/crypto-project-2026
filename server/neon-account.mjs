@@ -163,11 +163,11 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   db.on('error', () => {});
   server.once('close', () => { void db.end(); });
   let bindIdentity;
+  const { installAccountIdentity, identityFailureCode } = await import('./account-identity-startup.mjs');
   try {
-    const { installAccountIdentity } = await import('./account-identity-startup.mjs');
     bindIdentity = await installAccountIdentity(env, server, auth.href, database);
-  } catch {
-    console.warn('Sandbox account identity binding disabled: configuration unavailable');
+  } catch (error) {
+    console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
   }
   let startTestCheckout;
   try {
