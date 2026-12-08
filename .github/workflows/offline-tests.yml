@@ -61,3 +61,5 @@ jobs:
           node tests/blockscout-sepolia-browser.mjs
           node tests/offline-regression.cjs
           node tests/accessibility-regression.cjs
+          npm run build:account
+          node tests/account-browser-lifecycle.mjs
