@@ -1,3 +1,4 @@
+import {persistPaymentIncident} from './payment-incident-runtime.mjs';
 // Read-only sandbox financial report. Never represents real income.
 export function paymentReportConfig(env){
  if(env.PAYMENT_REPORT_MODE!=='sandbox')return null;
@@ -28,9 +29,7 @@ export async function readPaymentReport(db){
  }catch{return {action:'unavailable'};}
 }
 // In-memory alert transitions only; no writes or external notification claims.
-export function createPaymentReportAlerts(log){
- let previous=null;
- return result=>{
+export function paymentReportIncidentCodes(result){
   const codes=[];
   if(result.action==='unavailable')codes.push('report_unavailable');
   else if(result.action==='reconcile')codes.push('report_invalid');
@@ -39,6 +38,12 @@ export function createPaymentReportAlerts(log){
    for(const k of keys)if(typeof result[k]==='string'&&/^[0-9]{1,30}$/.test(result[k])&&BigInt(result[k])>0n)codes.push(k);
    if(!codes.length)codes.push('report_attention');
   }else if(result.action!=='reported')codes.push('report_invalid');
+  return codes;
+}
+export function createPaymentReportAlerts(log){
+ let previous=null;
+ return result=>{
+  const codes=paymentReportIncidentCodes(result);
   const signature=codes.join(',');
   if(signature===previous)return;
   const hadIssue=previous!==null&&previous!=='';
@@ -47,7 +52,7 @@ export function createPaymentReportAlerts(log){
   else if(hadIssue)log({event:'payment_report_recovered',mode:'sandbox'});
  };
 }
-export async function startPaymentReportRuntime(server,{env=process.env,poolFactory,log=e=>console.log(JSON.stringify(e)),schedule=setTimeout,cancel=clearTimeout,intervalMs=900000}={}){
+export async function startPaymentReportRuntime(server,{env=process.env,poolFactory,log=e=>console.log(JSON.stringify(e)),schedule=setTimeout,cancel=clearTimeout,intervalMs=900000,incidentWriter=persistPaymentIncident}={}){
  let url;try{url=paymentReportConfig(env);}catch{log({event:'payment_report_unavailable'});return;}
  if(!url)return;
  if(!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'payment_report_unavailable'});return;}
@@ -66,8 +71,8 @@ export async function startPaymentReportRuntime(server,{env=process.env,poolFact
     if(!await verifyPaymentReportRole(db))throw Error('Unsafe report role');
     if(stopped)return;
     const result=await readPaymentReport(db);
-    if(!stopped){alert(result);log({event:'payment_report_batch',mode:'sandbox',...result});}
-   }catch{if(!stopped){alert({action:'unavailable'});log({event:'payment_report_unavailable'});}}
+    if(!stopped){alert(result);log({event:'payment_report_batch',mode:'sandbox',...result});if(env.PAYMENT_INCIDENT_MODE==='sandbox')await incidentWriter(paymentReportIncidentCodes(result),{env,log});}
+   }catch{if(!stopped){alert({action:'unavailable'});log({event:'payment_report_unavailable'});if(env.PAYMENT_INCIDENT_MODE==='sandbox')await incidentWriter(['report_unavailable'],{env,log});}}
    finally{if(db)try{await db.end();}catch{if(!stopped)log({event:'payment_report_close_failed'});}}
   })().finally(()=>{inflight=undefined;if(!stopped){timer=schedule(tick,intervalMs);timer?.unref?.();}});
   return inflight;
