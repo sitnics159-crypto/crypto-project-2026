@@ -229,3 +229,38 @@ test('Paynet recheck recovers from outage and stops scheduling at shutdown',asyn
  await runtime.stop();assert.equal(timers[2].cancelled,true);
  await timers[2].fn();assert.equal(opened,2);
 });
+
+test('Unified sandbox payment report validates isolation and aggregate arithmetic',async()=>{
+ const {paymentReportConfig,verifyPaymentReportRole,readPaymentReport}=await import('./payment-report-runtime.mjs');
+ const env={PAYMENT_REPORT_MODE:'sandbox',PAYMENT_REPORT_DATABASE_URL:'postgres://payment_report_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(paymentReportConfig({}),null);
+ assert.equal(paymentReportConfig({...env,PAYMENT_REPORT_MODE:'live'}),null);
+ assert.ok(paymentReportConfig(env));
+ assert.throws(()=>paymentReportConfig({...env,DATABASE_URL:env.PAYMENT_REPORT_DATABASE_URL}));
+ assert.throws(()=>paymentReportConfig({...env,PAYMENT_REPORT_DATABASE_URL:env.PAYMENT_REPORT_DATABASE_URL.replace('payment_report_service','owner')}));
+ const role={identity:true,member:true,report_ok:true,elevated:false,direct_access:false,other_definer:false};
+ assert.equal(await verifyPaymentReportRole({query:async()=>({rows:[role]})}),true);
+ for(const key of Object.keys(role))assert.equal(await verifyPaymentReportRole({query:async()=>({rows:[{...role,[key]:!role[key]}]})}),false);
+ const row={stripe_initial_cents:'5800',stripe_renewal_cents:'23200',stripe_refund_cents:'5800',stripe_net_cents:'23200',stripe_ledger_mismatches:'0',stripe_unactivated_receipts:'0',stripe_recovery_pending:'0',stripe_recovery_review:'0',stripe_cancel_pending:'0',stripe_cancel_review:'0',paynet_total:'2',paynet_matched:'2',paynet_pending:'0',paynet_expired:'0',paynet_invalid:'0',paynet_matched_cents:'3900',paynet_review_open:'0',paynet_review_matched:'1',paynet_review_unchecked:'0'};
+ const read=r=>readPaymentReport({query:async sql=>{assert.equal(sql,'SELECT * FROM commercial.read_test_payment_report()');return {rows:[r]};}});
+ assert.deepEqual(await read({...row,secret:'never logged'}),{action:'reported',stripe_currency:'USD',paynet_currency:'EUR',...row});
+ assert.equal((await read({...row,stripe_ledger_mismatches:'1'})).action,'attention');
+ assert.equal((await read({...row,paynet_review_open:'1'})).action,'attention');
+ assert.equal((await read({...row,stripe_net_cents:'0'})).action,'reconcile');
+ assert.equal((await read({...row,paynet_total:'3'})).action,'reconcile');
+ assert.equal((await readPaymentReport({query:async()=>{throw Error('offline');}})).action,'unavailable');
+});
+test('Unified sandbox report retries outage and closes each connection',async()=>{
+ const {startPaymentReportRuntime}=await import('./payment-report-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const env={PAYMENT_REPORT_MODE:'sandbox',PAYMENT_REPORT_DATABASE_URL:'postgres://payment_report_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ const timers=[],events=[],server=new EventEmitter();
+ let opened=0,closed=0;
+ const runtime=await startPaymentReportRuntime(server,{env,poolFactory:()=>{opened++;return {query:async(sql)=>{if(opened===1)throw Error('offline');return {rows:[sql.includes('current_user')?{identity:true,member:true,report_ok:true,elevated:false,direct_access:false,other_definer:false}:{}]};},end:async()=>{closed++;}};},schedule:(fn,ms)=>{const t={fn,ms,unref(){}};timers.push(t);return t;},cancel:t=>{t.cancelled=true;},log:e=>events.push(e)});
+ await timers[0].fn();assert.equal(events.at(-1).event,'payment_report_unavailable');
+ assert.equal(timers[1].ms,900000);
+ await timers[1].fn();assert.equal(events.at(-1).action,'reconcile');
+ assert.equal(opened,2);assert.equal(closed,2);
+ await runtime.stop();assert.equal(timers[2].cancelled,true);
+ await timers[2].fn();assert.equal(opened,2);
+});
