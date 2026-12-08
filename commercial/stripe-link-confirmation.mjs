@@ -3,14 +3,14 @@
 // A positive result is not an authorization to grant access by itself.
 const uuid=v=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const ident=(v,p)=>typeof v==='string'&&v.length<=255&&v.startsWith(p)&&/^[A-Za-z0-9_]+$/.test(v)&&v.length>p.length;
-export async function verifySandboxLinkPayment({order,sessionId,secretKey,fetcher=fetch,now=Math.floor(Date.now()/1000)}={}){
+export async function verifySandboxLinkPayment({order,sessionId,secretKey,fetcher=fetch,recoverExpired=false,now=Math.floor(Date.now()/1000)}={}){
  if(!/^sk_test_[A-Za-z0-9]+$/.test(secretKey??''))throw Error('Sandbox verification disabled');
  if(!uuid(order?.invoiceId)||!uuid(order?.userId)||!uuid(order?.reservationKey)||
     order.planId!=='pro'||order.amountCents!==2900||order.currency!=='usd'||
     !ident(order.paymentLinkId,'plink_')||!ident(sessionId,'cs_test_')||
     (order.sessionId!=null&&order.sessionId!==sessionId)||
     !Number.isSafeInteger(order.createdAt)||!Number.isSafeInteger(order.expiresAt)||
-    !Number.isSafeInteger(now)||order.createdAt>=order.expiresAt||now>=order.expiresAt||now<order.createdAt)
+    !Number.isSafeInteger(now)||order.createdAt>=order.expiresAt||(recoverExpired===true?now<order.expiresAt:now>=order.expiresAt)||now<order.createdAt)
   return {action:'blocked'};
  const get=async path=>{
   const response=await fetcher('https://api.stripe.com/v1/'+path,{method:'GET',redirect:'error',
