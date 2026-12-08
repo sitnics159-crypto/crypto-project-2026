@@ -798,3 +798,36 @@ test('initial Stripe refund revokes access and preserves one compensating entry'
   const conflict=args.slice();conflict[0]='re_other054';assert.equal((await pool.query(apply,conflict)).rows[0].action,'reconcile');
  }finally{await pool.end();}
 });
+
+test('refund cancellation queue survives lost lease and rejects duplicate acknowledgement',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/055_stripe_cancel_queue.sql',import.meta.url),'utf8'));
+  const claims=await Promise.all(Array.from({length:6},()=>pool.query('SELECT * FROM commercial.claim_stripe_test_cancel_jobs(5)')));
+  const jobs=claims.flatMap(r=>r.rows);
+  assert.equal(jobs.length,1);
+  const job=jobs[0];assert.equal(job.stripe_subscription_id,'sub_refund054');
+  const finish='SELECT commercial.finish_stripe_test_cancel_job($1,$2,$3) AS accepted';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_cancel_worker');
+   await assert.rejects(c.query('SELECT * FROM commercial.stripe_test_cancel_jobs'),/permission denied/);
+   await assert.rejects(c.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+   assert.equal((await c.query(finish,[job.payment_id,job.lease_token,'unavailable'])).rows[0].accepted,true);
+   assert.equal((await c.query(finish,[job.payment_id,job.lease_token,'canceled'])).rows[0].accepted,false);
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  await pool.query("UPDATE commercial.stripe_test_cancel_jobs SET next_attempt_at=clock_timestamp()-interval '1 second' WHERE payment_id=$1",[job.payment_id]);
+  const retry=(await pool.query('SELECT * FROM commercial.claim_stripe_test_cancel_jobs(5)')).rows[0];
+  assert.notEqual(retry.lease_token,job.lease_token);
+  await pool.query("UPDATE commercial.stripe_test_cancel_jobs SET lease_until=clock_timestamp()-interval '1 second' WHERE payment_id=$1",[job.payment_id]);
+  const recovered=(await pool.query('SELECT * FROM commercial.claim_stripe_test_cancel_jobs(5)')).rows[0];
+  assert.equal((await pool.query(finish,[job.payment_id,retry.lease_token,'canceled'])).rows[0].accepted,false);
+  assert.equal((await pool.query(finish,[job.payment_id,recovered.lease_token,'canceled'])).rows[0].accepted,true);
+  assert.equal((await pool.query('SELECT * FROM commercial.claim_stripe_test_cancel_jobs(5)')).rowCount,0);
+  assert.equal((await pool.query('SELECT state FROM commercial.stripe_test_cancel_jobs WHERE payment_id=$1',[job.payment_id])).rows[0].state,'done');
+ }finally{await pool.end();}
+});
