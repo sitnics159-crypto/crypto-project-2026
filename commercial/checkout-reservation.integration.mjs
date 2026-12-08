@@ -877,3 +877,26 @@ test('Paynet offline EUR evidence persists once and cannot activate real subscri
   assert.deepEqual(await snapshot(),before);
  }finally{await pool.end();}
 });
+
+test('Paynet reconciliation is read-only and classifies fixture states',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:2,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/057_paynet_fixture_reconciliation.sql',import.meta.url),'utf8'));
+  const c=await pool.connect();
+  try{
+   await c.query('BEGIN');
+   await c.query("INSERT INTO commercial.paynet_fixture_orders(invoice_id,user_id,reservation_key,amount_cents,currency,created_at,expires_at) VALUES(gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1000,'EUR',now()-interval '2 hours',now()-interval '1 hour')");
+   const before=(await c.query("SELECT md5(string_agg(row_to_json(l)::text,',' ORDER BY l.id)) AS digest FROM commercial.test_ledger l")).rows[0];
+   await c.query('SET LOCAL ROLE paynet_fixture_worker');
+   const {readPaynetFixtureReport}=await import('./paynet-fixture-reconciliation.mjs');
+   const report=await readPaynetFixtureReport(c);
+   assert.deepEqual(report,{action:'reported',mode:'offline_fixture',currency:'EUR',total_orders:'3',matched_orders:'1',pending_orders:'1',expired_orders:'1',invalid_orders:'0',matched_cents:'2900'});
+   await c.query('RESET ROLE');
+   assert.deepEqual((await c.query("SELECT md5(string_agg(row_to_json(l)::text,',' ORDER BY l.id)) AS digest FROM commercial.test_ledger l")).rows[0],before);
+   await c.query('ROLLBACK');
+  }finally{c.release();}
+ }finally{await pool.end();}
+});
