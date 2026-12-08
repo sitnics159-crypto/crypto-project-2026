@@ -81,3 +81,29 @@ test('recovery can reuse existing test key but never bypasses explicit mode or d
  assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_TEST_SECRET_KEY:'sk_live_fixture'}));
  assert.throws(()=>stripeRecoveryConfig({...env,STRIPE_LINK_RECOVERY_TEST_SECRET_KEY:'sk_live_fixture'}));
 });
+
+test('cancellation runtime rejects live keys, primary database and wrong role',async()=>{
+ const {stripeCancelConfig,verifyCancelRole}=await import('./stripe-cancel-startup.mjs');
+ const env={STRIPE_CANCEL_MODE:'sandbox',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_CANCEL_DATABASE_URL:'postgres://stripe_cancel_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(stripeCancelConfig({}),null);
+ assert.ok(stripeCancelConfig(env));
+ assert.throws(()=>stripeCancelConfig({...env,STRIPE_TEST_SECRET_KEY:'sk_live_fixture'}));
+ assert.throws(()=>stripeCancelConfig({...env,DATABASE_URL:env.STRIPE_CANCEL_DATABASE_URL}));
+ assert.throws(()=>stripeCancelConfig({...env,STRIPE_CANCEL_DATABASE_URL:env.STRIPE_CANCEL_DATABASE_URL.replace('stripe_cancel_service','owner')}));
+ assert.throws(()=>stripeCancelConfig({...env,STRIPE_CANCEL_DATABASE_URL:env.STRIPE_CANCEL_DATABASE_URL.replace('ep-winter-wind-bgurmbsv','ep-other')}));
+ const valid={identity:true,member:true,claim_ok:true,finish_ok:true,refund_access:false,elevated:false,direct_access:false};
+ assert.equal(await verifyCancelRole({query:async()=>({rows:[valid]})}),true);
+ for(const key of Object.keys(valid))assert.equal(await verifyCancelRole({query:async()=>({rows:[{...valid,[key]:!valid[key]}]})}),false);
+});
+test('cancellation runtime closes database on failed permission probe',async()=>{
+ const {startStripeCancelRuntime}=await import('./stripe-cancel-startup.mjs');
+ const {EventEmitter}=await import('node:events');
+ const server=new EventEmitter(),events=[];let opened=0,closed=0;
+ const poolFactory=()=>{opened++;return {query:async()=>({rows:[{identity:false}]}),end:async()=>{closed++;}}};
+ await startStripeCancelRuntime(server,{env:{},poolFactory,log:e=>events.push(e)});
+ assert.equal(opened,0);
+ await startStripeCancelRuntime(server,{env:{STRIPE_CANCEL_MODE:'sandbox',STRIPE_TEST_SECRET_KEY:'sk_test_fixture',STRIPE_CANCEL_DATABASE_URL:'postgres://stripe_cancel_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'},poolFactory,log:e=>events.push(e)});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(opened,1);assert.equal(closed,1);assert.equal(server.listenerCount('close'),0);
+ assert.deepEqual(events,[{event:'stripe_cancel_unavailable'}]);
+});
