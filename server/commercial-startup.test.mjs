@@ -312,3 +312,50 @@ test('Persistent sandbox incident writer checks privileges and retries observati
  assert.equal(events[0].event,'payment_incident_unavailable');
  assert.equal(events.at(-1).action,'recovered');
 });
+
+test('Matched Paynet recheck refreshes reporting immediately with no overlapping cycles',async()=>{
+ const {startPaymentReportRuntime}=await import('./payment-report-runtime.mjs');
+ const {startPaynetRecheckRuntime}=await import('./paynet-fixture-recheck-runtime.mjs');
+ const {EventEmitter}=await import('node:events');
+ const server=new EventEmitter(),reportTimers=[],recheckTimers=[],events=[],writes=[];
+ const schedule=timers=>(fn,ms)=>{const t={fn,ms,cancelled:false,unref(){}};timers.push(t);return t;};
+ const cancel=t=>{t.cancelled=true;};
+ const host='ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech';
+ const env={PAYMENT_REPORT_MODE:'sandbox',PAYMENT_INCIDENT_MODE:'sandbox',PAYMENT_REPORT_DATABASE_URL:'postgres://payment_report_service:fixture@'+host+'/neondb',PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_MODE:'offline_fixture',PAYNET_FIXTURE_RECHECK_DATABASE_URL:'postgres://paynet_fixture_recheck_service:fixture@'+host+'/neondb'};
+ const role={identity:true,member:true,elevated:false,direct_access:false,other_definer:false};
+ const row={stripe_initial_cents:'5800',stripe_renewal_cents:'23200',stripe_refund_cents:'5800',stripe_net_cents:'23200',stripe_ledger_mismatches:'0',stripe_unactivated_receipts:'0',stripe_recovery_pending:'0',stripe_recovery_review:'0',stripe_cancel_pending:'0',stripe_cancel_review:'0',paynet_total:'3',paynet_matched:'3',paynet_pending:'0',paynet_expired:'0',paynet_invalid:'0',paynet_matched_cents:'4400',paynet_review_open:'0',paynet_review_matched:'2',paynet_review_unchecked:'0'};
+ let opens=0,closes=0,release,started;
+ const pending=new Promise(resolve=>{release=resolve;});
+ const entered=new Promise(resolve=>{started=resolve;});
+ const report=await startPaymentReportRuntime(server,{env,schedule:schedule(reportTimers),cancel,log:e=>events.push(e),incidentWriter:async codes=>writes.push(codes),poolFactory:()=>{
+  const first=++opens===1;
+  return {query:async sql=>{
+   if(sql.includes('current_user'))return {rows:[{...role,report_ok:true}]};
+   if(first){started();await pending;return {rows:[{...row,paynet_review_unchecked:'1'}]};}
+   return {rows:[row]};
+  },end:async()=>{closes++;}};
+ }});
+ let rechecks=0;
+ const recheck=await startPaynetRecheckRuntime(server,{env,schedule:schedule(recheckTimers),cancel,log:e=>events.push(e),poolFactory:()=>({query:async sql=>({rows:[sql.includes('current_user')?{...role,recheck_ok:true}:++rechecks===1?{checked_cases:'1',matched_cases:'1',open_cases:'0'}:{checked_cases:'0',matched_cases:'0',open_cases:'0'}]}),end:async()=>{}})});
+ const active=reportTimers[0].fn();await entered;
+ await recheckTimers[0].fn();
+ server.emit('payment-report-refresh');server.emit('payment-report-refresh');
+ assert.equal(opens,1);assert.equal(reportTimers.length,1);
+ release();await active;
+ assert.equal(reportTimers[1].ms,0);
+ await reportTimers[1].fn();
+ assert.deepEqual(writes,[['paynet_review_unchecked'],[]]);
+ assert.equal(opens,2);assert.equal(closes,2);
+ assert.equal(reportTimers[2].ms,900000);
+ await recheckTimers[1].fn();
+ assert.equal(reportTimers.length,3);
+ server.emit('payment-report-refresh');
+ assert.equal(reportTimers[2].cancelled,true);assert.equal(reportTimers[3].ms,0);
+ await reportTimers[3].fn();
+ assert.equal(opens,3);assert.equal(closes,3);
+ assert.equal(events.filter(e=>e.event==='payment_report_recovered').length,1);
+ await report.stop();await recheck.stop();
+ assert.equal(server.listenerCount('payment-report-refresh'),0);
+ assert.equal(reportTimers[4].cancelled,true);
+ server.emit('payment-report-refresh');assert.equal(reportTimers.length,5);
+});

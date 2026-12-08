@@ -41,7 +41,10 @@ export async function startPaynetRecheckRuntime(server,{env=process.env,poolFact
     if(!await verifyPaynetRecheckRole(db))throw Error('Unsafe recheck role');
     if(stopped)return;
     const result=await recheckPaynetFixtures(db);
-    if(!stopped)log({event:'paynet_fixture_recheck_batch',mode:'offline_fixture',...result});
+    if(!stopped){
+     log({event:'paynet_fixture_recheck_batch',mode:'offline_fixture',...result});
+     if(result.action==='checked'&&BigInt(result.matched_cases)>0n)server.emit('payment-report-refresh');
+    }
    }catch{if(!stopped)log({event:'paynet_fixture_recheck_unavailable'});}
    finally{if(db)try{await db.end();}catch{if(!stopped)log({event:'paynet_fixture_recheck_close_failed'});}}
   })().finally(()=>{inflight=undefined;if(!stopped){timer=schedule(tick,intervalMs);timer?.unref?.();}});

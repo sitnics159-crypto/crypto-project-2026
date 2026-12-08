@@ -57,11 +57,17 @@ export async function startPaymentReportRuntime(server,{env=process.env,poolFact
  if(!url)return;
  if(!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'payment_report_unavailable'});return;}
  const alert=createPaymentReportAlerts(log);
- let stopped=false,timer,inflight;
- const stop=()=>{stopped=true;if(timer!==undefined)cancel(timer);};
+ let stopped=false,timer,inflight,refreshPending=false;
+ const stop=()=>{stopped=true;server.removeListener('payment-report-refresh',refresh);if(timer!==undefined)cancel(timer);};
+ const refresh=()=>{
+  if(stopped)return;
+  if(inflight){refreshPending=true;return;}
+  if(timer!==undefined)cancel(timer);
+  timer=schedule(tick,0);timer?.unref?.();
+ };
  server.once('close',stop);
  const tick=()=>{
-  if(stopped)return;
+  if(stopped||inflight)return inflight;
   inflight=(async()=>{
    let db;
    try{
@@ -74,10 +80,11 @@ export async function startPaymentReportRuntime(server,{env=process.env,poolFact
     if(!stopped){alert(result);log({event:'payment_report_batch',mode:'sandbox',...result});if(env.PAYMENT_INCIDENT_MODE==='sandbox')await incidentWriter(paymentReportIncidentCodes(result),{env,log});}
    }catch{if(!stopped){alert({action:'unavailable'});log({event:'payment_report_unavailable'});if(env.PAYMENT_INCIDENT_MODE==='sandbox')await incidentWriter(['report_unavailable'],{env,log});}}
    finally{if(db)try{await db.end();}catch{if(!stopped)log({event:'payment_report_close_failed'});}}
-  })().finally(()=>{inflight=undefined;if(!stopped){timer=schedule(tick,intervalMs);timer?.unref?.();}});
+  })().finally(()=>{inflight=undefined;if(!stopped){const delay=refreshPending?0:intervalMs;refreshPending=false;timer=schedule(tick,delay);timer?.unref?.();}});
   return inflight;
  };
  log({event:'payment_report_scheduled',mode:'sandbox',intervalMs});
+ server.on('payment-report-refresh',refresh);
  timer=schedule(tick,0);timer?.unref?.();
  return {stop:async()=>{stop();server.removeListener('close',stop);await inflight;}};
 }
