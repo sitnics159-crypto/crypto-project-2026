@@ -704,3 +704,51 @@ test('durable recovery queue leases, retries and fences stale acknowledgements',
   }finally{c.release();}
  }finally{await pool.end();}
 });
+
+test('restricted recovered activation accepts exact evidence once and denies direct writes',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,connectionTimeoutMillis:5000,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/053_stripe_recovered_link_activation.sql',import.meta.url),'utf8'));
+  const issuer='https://activation053.example/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'activation053',user]);
+  const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'activation053'])).rows[0];
+  const link='plink_activation053',session='cs_test_activation053';
+  await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+  await pool.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5)',[user,o.invoice_id,o.reservation_key,link,session]);
+  const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS paid')).rows[0].paid;
+  const args=[o.invoice_id,user,o.reservation_key,link,session,'in_activation053','inpay_activation053','pi_activation053','ch_activation053','sub_activation053',paid,2900,'usd'];
+  const record='SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)';
+  const activate='SELECT commercial.activate_reverified_stripe_test_link($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS sid';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_activation_worker');
+   await assert.rejects(c.query(activate,args),/reconciliation/);
+   await assert.rejects(c.query(record,args),/permission denied/);
+   await assert.rejects(c.query('SELECT commercial.activate_verified_stripe_test_order($1)',[o.invoice_id]),/permission denied/);
+   await assert.rejects(c.query('UPDATE commercial.invoices SET status=\'paid\' WHERE id=$1',[o.invoice_id]),/permission denied/);
+   await c.query('RESET ROLE');
+   await c.query('SET ROLE stripe_link_verification_worker');
+   await c.query(record,args);
+   await assert.rejects(c.query(activate,args),/permission denied/);
+   await c.query('RESET ROLE');
+   await c.query('SET ROLE stripe_link_activation_worker');
+   assert.equal((await c.query('SELECT * FROM commercial.read_stripe_test_activation_order($1)',[o.invoice_id])).rows.length,1);
+   const bad=args.slice();bad[8]='ch_wrong';
+   await assert.rejects(c.query(activate,bad),/reconciliation/);
+   await c.query('BEGIN');
+   try{assert.ok((await c.query(activate,args)).rows[0].sid);}finally{await c.query('ROLLBACK');}
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[o.invoice_id])).rows[0].n,0);
+  const results=await Promise.all(Array.from({length:6},async()=>{
+   const c=await pool.connect();try{await c.query('SET ROLE stripe_link_activation_worker');return (await c.query(activate,args)).rows[0].sid;}finally{await c.query('RESET ROLE');c.release();}
+  }));
+  assert.ok(results[0]);assert.ok(results.every(s=>s===results[0]));
+  assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[o.invoice_id])).rows[0],{n:1,total:'2900'});
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[user])).rows[0].n,1);
+ }finally{await pool.end();}
+});
