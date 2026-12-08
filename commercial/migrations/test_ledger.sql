@@ -29,5 +29,5 @@ BEGIN
  END;
  IF (SELECT count(*) FROM commercial.test_ledger WHERE payment_id=pid) <> 1 THEN RAISE EXCEPTION 'Payment ledger changed'; END IF;
  IF NOT EXISTS(SELECT 1 FROM commercial.test_ledger WHERE reference='expense:test' AND amount_cents=200) THEN RAISE EXCEPTION 'Expense ledger changed'; END IF;
-END $;
+END $$;
 ROLLBACK;
