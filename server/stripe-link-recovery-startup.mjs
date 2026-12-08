@@ -4,7 +4,8 @@ import {runStripeActivationBatch} from '../commercial/stripe-link-activation-wor
 // Explicit Sandbox opt-in; never fall back to DATABASE_URL or live credentials.
 export function stripeRecoveryConfig(env){
  if(env.STRIPE_LINK_RECOVERY_MODE!=='sandbox')return null;
- const secretKey=env.STRIPE_LINK_RECOVERY_TEST_SECRET_KEY;
+ // Reuse the existing explicitly test-scoped server credential when no dedicated key is set.
+ const secretKey=env.STRIPE_LINK_RECOVERY_TEST_SECRET_KEY??env.STRIPE_TEST_SECRET_KEY;
  if(!/^sk_test_[A-Za-z0-9]+$/.test(secretKey??''))throw Error('Invalid Sandbox configuration');
  const parse=value=>{
   const u=new URL(value);
