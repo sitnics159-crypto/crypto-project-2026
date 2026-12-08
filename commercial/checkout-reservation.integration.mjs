@@ -900,3 +900,32 @@ test('Paynet reconciliation is read-only and classifies fixture states',{timeout
   }finally{c.release();}
  }finally{await pool.end();}
 });
+
+test('Paynet fixture review records expired cases once, with bounded collection and no ledger writes',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/058_paynet_fixture_review.sql',import.meta.url),'utf8'));
+  const snapshot=async()=> (await pool.query("SELECT (SELECT count(*) FROM commercial.test_ledger) AS ledger,(SELECT count(*) FROM commercial.test_activations) AS activations,(SELECT count(*) FROM commercial.test_payments) AS payments,(SELECT count(*) FROM commercial.subscriptions) AS subscriptions")).rows[0];
+  const before=await snapshot();
+  await pool.query("INSERT INTO commercial.paynet_fixture_orders(invoice_id,user_id,reservation_key,amount_cents,currency,created_at,expires_at) SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),1000,'EUR',now()-interval '2 hours',now()-interval '1 hour' FROM generate_series(1,3)");
+  const collect='SELECT * FROM commercial.collect_paynet_fixture_review($1)';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE paynet_fixture_review_worker');
+   await assert.rejects(c.query(collect,[101]),/invalid review limit/);
+   await assert.rejects(c.query('SELECT * FROM commercial.paynet_fixture_review'),/permission denied/);
+   await assert.rejects(c.query("UPDATE commercial.subscriptions SET status='active'"),/permission denied/);
+   await assert.rejects(c.query('SELECT commercial.reserve_paynet_fixture(NULL,NULL,NULL,NULL,NULL,NULL)'),/permission denied/);
+   const first=(await c.query(collect,[1])).rows[0];
+   assert.equal(first.new_cases,'1');assert.equal(first.total_cases,'1');
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  const runs=await Promise.all(Array.from({length:6},()=>pool.query(collect,[100])));
+  assert.equal(runs.reduce((sum,r)=>sum+Number(r.rows[0].new_cases),0),2);
+  assert.deepEqual((await pool.query(collect,[100])).rows[0],{new_cases:'0',total_cases:'3'});
+  assert.deepEqual(await snapshot(),before);
+ }finally{await pool.end();}
+});
