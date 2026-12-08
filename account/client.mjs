@@ -28,7 +28,7 @@ function clearEntitlements() {
 async function refreshEntitlements() {
   clearEntitlements();
   try {
-    const response = await fetch('/api/account/entitlements', {cache:'no-store'});
+    const response = await fetch('/api/account/entitlements', {cache:'no-store', signal:AbortSignal.timeout(15000)});
     if (!response.ok) throw new Error();
     const data = await response.json();
     if (data?.mode !== 'preview' || data.paidFeaturesEnabled !== false ||
@@ -46,6 +46,12 @@ async function refreshEntitlements() {
 }
 let email = '';
 let recoveryAddress = '';
+let recoveryTimer;
+let recoveryPending = false;
+function cancelRecoveryRetry() {
+  clearTimeout(recoveryTimer);
+  recoveryPending = false;
+}
 
 function closeRecovery() {
   recoveryEmail.reset();
@@ -57,11 +63,14 @@ function closeRecovery() {
   backToSignIn.hidden = true;
 }
 
-async function refresh() {
+async function refresh({autoRetry = true} = {}) {
+  cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
   refreshPlan.hidden = true;
   paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
+  status.textContent = 'Проверяем актуальную подписку…';
+  try {
   const session = await auth.getSession();
   if (session.error) throw new Error();
   closeRecovery();
@@ -73,8 +82,15 @@ async function refresh() {
     status.textContent = 'Войдите или создайте аккаунт.';
     return;
   }
-  const response = await fetch('/api/account/subscription', { cache: 'no-store' });
+  const response = await fetch('/api/account/subscription', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const result = await response.json();
+  if (response.status === 401) {
+    email = '';
+    credentials.hidden = false;
+    signout.hidden = true;
+    status.textContent = 'Сессия завершена. Войдите или создайте аккаунт.';
+    return;
+  }
   if (response.status === 403 && result.error === 'verify_email') {
     verification.hidden = false;
     status.textContent = 'Подтвердите электронную почту, чтобы увидеть подписку.';
@@ -92,6 +108,17 @@ async function refresh() {
   }
   if (result.plan === 'free' && new URLSearchParams(location.search).get('checkout') === 'success') {
     status.textContent += '. Подтверждение оплаты ещё не получено. Обновите тариф.';
+  }
+  } catch {
+    clearEntitlements();
+    checkout.hidden = true;
+    refreshPlan.hidden = false;
+    status.textContent = 'Подписка временно недоступна. Обновите тариф.';
+    recoveryPending = true;
+    // At most one automatic read retry per refresh; never retry a payment.
+    if (autoRetry) recoveryTimer = setTimeout(() => {
+      if (recoveryPending) run(() => refresh({autoRetry:false}));
+    }, 5000);
   }
 }
 
@@ -138,9 +165,11 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
+  cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
   refreshPlan.hidden = true;
+  paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
   const result = await auth.signOut();
   if (result.error) throw new Error();
   await refresh();
@@ -226,4 +255,7 @@ checkout.addEventListener('click', () => run(async () => {
   location.assign(url.href);
 }));
 refreshPlan.addEventListener('click', () => run(refresh));
+window.addEventListener('online', () => {
+  if (recoveryPending) run(() => refresh({autoRetry:false}));
+});
 run(refresh);
