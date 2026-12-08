@@ -133,6 +133,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       outgoing.setHeader('Vary', 'Origin');
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') {
         outgoing.setHeader('Access-Control-Allow-Origin', 'https://sitnics159-crypto.github.io');
+        outgoing.setHeader('Access-Control-Expose-Headers', 'Retry-After');
       }
     }
     if (incoming.method !== 'GET') {
