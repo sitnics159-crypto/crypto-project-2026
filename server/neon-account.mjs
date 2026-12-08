@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 
@@ -109,7 +110,10 @@ export function createSubscriptionReader(db, issuer) {
 }
 
 export async function installNeonAccount(env, server, {webhookReady=false}={}) {
-  if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') return;
+  if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') {
+    console.log(JSON.stringify(accountReadiness(env,{webhookReady})));
+    return;
+  }
   const origin = new URL(env.COMMERCIAL_ACCOUNT_ORIGIN);
   const auth = new URL(env.NEON_AUTH_BASE_URL);
   const database = new URL(env.COMMERCIAL_ACCOUNT_DATABASE_URL);
@@ -151,6 +155,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   } catch {
     console.warn('Sandbox account checkout disabled: configuration unavailable');
   }
+  console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
   const assets = new Map([
     ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
