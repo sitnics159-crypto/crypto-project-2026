@@ -111,7 +111,9 @@ export function createBlockscoutHandler({ apiKey, fetchUpstream = fetch, now = D
       if (response.status === 404) return failure(404, 'Data not found');
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
-        const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) : 1;
+        const dateDelay = retry ? Date.parse(retry) - now() : NaN;
+        const seconds = retry && /^\d{1,10}$/.test(retry) ? Math.max(1, Number(retry)) :
+          Number.isFinite(dateDelay) && /GMT$/i.test(retry) ? Math.max(1, Math.ceil(dateDelay / 1000)) : 1;
         providerRetryUntil=Math.max(providerRetryUntil,now()+seconds*1000);
         return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', { 'retry-after': String(seconds) });
       }
