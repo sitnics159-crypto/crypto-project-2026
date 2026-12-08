@@ -10,7 +10,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,commercial AS $f
  SELECT refund_id,amount_cents FROM commercial.stripe_test_initial_refunds UNION ALL SELECT refund_id,amount_cents FROM commercial.stripe_test_refunds
  ), expected AS (
  SELECT 'payment:'||id::text AS reference,'revenue' AS kind,amount_cents FROM initial
- UNION ALL SELECT l.reference,'revenue',n.amount_cents FROM commercial.stripe_test_renewals n JOIN commercial.test_ledger l ON l.renewal_invoice_id=n.stripe_invoice_id
+ UNION ALL SELECT 'stripe_renewal:'||n.stripe_invoice_id,'revenue',n.amount_cents FROM commercial.stripe_test_renewals n
  UNION ALL SELECT 'stripe_refund:'||refund_id,'expense',amount_cents FROM refunds
  ), mismatches AS (
  SELECT count(*) AS n FROM expected e LEFT JOIN commercial.test_ledger l USING(reference)
@@ -27,7 +27,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,commercial AS $f
  ) h ON true
  )
  SELECT t.i,t.n,t.f,t.i+t.n-t.f,
- (SELECT n FROM mismatches)+(SELECT count(*) FROM commercial.stripe_test_renewals n WHERE NOT EXISTS(SELECT 1 FROM commercial.test_ledger l WHERE l.renewal_invoice_id=n.stripe_invoice_id))+(SELECT count(*) FROM commercial.test_ledger l WHERE (l.reference LIKE 'stripe_refund:%' OR l.renewal_invoice_id IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM expected e WHERE e.reference=l.reference)),
+ (SELECT n FROM mismatches)+(SELECT count(*) FROM commercial.test_ledger l WHERE (l.reference LIKE 'stripe_refund:%' OR l.reference LIKE 'stripe_renewal:%') AND NOT EXISTS(SELECT 1 FROM expected e WHERE e.reference=l.reference)),
  (SELECT count(*) FROM receipts r WHERE NOT EXISTS(SELECT 1 FROM commercial.test_activations a WHERE a.invoice_id=r.invoice_id)),
  (SELECT count(*) FROM commercial.stripe_test_recovery_jobs WHERE state='pending'),
  (SELECT count(*) FROM commercial.stripe_test_recovery_jobs WHERE state='review'),
