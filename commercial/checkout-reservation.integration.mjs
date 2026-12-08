@@ -565,3 +565,36 @@ test('unified Stripe initial activation shares payment identity and atomic ledge
   assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[o.invoice_id])).rows[0].status,'paid');
  }finally{await pool.end();}
 });
+
+test('persisted timely Stripe link payment recovers after reservation expiry',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:4,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/049_stripe_paid_order_recovery.sql',import.meta.url),'utf8'));
+  for(const suffix of ['timely','late','cancelled']){
+   const issuer='https://recovery049.example/auth';
+   const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+   await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,suffix,user]);
+   const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,suffix])).rows[0];
+   const link='plink_recovery049'+suffix,session='cs_test_recovery049'+suffix;
+   await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+   await pool.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5)',[user,o.invoice_id,o.reservation_key,link,session]);
+   const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS paid')).rows[0].paid;
+   await pool.query('SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',[o.invoice_id,user,o.reservation_key,link,session,'in_recovery049'+suffix,'inpay_recovery049'+suffix,'pi_recovery049'+suffix,'ch_recovery049'+suffix,'sub_recovery049'+suffix,paid,2900,'usd']);
+   // Simulate elapsed time without waiting an hour; retain a valid historical invoice interval.
+   await pool.query("UPDATE commercial.invoices SET created_at=to_timestamp($2::bigint-3600),expires_at=to_timestamp($2::bigint+$3::integer) WHERE id=$1",[o.invoice_id,paid,suffix==='late'?-1:1]);
+   await pool.query('UPDATE commercial.checkout_attempts SET stripe_test_expires_at=$2::bigint+$3::integer WHERE invoice_id=$1',[o.invoice_id,paid,suffix==='late'?-1:1]);
+   if(suffix==='cancelled')await pool.query("UPDATE commercial.invoices SET status='cancelled' WHERE id=$1",[o.invoice_id]);
+   await pool.query('SELECT pg_sleep(1.2)');
+   const activate=()=>pool.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id]);
+   if(suffix==='timely'){
+    const sid=(await activate()).rows[0].sid;
+    assert.ok(sid);
+    assert.equal((await activate()).rows[0].sid,sid);
+   }else await assert.rejects(activate(),/reconciliation/);
+   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[o.invoice_id])).rows[0].n,suffix==='timely'?1:0);
+  }
+ }finally{await pool.end();}
+});
