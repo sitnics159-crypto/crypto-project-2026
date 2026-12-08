@@ -524,3 +524,44 @@ test('verified Stripe link receipts are unique, restricted and recoverable',{tim
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=ANY($1::uuid[])',[[a[1],b[1]]])).rows[0].n,0);
  }finally{await pool.end();}
 });
+
+test('unified Stripe initial activation shares payment identity and atomic ledger',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:12,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  for(const name of ['035_stripe_test_payment_receipts','036_stripe_test_receipt_activation','037_stripe_test_subscription_binding','038_stripe_test_renewals','048_unified_stripe_test_activation']){
+   await pool.query(await readFile(new URL('./migrations/'+name+'.sql',import.meta.url),'utf8'));
+  }
+  const issuer='https://activation-link.example/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'activation048',user]);
+  const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'activation048'])).rows[0];
+  const link='plink_activation048',session='cs_test_activation048';
+  await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+  await pool.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5)',[user,o.invoice_id,o.reservation_key,link,session]);
+  const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS paid')).rows[0].paid;
+  await pool.query('SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',[o.invoice_id,user,o.reservation_key,link,session,'in_activation048','inpay_activation048','pi_activation048','ch_activation048','sub_activation048',paid,2900,'usd']);
+  const activate=(c)=>c.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id]);
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_verification_worker');
+   await assert.rejects(activate(c),/permission denied/);
+   await c.query('RESET ROLE');
+   await c.query('BEGIN');
+   try{assert.ok((await activate(c)).rows[0].sid);}
+   finally{await c.query('ROLLBACK');}
+  }finally{c.release();}
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.test_payments WHERE invoice_id=$1',[o.invoice_id])).rows[0].n,0);
+  const results=await Promise.all(Array.from({length:10},()=>activate(pool)));
+  const sid=results[0].rows[0].sid;
+  assert.ok(results.every(r=>r.rows[0].sid===sid));
+  await pool.query('INSERT INTO commercial.stripe_test_payment_receipts(invoice_id,checkout_session_id,stripe_invoice_id,invoice_payment_id,payment_intent_id,event_id,amount_cents,currency,stripe_subscription_id) VALUES($1,$2,$3,$4,$5,$6,2900,$7,$8)',[o.invoice_id,session,'in_activation048','inpay_activation048','pi_activation048','evt_activation048','usd','sub_activation048']);
+  assert.equal((await pool.query('SELECT commercial.activate_stripe_test_receipt($1) AS sid',[o.invoice_id])).rows[0].sid,sid);
+  assert.deepEqual((await pool.query('SELECT count(*)::int AS n,sum(l.amount_cents)::text AS total FROM commercial.test_ledger l JOIN commercial.test_payments p ON p.id=l.payment_id WHERE p.invoice_id=$1',[o.invoice_id])).rows[0],{n:1,total:'2900'});
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[user])).rows[0].n,1);
+  assert.equal((await pool.query('SELECT status FROM commercial.invoices WHERE id=$1',[o.invoice_id])).rows[0].status,'paid');
+  assert.equal((await pool.query('SELECT status FROM commercial.checkout_attempts WHERE invoice_id=$1',[o.invoice_id])).rows[0].status,'paid');
+ }finally{await pool.end();}
+});
