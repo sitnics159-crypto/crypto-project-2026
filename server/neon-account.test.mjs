@@ -300,3 +300,40 @@ test('ambiguous and corrupt subscription rows block checkout and recover from au
  assert.equal((await checkout()).status,200);
  assert.deepEqual(started,[{subject:'subject-alice',planId:'pro',amountCents:2900,currency:'usd'}]);
 });
+
+test('entitlements preview is private, server-derived and never enables paid features', async t => {
+ const {request,post,setSubscription,setDatabaseUnavailable}=await setup(t);
+ const path='/api/account/entitlements';
+ const get=(id,extra={})=>request(path,{headers:{cookie:'fixture='+id,...extra}});
+ const expect=async(id,features)=>{
+  const response=await get(id,{'x-user-id':'subject-alice','x-plan':'enterprise'});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{mode:'preview',paidFeaturesEnabled:false,features});
+ };
+ const none={advancedAnalytics:false,professionalPdf:false,corporateReports:false};
+ const pro={advancedAnalytics:true,professionalPdf:true,corporateReports:false};
+ assert.equal((await get('none')).status,401);
+ assert.equal((await get('unverified')).status,403);
+ assert.equal((await get('mismatch')).status,401);
+ assert.equal((await get('outage')).status,503);
+ assert.equal((await get('alice',{'sec-fetch-site':'cross-site'})).status,403);
+ assert.equal((await request(path+'?plan=enterprise')).status,404);
+ assert.equal((await post(path,{})).status,405);
+ await expect('alice',pro);
+ await expect('bob',none);
+ setDatabaseUnavailable(true);
+ assert.equal((await get('alice')).status,503);
+ setDatabaseUnavailable(false);
+ await expect('alice',pro);
+ const now=Date.now();
+ const row={plan:'business',status:'active',starts_at:new Date(now-1000),ends_at:new Date(now+60000)};
+ setSubscription(row);
+ await expect('alice',{advancedAnalytics:true,professionalPdf:true,corporateReports:true});
+ setSubscription({...row,ends_at:new Date(now-1)});
+ await expect('alice',none);
+ setSubscription([row,row]);
+ assert.equal((await get('alice')).status,503);
+ setSubscription(null);
+ await expect('alice',none);
+});
