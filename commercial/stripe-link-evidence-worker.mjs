@@ -16,6 +16,8 @@ export async function bindStripeLinkEvidence({db, enabled=false, secretKey, invo
   if(evidence.action!=='verified_candidate')return {action:evidence.action};
   const result=await db.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5) AS session',[evidence.userId,evidence.invoiceId,evidence.reservationKey,evidence.paymentLinkId,evidence.sessionId]);
   if(result.rows.length!==1||result.rows[0].session!==sessionId)return {action:'reconcile'};
-  return {action:'bound_test_evidence',invoiceId,sessionId};
+  const receipt=await db.query('SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) AS action',[evidence.invoiceId,evidence.userId,evidence.reservationKey,evidence.paymentLinkId,evidence.sessionId,evidence.stripeInvoiceId,evidence.stripeInvoicePaymentId,evidence.externalPaymentId,evidence.chargeId,evidence.stripeSubscriptionId,evidence.paidAt,evidence.amountCents,evidence.currency]);
+  if(receipt.rows.length!==1||!['recorded','duplicate'].includes(receipt.rows[0].action))return {action:'reconcile'};
+  return {action:receipt.rows[0].action,invoiceId,sessionId};
  }catch{return {action:'reconcile'};}
 }
