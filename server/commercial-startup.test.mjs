@@ -107,3 +107,19 @@ test('cancellation runtime closes database on failed permission probe',async()=>
  assert.equal(opened,1);assert.equal(closed,1);assert.equal(server.listenerCount('close'),0);
  assert.deepEqual(events,[{event:'stripe_cancel_unavailable'}]);
 });
+
+test('Paynet fixture runtime refuses primary database and excessive privileges',async()=>{
+ const {paynetFixtureConfig,verifyPaynetFixtureRole,probePaynetFixtureRuntime}=await import('./paynet-fixture-startup.mjs');
+ const env={PAYNET_FIXTURE_MODE:'offline_fixture',PAYNET_FIXTURE_DATABASE_URL:'postgres://paynet_fixture_service:fixture@ep-winter-wind-bgurmbsv.c-9.eu-central-1.aws.neon.tech/neondb'};
+ assert.equal(paynetFixtureConfig({}),null);
+ assert.ok(paynetFixtureConfig(env));
+ assert.throws(()=>paynetFixtureConfig({...env,DATABASE_URL:env.PAYNET_FIXTURE_DATABASE_URL}));
+ assert.throws(()=>paynetFixtureConfig({...env,PAYNET_FIXTURE_DATABASE_URL:env.PAYNET_FIXTURE_DATABASE_URL.replace('paynet_fixture_service','owner')}));
+ const valid={identity:true,member:true,reserve_ok:true,record_ok:true,elevated:false,direct_access:false,other_definer:false};
+ assert.equal(await verifyPaynetFixtureRole({query:async()=>({rows:[valid]})}),true);
+ for(const key of Object.keys(valid))assert.equal(await verifyPaynetFixtureRole({query:async()=>({rows:[{...valid,[key]:!valid[key]}]})}),false);
+ let queries=0,closed=0;const events=[];
+ await probePaynetFixtureRuntime({env,poolFactory:()=>({query:async()=>{queries++;return {rows:[valid]};},end:async()=>{closed++;}}),log:e=>events.push(e)});
+ assert.equal(queries,1);assert.equal(closed,1);
+ assert.deepEqual(events,[{event:'paynet_fixture_ready',mode:'offline_fixture'}]);
+});
