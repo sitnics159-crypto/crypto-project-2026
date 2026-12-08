@@ -637,3 +637,34 @@ test('expired link recovery binds and records missing evidence atomically',{time
   assert.ok((await pool.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id])).rows[0].sid);
  }finally{await pool.end();}
 });
+
+test('expired link discovery only lists unresolved eligible orders',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:4,connectionTimeoutMillis:5000,statement_timeout:5000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/051_stripe_expired_link_discovery.sql',import.meta.url),'utf8'));
+  const issuer='https://discovery051.example/auth',ids=[];
+  for(const suffix of ['one','two','active','cancelled']){
+   const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+   await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,suffix,user]);
+   const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,suffix])).rows[0];
+   await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,'plink_discovery051'+suffix]);
+   if(suffix!=='active')await pool.query('UPDATE commercial.checkout_attempts SET stripe_test_expires_at=floor(extract(epoch FROM clock_timestamp()))::bigint-1 WHERE invoice_id=$1',[o.invoice_id]);
+   if(suffix==='cancelled')await pool.query("UPDATE commercial.invoices SET status='cancelled' WHERE id=$1",[o.invoice_id]);
+   if(['one','two'].includes(suffix))ids.push(o.invoice_id);
+  }
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_link_verification_worker');
+   const sql='SELECT * FROM commercial.list_expired_stripe_test_link_orders($1,$2)';
+   const found=[];let after=null;
+   for(let i=0;i<100;i++){const r=await c.query(sql,[after,1]);if(!r.rows.length)break;after=r.rows[0].invoice_id;found.push(after);}
+   assert.ok(ids.every(id=>found.includes(id)));assert.equal(new Set(found).size,found.length);
+   await assert.rejects(c.query(sql,[null,51]),/Invalid recovery batch/);
+   await assert.rejects(c.query('SELECT * FROM commercial.invoices'),/permission denied/);
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+ }finally{await pool.end();}
+});
