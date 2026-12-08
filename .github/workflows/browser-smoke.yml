@@ -303,7 +303,7 @@ jobs:
             page.on('pageerror', error => console.error('PAGE ERROR:', error.message));
             try {
               const siteUrl = process.env.TEST_PUBLISHED_PAGES === 'true'
-                ? 'https://sitnics159-crypto.github.io/crypto-project-2026/'
+                ? 'https://sitnics159-crypto.github.io/crypto-project-2026/sepolia.html'
                 : 'http://127.0.0.1:4173/';
               console.log('Testing site:', siteUrl);
               await page.goto(siteUrl, { waitUntil: 'domcontentloaded' });
