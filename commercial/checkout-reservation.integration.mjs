@@ -752,3 +752,49 @@ test('restricted recovered activation accepts exact evidence once and denies dir
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM commercial.subscriptions WHERE user_id=$1',[user])).rows[0].n,1);
  }finally{await pool.end();}
 });
+
+test('initial Stripe refund revokes access and preserves one compensating entry',{timeout:30000},async()=>{
+ const connectionString=process.env.CHECKOUT_TEST_DATABASE;
+ assert.equal(connectionString,'postgres://test:test@127.0.0.1:5432/checkout_test');
+ const pool=new pg.Pool({connectionString,max:8,connectionTimeoutMillis:5000,statement_timeout:10000});
+ try{
+  const {readFile}=await import('node:fs/promises');
+  await pool.query(await readFile(new URL('./migrations/040_stripe_test_refunds.sql',import.meta.url),'utf8'));
+  await pool.query('CREATE ROLE stripe_refund_worker NOLOGIN');
+  await pool.query('GRANT USAGE ON SCHEMA commercial TO stripe_refund_worker');
+  await pool.query('GRANT EXECUTE ON FUNCTION commercial.apply_stripe_test_refund(text,text,text,integer,text) TO stripe_refund_worker');
+  await pool.query(await readFile(new URL('./migrations/054_stripe_initial_refunds.sql',import.meta.url),'utf8'));
+  const issuer='https://refund054.example/auth';
+  const user=(await pool.query('INSERT INTO commercial.users DEFAULT VALUES RETURNING id')).rows[0].id;
+  await pool.query('INSERT INTO commercial.neon_identities VALUES($1,$2,$3)',[issuer,'refund054',user]);
+  const o=(await pool.query('SELECT * FROM commercial.reserve_timed_stripe_test_order($1,$2)',[issuer,'refund054'])).rows[0];
+  const link='plink_refund054',session='cs_test_refund054';
+  await pool.query('SELECT commercial.record_account_stripe_test_link($1,$2,$3,$4)',[user,o.invoice_id,o.reservation_key,link]);
+  await pool.query('SELECT commercial.bind_verified_stripe_test_link_session($1,$2,$3,$4,$5)',[user,o.invoice_id,o.reservation_key,link,session]);
+  const paid=(await pool.query('SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS paid')).rows[0].paid;
+  await pool.query('SELECT commercial.record_verified_stripe_test_link_receipt($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)',[o.invoice_id,user,o.reservation_key,link,session,'in_refund054','inpay_refund054','pi_refund054','ch_refund054','sub_refund054',paid,2900,'usd']);
+  const sid=(await pool.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id])).rows[0].sid;
+  const args=['re_refund054','pi_refund054','evt_refund054',2900,'usd'];
+  const apply='SELECT commercial.apply_stripe_test_refund($1,$2,$3,$4,$5) AS action';
+  const c=await pool.connect();
+  try{
+   await c.query('SET ROLE stripe_refund_worker');
+   await assert.rejects(c.query('SELECT * FROM commercial.stripe_test_initial_refunds'),/permission denied/);
+   await assert.rejects(c.query('SELECT commercial.apply_stripe_test_initial_refund($1,$2,$3,$4,$5)',args),/permission denied/);
+   const partial=args.slice();partial[3]=100;
+   assert.equal((await c.query(apply,partial)).rows[0].action,'reconcile');
+   await c.query('BEGIN');
+   try{assert.equal((await c.query(apply,args)).rows[0].action,'refunded_test');}finally{await c.query('ROLLBACK');}
+   await c.query('RESET ROLE');
+  }finally{c.release();}
+  assert.equal((await pool.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[sid])).rows[0].status,'active');
+  const results=await Promise.all(Array.from({length:6},()=>pool.query(apply,args)));
+  assert.equal(results.filter(r=>r.rows[0].action==='refunded_test').length,1);
+  assert.equal(results.filter(r=>r.rows[0].action==='duplicate').length,5);
+  assert.equal((await pool.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[sid])).rows[0].status,'cancelled');
+  assert.deepEqual((await pool.query("SELECT count(*)::int AS n,sum(amount_cents)::text AS total FROM commercial.test_ledger WHERE reference='stripe_refund:re_refund054'")).rows[0],{n:1,total:'2900'});
+  assert.equal((await pool.query('SELECT commercial.activate_verified_stripe_test_order($1) AS sid',[o.invoice_id])).rows[0].sid,sid);
+  assert.equal((await pool.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[sid])).rows[0].status,'cancelled');
+  const conflict=args.slice();conflict[0]='re_other054';assert.equal((await pool.query(apply,conflict)).rows[0].action,'reconcile');
+ }finally{await pool.end();}
+});
