@@ -36,7 +36,7 @@ jobs:
           install -m 644 index.html "${RUNNER_TEMP}/pages-site/sepolia.html"
           install -m 644 mainnet.html "${RUNNER_TEMP}/pages-site/index.html"
           install -m 644 network-entry.mjs "${RUNNER_TEMP}/pages-site/"
-          install -m 644 legal.html "${RUNNER_TEMP}/pages-site/legal.html"
+          install -m 644 legal.html pricing.html "${RUNNER_TEMP}/pages-site/"
           install -m 644 token-balances.mjs "${RUNNER_TEMP}/pages-site/token-balances.mjs"
           install -m 644 i18n.mjs "${RUNNER_TEMP}/pages-site/i18n.mjs"
           install -m 644 mainnet.html mainnet.mjs insight-report.mjs "${RUNNER_TEMP}/pages-site/"
@@ -91,7 +91,7 @@ jobs:
           mkdir -p "$actual_dir/server"
           for attempt in {1..10}; do
             matched=true
-            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs; do
+            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html pricing.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs; do
               if ! curl --fail --silent --show-error --max-time 15 \
                 -o "$actual_dir/$file" \
                 "${PAGE_URL%/}/$file?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt" ||
