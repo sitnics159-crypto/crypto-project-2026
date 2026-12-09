@@ -359,3 +359,27 @@ test('Matched Paynet recheck refreshes reporting immediately with no overlapping
  assert.equal(reportTimers[4].cancelled,true);
  server.emit('payment-report-refresh');assert.equal(reportTimers.length,5);
 });
+
+test('CLI opens HTTP listener before awaiting optional commercial installers', async () => {
+ const code=await readFile(source,'utf8');
+ const cli=code.slice(code.indexOf('if (process.argv[1] && import.meta.url'));
+ const listener=cli.indexOf('server.listen(port, host');
+ assert.ok(listener>=0);
+ for(const installer of ['installStripeRefundReceiver','installStripeCheckoutReceiver','installNeonAccount']){
+  assert.ok(cli.indexOf('await '+installer)>listener,installer);
+ }
+ assert.match(cli,/checkoutPending \? 503 : 404/);
+ assert.match(cli,/refundPending \? 503 : 404/);
+});
+test('pending account does not prevent public health and never grants protected access',async()=>{
+ const {createSepoliaHttpServer}=await import('./sepolia-http.mjs');
+ const account={};
+ const server=createSepoliaHttpServer({account});
+ await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+ try{
+  const base='http://127.0.0.1:'+server.address().port;
+  assert.equal((await fetch(base+'/healthz')).status,200);
+  assert.equal((await fetch(base+'/account')).status,503);
+  assert.equal((await fetch(base+'/api/account/subscription')).status,404);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
