@@ -11,7 +11,9 @@ const status = document.querySelector('#status');
 const profile = document.querySelector('#account-profile');
 const profileName = document.querySelector('#profile-name');
 const profileEmail = document.querySelector('#profile-email');
+const sessionWallet = document.querySelector('#session-wallet');
 function clearProfile() {
+  sessionWallet.hidden = true;
   profile.hidden = true;
   profileName.textContent = '';
   profileEmail.textContent = '';
@@ -23,6 +25,7 @@ function showProfile(user) {
   profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
   profileEmail.textContent = user.email;
   profile.hidden = false;
+  sessionWallet.hidden = !googleOnly;
 }
 const recoveryEmail = document.querySelector('#recovery-email');
 const recoveryPassword = document.querySelector('#recovery-password');
