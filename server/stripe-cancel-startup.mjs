@@ -18,17 +18,20 @@ export async function verifyCancelRole(db){
  EXISTS(SELECT 1 FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace WHERE n.nspname='commercial' AND t.relkind IN ('r','p') AND (has_table_privilege(current_user,t.oid,'INSERT,UPDATE,DELETE,TRUNCATE,SELECT') OR has_any_column_privilege(current_user,t.oid,'INSERT,UPDATE,SELECT'))) AS direct_access`);
  const r=rows[0];return rows.length===1&&r.identity===true&&r.member===true&&r.claim_ok===true&&r.finish_ok===true&&r.refund_access===false&&r.elevated===false&&r.direct_access===false;
 }
-export async function startStripeCancelRuntime(server,{env=process.env,poolFactory,log=e=>console.log(JSON.stringify(e)),intervalMs=900000,fetcher=fetch}={}){
+export async function startStripeCancelRuntime(server,{env=process.env,poolFactory,log=e=>console.log(JSON.stringify(e)),intervalMs=900000,fetcher=fetch,startupRetryMs=60000}={}){
  let config;
  try{config=stripeCancelConfig(env);}catch{log({event:'stripe_cancel_unavailable'});return;}
  if(!config)return;
- if(!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'stripe_cancel_unavailable'});return;}
+ if(!Number.isSafeInteger(startupRetryMs)||startupRetryMs<1000||startupRetryMs>900000||!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'stripe_cancel_unavailable'});return;}
  let stopped=false,timer,inflight,db,ending;
  const close=()=>{stopped=true;clearTimeout(timer);if(db&&!ending)ending=Promise.resolve(inflight).catch(()=>{}).then(()=>db.end()).catch(()=>{});};
  server.once('close',close);
  try{
   if(!poolFactory){const {Pool}=await import('pg');poolFactory=url=>new Pool({connectionString:url,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,statement_timeout:10000,query_timeout:12000});}
   if(stopped)return;
+  const start=async()=>{
+  if(stopped)return;
+  try{
   db=poolFactory(config.url);db.on?.('error',()=>{});
   if(!await verifyCancelRole(db))throw Error('Unsafe role');
   if(stopped){close();return;}
@@ -36,5 +39,13 @@ export async function startStripeCancelRuntime(server,{env=process.env,poolFacto
    inflight=runStripeCancellationBatch({db,enabled:true,secretKey:config.secretKey,fetcher}).then(r=>log({event:'stripe_cancel_batch',action:r.action,confirmed:r.results?.filter(x=>x.action==='canceled'&&x.acknowledged).length??0,unacknowledged:r.results?.filter(x=>!x.acknowledged).length??0})).catch(()=>log({event:'stripe_cancel_batch_failed'})).finally(()=>{if(!stopped){timer=setTimeout(tick,intervalMs);timer.unref?.();}});
   };
   log({event:'stripe_cancel_ready',mode:'sandbox'});timer=setTimeout(tick,0);timer.unref?.();
+   }catch{
+   if(db){await db.end().catch(()=>{});db=undefined;}
+   if(stopped)return;
+   log({event:'stripe_cancel_startup_retry',mode:'sandbox'});
+   timer=setTimeout(()=>{void start();},startupRetryMs);timer.unref?.();
+  }
+  };
+  await start();
  }catch{server.removeListener('close',close);close();log({event:'stripe_cancel_unavailable'});}
 }
