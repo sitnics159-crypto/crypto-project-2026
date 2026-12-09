@@ -43,7 +43,7 @@ jobs:
           install -m 644 market-intelligence.html market-intelligence.css market-intelligence.mjs "${RUNNER_TEMP}/pages-site/"
           install -m 644 etherlink.html etherlink-demo.mjs "${RUNNER_TEMP}/pages-site/"
           mkdir -p "${RUNNER_TEMP}/pages-site/wallet"
-          install -m 644 wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs "${RUNNER_TEMP}/pages-site/wallet/"
+          install -m 644 wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs "${RUNNER_TEMP}/pages-site/wallet/"
           mkdir -p "${RUNNER_TEMP}/pages-site/server"
           install -m 644 server/etherlink-shadownet.mjs server/bounded-json.mjs "${RUNNER_TEMP}/pages-site/server/"
       - name: Upload artifact
@@ -93,7 +93,7 @@ jobs:
           mkdir -p "$actual_dir/server" "$actual_dir/wallet"
           for attempt in {1..10}; do
             matched=true
-            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html pricing.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs; do
+            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html pricing.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs; do
               if ! curl --fail --silent --show-error --max-time 15 \
                 -o "$actual_dir/$file" \
                 "${PAGE_URL%/}/$file?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt" ||

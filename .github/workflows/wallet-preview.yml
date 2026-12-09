@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'wallet/**'
+      - 'token-balances.mjs'
       - 'server/etherlink-shadownet.mjs'
       - 'server/bounded-json.mjs'
       - '.github/workflows/wallet-preview.yml'
