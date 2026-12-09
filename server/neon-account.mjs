@@ -22,19 +22,64 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
+    // Neon OAuth returns to the account page with a one-time verifier.
+    // Exchange it only through the managed provider, with its challenge cookie.
+    const callback = new URL(request.url);
+    if (googleEnabled &&
+        pathname === '/account' && request.method === 'GET' &&
+        callback.searchParams.has('neon_auth_session_verifier')) {
+      const headers = new Headers(privateHeaders);
+      headers.set('location', origin + '/account');
+      const fail = () => {
+        headers.set('location', origin + '/account?auth=retry');
+        return new Response(null, {status:303, headers});
+      };
+      const verifier = callback.searchParams.getAll('neon_auth_session_verifier');
+      const cookies = request.headers.get('cookie') ?? '';
+      if (verifier.length !== 1 || !/^[A-Za-z0-9_-]{1,256}$/.test(verifier[0]) ||
+          !/(?:^|;\s*)__Secure-neon-auth\.session_chall(?:a|e)nge=/.test(cookies) ||
+          (request.headers.get('origin') && request.headers.get('origin') !== origin)) {
+        console.warn('Sandbox OAuth callback: invalid or missing challenge');
+        return fail();
+      }
+      if (active >= 8) return fail();
+      active++;
+      try {
+        const target = new URL(origin + '/api/auth/get-session');
+        target.searchParams.set('neon_auth_session_verifier', verifier[0]);
+        target.searchParams.set('disableCookieCache', 'true');
+        const upstream = await proxy(new Request(target, {
+          headers: {cookie:cookies, origin}, signal:request.signal
+        }), 'get-session');
+        if (!upstream.ok) {
+          console.warn('Sandbox OAuth callback: exchange rejected', upstream.status);
+          return fail();
+        }
+        const data = await readBoundedJson(upstream, 64 * 1024);
+        if (!data?.session || typeof data?.user?.id !== 'string' ||
+            data.session.userId !== data.user.id) return fail();
+        for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
+        console.info('Sandbox OAuth callback: managed session exchanged');
+        return new Response(null, {status:303, headers});
+      } catch {
+        console.warn('Sandbox OAuth callback: exchange unavailable');
+        return fail();
+      } finally { active--; }
+    }
     const asset = assets.get(pathname);
     if (asset && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
     }
+    const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
-    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !isEntitlements && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isSubscription || isEntitlements) ? 'GET' : isCheckout ? 'POST' : routes.get(pathname))) {
+    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     const source = request.headers.get('origin');
@@ -46,6 +91,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     active++;
     try {
       if (!isSubscription && !isCheckout && !isEntitlements) {
+        if (googleSignIn) {
+          const input = await readBoundedJson(request.clone(), 4096);
+          if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
+              Object.keys(input).some(key => !['provider','callbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
+        }
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)
           : request;
@@ -169,6 +219,15 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   } catch (error) {
     console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
   }
+  let productionBind;
+  if (origin.origin === 'https://crypto-project-2026.onrender.com') {
+    try {
+      const {installProductionIdentity}=await import('./production-identity-startup.mjs');
+      productionBind=await installProductionIdentity(env,server,auth.href,database);
+    } catch {
+      console.warn('Production identity startup: blocked');
+    }
+  }
   let startTestCheckout;
   try {
     const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
@@ -178,15 +237,18 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+  const googleEnabled = origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
+  const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
   const assets = new Map([
-    ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
+    ['/account', { body: accountHtml, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
       'content-security-policy': policy } }],
     ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
   ]);
   return {
     origin: origin.origin,
     handle: createNeonAccount({
-      origin: origin.origin, assets, bindIdentity, startTestCheckout,
+      origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
+      googleEnabled,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),

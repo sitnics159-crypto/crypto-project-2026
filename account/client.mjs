@@ -1,6 +1,8 @@
 import { createAuthClient } from '@neon/auth';
 
 const auth = createAuthClient(location.origin + '/api/auth');
+const google = document.querySelector('#google-signin');
+const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
 const credentials = document.querySelector('#credentials');
 const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
@@ -75,7 +77,8 @@ async function refresh({autoRetry = true} = {}) {
   if (session.error) throw new Error();
   closeRecovery();
   email = session.data?.user?.email ?? '';
-  credentials.hidden = Boolean(email);
+  credentials.hidden = googleOnly || Boolean(email);
+  google.hidden = !googleOnly || Boolean(email);
   signout.hidden = !email;
   verification.hidden = true;
   if (!email) {
@@ -86,7 +89,8 @@ async function refresh({autoRetry = true} = {}) {
   const result = await response.json();
   if (response.status === 401) {
     email = '';
-    credentials.hidden = false;
+    credentials.hidden = googleOnly;
+    google.hidden = !googleOnly;
     signout.hidden = true;
     status.textContent = 'Сессия завершена. Войдите или создайте аккаунт.';
     return;
@@ -130,6 +134,10 @@ function run(operation) {
     .finally(() => { buttons.forEach(button => { button.disabled = false; }); });
 }
 
+google.addEventListener('click', () => run(async () => {
+  const result = await auth.signIn.social({ provider: 'google', callbackURL: location.origin + '/account' });
+  if (result.error) throw new Error();
+}));
 credentials.addEventListener('submit', event => {
   event.preventDefault();
   run(async () => {
