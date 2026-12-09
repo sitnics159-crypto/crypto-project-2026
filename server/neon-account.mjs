@@ -22,7 +22,7 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -82,6 +82,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
+    if (identityOnly && isCheckout) return json(404, {error:'not_found'});
     if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
     if (request.method !== ((isWallet || isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
@@ -124,6 +125,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (identityOnly) {
+        // Session-only mode must never read, bind or mutate commercial identities.
+        if (user.banned === true) return json(403, {error:'access_denied'});
+        if (isWallet && googleEnabled && asset) return new Response(asset.body, {headers:asset.headers});
+        if (isSubscription || isEntitlements || isCheckout || isWallet) return json(503, {error:'unavailable'});
+      }
       if (bindIdentity) await bindIdentity(data);
       if (isWallet) {
         if (!googleEnabled || typeof bindIdentity !== 'function' || !asset) return json(503, {error:'unavailable'});
@@ -245,10 +252,12 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-  const googleEnabled = origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
+  const identityOnly = origin.origin === 'https://crypto-project-2026.onrender.com' && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
+  const googleEnabled = identityOnly || origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
+  const renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
   const assets = new Map([
-    ['/account', { body: accountHtml, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
+    ['/account', { body: renderedAccount, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
       'content-security-policy': policy } }],
     ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
   ]);
@@ -265,7 +274,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
-      googleEnabled,
+      googleEnabled, identityOnly,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
