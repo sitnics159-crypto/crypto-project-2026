@@ -359,3 +359,20 @@ test('wallet entry shares verified managed session, fails closed after sign-out'
  signedIn=true;
  const disabled=createNeonAccount({...config,googleEnabled:false});assert.equal((await disabled(new Request(origin+'/account/wallet/',{headers:{cookie:'fixture=alice'}}))).status,503);
 });
+
+
+test('wallet tracking query never bypasses managed session or extends API query policy', async () => {
+ const origin='https://account.example';let calls=0;
+ const handler=createNeonAccount({origin,googleEnabled:true,bindIdentity:async()=>{},assets:new Map([['/account/wallet/',{body:'wallet',headers:{'cache-control':'no-store'}}]]),proxy:async request=>{calls++;assert.equal(new URL(request.url).search,'?disableCookieCache=true');return Response.json(request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:true},session:{userId:'alice'}}:null);}});
+ const get=(suffix,cookie='fixture=alice',headers={})=>handler(new Request(origin+suffix,{headers:{cookie,...headers}}));
+ for(const suffix of ['?utm_source=chatgpt.com','?utm_source=chatgpt.com&utm_medium=link']){
+ assert.equal((await get('/account/wallet/'+suffix)).status,200);
+ assert.equal((await get('/account/wallet/'+suffix,'')).status,401);
+ }
+ const before=calls;
+ for(const suffix of ['?userId=bob','?utm_source=a&utm_source=b','?utm_source=a&redirect=https://other.example','?neon_auth_session_verifier=x','?utm_source=%3Cscript%3E'])assert.equal((await get('/account/wallet/'+suffix)).status,404);
+ assert.equal((await get('/api/account/subscription?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/api/auth/get-session?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ assert.equal(calls,before);
+});
