@@ -65,7 +65,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       await stripeRefund(incoming, outgoing);
       return;
     }
-    if (incoming.method === 'GET' && accountPath === '/account' && !account?.handle) {
+    if (incoming.method === 'GET' && ['/account','/account/wallet/'].includes(accountPath) && !account?.handle) {
       outgoing.writeHead(503, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
@@ -85,7 +85,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
 </html>`);
       return;
     }
-    if (account?.handle && (['/account', '/account.js'].includes(accountPath) ||
+    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {
         if (Buffer.byteLength(incoming.url) > 1024) {
