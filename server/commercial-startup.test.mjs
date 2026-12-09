@@ -383,3 +383,16 @@ test('pending account does not prevent public health and never grants protected 
   assert.equal((await fetch(base+'/api/account/subscription')).status,404);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });
+
+test('account profile uses text-only rendering and clears on refresh and sign-out',async()=>{
+ const client=await readFile(new URL('../account/client.mjs',import.meta.url),'utf8');
+ const html=await readFile(new URL('../account/index.html',import.meta.url),'utf8');
+ assert.match(html,/<section id="account-profile" hidden/);
+ assert.match(client,/function showProfile\(user\) \{[\s\S]*?user\?\.emailVerified !== true/);
+ assert.match(client,/profileName\.textContent = name/);
+ assert.match(client,/profileEmail\.textContent = user\.email/);
+ assert.match(client,/async function refresh\([^\n]*\) \{\n  clearProfile\(\)/);
+ assert.match(client,/signout\.addEventListener\('click', \(\) => run\(async \(\) => \{\n  clearProfile\(\)/);
+ assert.match(client,/if \(!response\.ok\) throw new Error\(\);\n  const names[\s\S]*?showProfile\(session\.data\.user\)/);
+ assert.doesNotMatch(client,/profile(?:Name|Email)\.innerHTML/);
+});

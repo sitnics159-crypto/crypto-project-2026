@@ -8,6 +8,22 @@ const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
 const signout = document.querySelector('#signout');
 const status = document.querySelector('#status');
+const profile = document.querySelector('#account-profile');
+const profileName = document.querySelector('#profile-name');
+const profileEmail = document.querySelector('#profile-email');
+function clearProfile() {
+  profile.hidden = true;
+  profileName.textContent = '';
+  profileEmail.textContent = '';
+}
+function showProfile(user) {
+  clearProfile();
+  if (user?.emailVerified !== true || typeof user.email !== 'string' || !user.email || user.email.length > 254) return;
+  const name = typeof user.name === 'string' ? user.name.trim().slice(0, 120) : '';
+  profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
+  profileEmail.textContent = user.email;
+  profile.hidden = false;
+}
 const recoveryEmail = document.querySelector('#recovery-email');
 const recoveryPassword = document.querySelector('#recovery-password');
 const backToSignIn = document.querySelector('#back-to-signin');
@@ -66,6 +82,7 @@ function closeRecovery() {
 }
 
 async function refresh({autoRetry = true} = {}) {
+  clearProfile();
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
@@ -103,6 +120,7 @@ async function refresh({autoRetry = true} = {}) {
   if (!response.ok) throw new Error();
   const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
   if (!Object.hasOwn(names, result.plan)) throw new Error();
+  showProfile(session.data.user);
   await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
   refreshPlan.hidden = false;
@@ -173,6 +191,7 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
+  clearProfile();
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
