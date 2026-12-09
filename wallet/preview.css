@@ -1,7 +1,42 @@
-body{font:16px system-ui;background:#101827;color:#e8eef8;margin:0}main{max-width:720px;margin:auto;padding:24px}a{color:#a5cfff}form,section{background:#1c283b;padding:20px;border-radius:12px;margin:20px 0}label{display:block;margin:12px 0 6px}input,select,button{box-sizing:border-box;font:inherit;padding:12px;border-radius:8px;width:100%}button{margin-top:16px;cursor:pointer}dd{margin:6px 0 14px;overflow-wrap:anywhere}dt{font-weight:bold}:focus-visible{outline:3px solid #a5cfff;outline-offset:3px}[hidden]{display:none!important}
-
-#tokens-list li{overflow-wrap:anywhere;margin:12px 0}
-
-#history-list li{overflow-wrap:anywhere;margin:12px 0}
-
-#transfers-list li{overflow-wrap:anywhere;margin:12px 0}
+/* Wallet identity approved 2026-12-02. Keep palette centralized. */
+:root{
+ color-scheme:dark;
+ --wallet-bg:#141222;
+ --wallet-green:#22C55E;
+ --wallet-purple:#7C3AED;
+ --wallet-gold:#D4AF37;
+ --wallet-panel:#211D32;
+ --wallet-text:#FFFFFF;
+ --wallet-muted:#D4CEE2;
+ --wallet-border:#75658F;
+ --wallet-focus:var(--wallet-gold);
+}
+*{box-sizing:border-box}
+body{font:16px/1.6 system-ui,sans-serif;background:radial-gradient(ellipse at top left,#19342B 0,transparent 45%),radial-gradient(ellipse at top right,#35205C 0,transparent 45%),var(--wallet-bg);color:var(--wallet-text);margin:0;min-height:100vh}
+main{max-width:800px;margin:auto;padding:clamp(16px,4vw,36px)}
+a{color:var(--wallet-gold);text-underline-offset:3px}
+.wallet-brand{text-align:center;margin:28px 0;padding:24px 12px;border-bottom:1px solid var(--wallet-border)}
+.wallet-mark{display:block;width:64px;height:88px;margin:0 auto 16px;position:relative;filter:drop-shadow(0 0 12px #7C3AED55)}
+.wallet-mark::before,.wallet-mark::after{content:"";position:absolute;inset:0;background:linear-gradient(135deg,var(--wallet-green),var(--wallet-purple));clip-path:polygon(50% 0,100% 58%,50% 78%,0 58%)}
+.wallet-mark::after{background:linear-gradient(135deg,var(--wallet-purple),var(--wallet-green));clip-path:polygon(0 65%,50% 85%,100% 65%,50% 100%)}
+.wallet-brand h1{font-size:clamp(24px,5vw,36px);line-height:1.2;letter-spacing:.05em;margin:0;color:var(--wallet-text)}
+.wallet-subtitle{font-size:clamp(14px,3vw,18px);font-weight:700;letter-spacing:.12em;color:var(--wallet-gold);margin:8px 0}
+.wallet-caption{color:var(--wallet-muted);margin:0}
+form,section{background:var(--wallet-panel);padding:clamp(14px,3vw,24px);border:1px solid var(--wallet-border);border-radius:16px;margin:20px 0;min-width:0}
+#result>section{background:var(--wallet-bg)}
+h2,h3{color:var(--wallet-gold);line-height:1.3;margin-top:0}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input,select,button{font:inherit;padding:12px;border:1px solid var(--wallet-border);border-radius:10px;width:100%;min-height:48px}
+input,select{background:var(--wallet-bg);color:var(--wallet-text)}
+input::placeholder{color:var(--wallet-muted)}
+button{margin-top:16px;cursor:pointer;background:var(--wallet-purple);color:white;border-color:#A78BFA;font-weight:650}
+#lookup button{background:var(--wallet-green);border-color:var(--wallet-green);color:#102216}
+button:disabled{cursor:not-allowed;opacity:.65}
+#balance{color:var(--wallet-green);font-size:1.2rem;font-weight:700}
+#mode{color:var(--wallet-gold)}
+dd{margin:6px 0 14px;overflow-wrap:anywhere}dt{font-weight:bold}
+:focus-visible{outline:3px solid var(--wallet-focus);outline-offset:3px}
+[hidden]{display:none!important}
+ul{padding-inline-start:20px}
+#tokens-list li,#history-list li,#transfers-list li{overflow-wrap:anywhere;margin:12px 0}
+@media(forced-colors:active){.wallet-mark{display:none}button{border:2px solid ButtonText}}
