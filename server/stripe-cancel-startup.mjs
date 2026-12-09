@@ -24,7 +24,8 @@ export async function startStripeCancelRuntime(server,{env=process.env,poolFacto
  if(!config)return;
  if(!Number.isSafeInteger(startupRetryMs)||startupRetryMs<1000||startupRetryMs>900000||!Number.isSafeInteger(intervalMs)||intervalMs<60000||intervalMs>86400000){log({event:'stripe_cancel_unavailable'});return;}
  let stopped=false,timer,inflight,db,ending;
- const close=()=>{stopped=true;clearTimeout(timer);if(db&&!ending)ending=Promise.resolve(inflight).catch(()=>{}).then(()=>db.end()).catch(()=>{});};
+ const dispose=()=>{const pool=db;db=undefined;return pool?Promise.resolve().then(()=>pool.end()).catch(()=>{}):Promise.resolve();};
+ const close=()=>{stopped=true;clearTimeout(timer);if(!ending)ending=Promise.resolve(inflight).catch(()=>{}).then(dispose);};
  server.once('close',close);
  try{
   if(!poolFactory){const {Pool}=await import('pg');poolFactory=url=>new Pool({connectionString:url,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,statement_timeout:10000,query_timeout:12000});}
@@ -33,14 +34,14 @@ export async function startStripeCancelRuntime(server,{env=process.env,poolFacto
   if(stopped)return;
   try{
   db=poolFactory(config.url);db.on?.('error',()=>{});
-  if(!await verifyCancelRole(db))throw Error('Unsafe role');
+  if(!await verifyCancelRole(db)){await dispose();log({event:'stripe_cancel_unavailable'});return;}
   if(stopped){close();return;}
   const tick=()=>{if(stopped)return;
    inflight=runStripeCancellationBatch({db,enabled:true,secretKey:config.secretKey,fetcher}).then(r=>log({event:'stripe_cancel_batch',action:r.action,confirmed:r.results?.filter(x=>x.action==='canceled'&&x.acknowledged).length??0,unacknowledged:r.results?.filter(x=>!x.acknowledged).length??0})).catch(()=>log({event:'stripe_cancel_batch_failed'})).finally(()=>{if(!stopped){timer=setTimeout(tick,intervalMs);timer.unref?.();}});
   };
   log({event:'stripe_cancel_ready',mode:'sandbox'});timer=setTimeout(tick,0);timer.unref?.();
    }catch{
-   if(db){await db.end().catch(()=>{});db=undefined;}
+   await dispose();
    if(stopped)return;
    log({event:'stripe_cancel_startup_retry',mode:'sandbox'});
    timer=setTimeout(()=>{void start();},startupRetryMs);timer.unref?.();
