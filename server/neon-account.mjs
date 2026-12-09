@@ -26,6 +26,50 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
+    // Neon OAuth returns to the account page with a one-time verifier.
+    // Exchange it only through the managed provider, with its challenge cookie.
+    const callback = new URL(request.url);
+    if (origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' &&
+        pathname === '/account' && request.method === 'GET' &&
+        callback.searchParams.has('neon_auth_session_verifier')) {
+      const headers = new Headers(privateHeaders);
+      headers.set('location', origin + '/account');
+      const fail = () => {
+        headers.set('location', origin + '/account?auth=retry');
+        return new Response(null, {status:303, headers});
+      };
+      const verifier = callback.searchParams.getAll('neon_auth_session_verifier');
+      const cookies = request.headers.get('cookie') ?? '';
+      if (verifier.length !== 1 || !/^[A-Za-z0-9_-]{1,256}$/.test(verifier[0]) ||
+          !/(?:^|;\s*)__Secure-neon-auth\.session_chall(?:a|e)nge=/.test(cookies) ||
+          (request.headers.get('origin') && request.headers.get('origin') !== origin)) {
+        console.warn('Sandbox OAuth callback: invalid or missing challenge');
+        return fail();
+      }
+      if (active >= 8) return fail();
+      active++;
+      try {
+        const target = new URL(origin + '/api/auth/get-session');
+        target.searchParams.set('neon_auth_session_verifier', verifier[0]);
+        target.searchParams.set('disableCookieCache', 'true');
+        const upstream = await proxy(new Request(target, {
+          headers: {cookie:cookies, origin}, signal:request.signal
+        }), 'get-session');
+        if (!upstream.ok) {
+          console.warn('Sandbox OAuth callback: exchange rejected', upstream.status);
+          return fail();
+        }
+        const data = await readBoundedJson(upstream, 64 * 1024);
+        if (!data?.session || typeof data?.user?.id !== 'string' ||
+            data.session.userId !== data.user.id) return fail();
+        for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
+        console.info('Sandbox OAuth callback: managed session exchanged');
+        return new Response(null, {status:303, headers});
+      } catch {
+        console.warn('Sandbox OAuth callback: exchange unavailable');
+        return fail();
+      } finally { active--; }
+    }
     const asset = assets.get(pathname);
     if (asset && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
