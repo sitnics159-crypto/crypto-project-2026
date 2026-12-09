@@ -13,19 +13,21 @@ function signed(patch={},eventPatch={}){
  return {method:'POST',body,headers:{'content-type':'application/json','stripe-signature':'t='+t+',v1='+createHmac('sha256',secret).update(t+'.').update(body).digest('hex')}};
 }
 async function setup(t,{enabled=true,fail=false,unmatched=false}={}){
- const calls=[];let recorded=false;
+ const calls=[];let recorded=false,receiptWrites=0,activationAttempts=0;
+ let activationUnavailable=fail;
  const stripeCheckout=createStripeCheckoutReceiver({enabled,secret,secretKey,
   db:{async query(sql,args){
    calls.push(sql);
    if(sql.includes('SELECT a.stripe_test_session_id'))return {rowCount:unmatched?0:1,rows:unmatched?[]:[{stripe_test_session_id:session.id,idempotency_key:reservationKey,id:invoiceId,plan_id:'pro',amount_cents:2900,currency:'usd'}]};
    if(sql.includes('INSERT INTO commercial.stripe_test_payment_receipts')){
     if(recorded)return {rowCount:0,rows:[]};
-    recorded=true;return {rowCount:1,rows:[{payment_intent_id:'pi_fixture'}]};
+    recorded=true;receiptWrites++;return {rowCount:1,rows:[{payment_intent_id:'pi_fixture'}]};
    }
    if(sql.includes('SELECT 1 FROM commercial.stripe_test_payment_receipts'))return {rowCount:1,rows:[{}]};
    assert.match(sql,/activate_stripe_test_receipt/);
    assert.deepEqual(args,[invoiceId]);
-   if(fail)throw Error('fixture failure');
+   activationAttempts++;
+   if(activationUnavailable)throw Error('fixture failure');
    return {rowCount:1,rows:[{subscription_id:subscriptionId}]};
   }},fetcher:async url=>{
    assert.equal(new URL(url).pathname,'/v1/invoice_payments');
@@ -34,7 +36,7 @@ async function setup(t,{enabled=true,fail=false,unmatched=false}={}){
  const server=createSepoliaHttpServer({stripeCheckout});
  server.listen(0,'127.0.0.1');await once(server,'listening');
  t.after(()=>new Promise(resolve=>server.close(resolve)));
- return {url:'http://127.0.0.1:'+server.address().port+stripeCheckoutPath,calls};
+ return {url:'http://127.0.0.1:'+server.address().port+stripeCheckoutPath,calls,recover:()=>{activationUnavailable=false;},stats:()=>({receiptWrites,activationAttempts})};
 }
 test('checkout webhook disabled by default',async t=>{
  const {url,calls}=await setup(t,{enabled:false});
@@ -69,4 +71,29 @@ test('unmatched session or activation failure is not acknowledged as successful'
   const {url}=await setup(t,config);
   assert.equal((await fetch(url,signed())).status,503);
  }
+});
+
+
+test('signed HTTP delivery retries after receipt committed and activation temporarily failed',async t=>{
+ const {url,recover,stats}=await setup(t,{fail:true});
+ const first=await fetch(url,signed());
+ assert.equal(first.status,503);
+ assert.deepEqual(stats(),{receiptWrites:1,activationAttempts:1});
+ recover();
+ for(let n=0;n<2;n++){
+  const response=await fetch(url,signed());
+  assert.equal(response.status,200);
+  assert.deepEqual(await response.json(),{action:'activated_test'});
+ }
+ assert.deepEqual(stats(),{receiptWrites:1,activationAttempts:3});
+});
+
+test('tampered body and expired signed delivery never reach database',async t=>{
+ const {url,calls}=await setup(t);
+ const changed=signed();changed.body=changed.body.replace('2900','2901');
+ assert.equal((await fetch(url,changed)).status,400);
+ const stale=signed(),timestamp=Math.floor(Date.now()/1000)-301;
+ stale.headers['stripe-signature']='t='+timestamp+',v1='+createHmac('sha256',secret).update(timestamp+'.').update(stale.body).digest('hex');
+ assert.equal((await fetch(url,stale)).status,400);
+ assert.equal(calls.length,0);
 });
