@@ -246,26 +246,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } : undefined;
   const account = {};
   let refundHandler, checkoutHandler;
-  const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
-  try {
-    const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
-    refundHandler = await installStripeRefundReceiver(process.env, server);
-  } catch {
-    console.warn('Stripe Sandbox refund receiver disabled: configuration unavailable');
-  }
-  try {
-    const { installStripeCheckoutReceiver } = await import('./stripe-checkout-startup.mjs');
-    checkoutHandler = await installStripeCheckoutReceiver(process.env, server);
-    if (checkoutHandler) console.log('Stripe Sandbox checkout receiver ready');
-  } catch {
-    console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
-  }
-  try {
-    const { installNeonAccount } = await import('./neon-account.mjs');
-    Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
-  } catch {
-    console.warn('Neon account disabled: configuration or assets unavailable');
-  }
+  let refundPending = true, checkoutPending = true;
+  const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     import('./commercial-startup.mjs').then(({ startCommercialInfrastructure }) => startCommercialInfrastructure(server)).catch(() => console.warn('Commercial startup unavailable'));
@@ -278,4 +260,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }).catch(() => console.warn('Chainstack startup probe failed; Blockscout remains active'));
     }
   });
+  try {
+    const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
+    refundHandler = await installStripeRefundReceiver(process.env, server);
+  } catch {
+    console.warn('Stripe Sandbox refund receiver disabled: configuration unavailable');
+  } finally { refundPending = false; }
+  try {
+    const { installStripeCheckoutReceiver } = await import('./stripe-checkout-startup.mjs');
+    checkoutHandler = await installStripeCheckoutReceiver(process.env, server);
+    if (checkoutHandler) console.log('Stripe Sandbox checkout receiver ready');
+  } catch {
+    console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
+  } finally { checkoutPending = false; }
+  try {
+    const { installNeonAccount } = await import('./neon-account.mjs');
+    Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
+  } catch {
+    console.warn('Neon account disabled: configuration or assets unavailable');
+  }
 }
