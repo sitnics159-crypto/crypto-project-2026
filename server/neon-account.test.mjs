@@ -337,3 +337,25 @@ test('entitlements preview is private, server-derived and never enables paid fea
  setSubscription(null);
  await expect('alice',none);
 });
+
+
+test('wallet entry shares verified managed session, fails closed after sign-out', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,bindings=0;
+ const assets=new Map([['/account/wallet/',{body:'wallet fixture',headers:{'cache-control':'no-store'}}]]);
+ const config={origin,assets,googleEnabled:true,bindIdentity:async()=>{bindings++;},loadSubscription:async()=>{throw Error('wallet must not read subscriptions');},proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ assert.equal(path,'get-session');assert.match(request.url,/disableCookieCache=true$/);
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified},session:{userId:'alice'}}:null);
+ }};
+ const handler=createNeonAccount(config);
+ const open=(cookie='fixture=alice',extra={})=>handler(new Request(origin+'/account/wallet/',{headers:{cookie,...extra}}));
+ assert.equal((await open('')).status,401);
+ assert.equal((await open('fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await open()).status,403);verified=true;
+ const first=await open();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');assert.equal(await first.text(),'wallet fixture');
+ assert.equal((await open()).status,200);assert.equal(bindings,2);
+ await handler(new Request(origin+'/api/auth/sign-out',{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:'{}'}));
+ assert.equal((await open()).status,401);
+ signedIn=true;
+ const disabled=createNeonAccount({...config,googleEnabled:false});assert.equal((await disabled(new Request(origin+'/account/wallet/',{headers:{cookie:'fixture=alice'}}))).status,503);
+});
