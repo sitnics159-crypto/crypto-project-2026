@@ -79,7 +79,7 @@ export async function fetchTokenBalances(address, { signal, fetcher = globalThis
   return normalizeTokenBalances(await response.json());
 }
 
-if (typeof document !== 'undefined' && document.querySelector('#token-balances-load') && document.querySelector('#token-balances-status') && document.querySelector('#token-balances-list') && document.querySelector('#address-form') && document.querySelector('#a-hash')) {
+if (typeof document !== 'undefined') {
   const button = document.querySelector('#token-balances-load');
   const status = document.querySelector('#token-balances-status');
   const list = document.querySelector('#token-balances-list');
