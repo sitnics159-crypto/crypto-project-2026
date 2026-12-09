@@ -72,6 +72,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     }
     const asset = assets.get(pathname);
     const isWallet = pathname === '/account/wallet/';
+    // Tracking tags are ignored only on the wallet document, never on auth or payment APIs.
+    const trackingKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
+    const walletTracking = isWallet && request.method === 'GET' && [...callback.searchParams].every(([key,value]) => trackingKeys.has(key) && /^[a-zA-Z0-9_. -]{0,128}$/.test(value) && callback.searchParams.getAll(key).length === 1);
     if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
     }
@@ -79,7 +82,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
-    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
     if (request.method !== ((isWallet || isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
