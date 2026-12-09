@@ -2,7 +2,11 @@ import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
 import {readPublicHistory} from './history.mjs';
-let historyController;
+import {readTransfers} from './transfers.mjs';
+let transferController, historyController;
+function resetTransfers(){
+ transferController?.abort(); transferController=undefined; byId('transfers-list').replaceChildren(); byId('transfers-status').textContent=''; byId('load-transfers').disabled=false;
+}
 let generation=0, controller, tokenController, tokenRows=[], shown=0;
 function resetTokens(){
  tokenController?.abort(); tokenController=undefined; tokenRows=[]; shown=0;
@@ -20,7 +24,7 @@ function moreTokens(){
 const byId=id=>document.getElementById(id);
 const result=byId('result'), explorer=byId('explorer'), status=byId('status');
 function clear(){
- generation++; controller?.abort(); resetTokens();
+ generation++; controller?.abort(); resetTokens(); resetTransfers(); byId('transfers').hidden=true; byId('transfer-filter').value='all';
  historyController?.abort(); historyController=undefined; byId('history').hidden=true; byId('history-list').replaceChildren(); byId('history-status').textContent=''; byId('load-history').disabled=false;
  byId('balance').textContent='';
  result.hidden=true;
@@ -43,6 +47,7 @@ byId('lookup').addEventListener('submit',async event=>{
   result.hidden=false;
   byId('tokens').hidden=byId('network').value==='shadownet';
   byId('history').hidden=byId('tokens').hidden;
+  byId('transfers').hidden=byId('tokens').hidden;
   status.textContent='Формат адреса корректен. Владение не проверено.';
   const g=generation, network=byId('network').value;
   controller=new AbortController();
@@ -87,4 +92,20 @@ byId('load-history').addEventListener('click',async()=>{
   byId('history-status').textContent=(r.testnet?'Тестовая сеть. ':'')+'Записей: '+r.rows.length+(r.incomplete?'. Данные неполные':'')+(r.hasMore?'. Есть дополнительные страницы в обозревателе.':'');
  }catch{if(g===generation&&historyController===c)byId('history-status').textContent='История недоступна. Повторите позже.';}
  finally{if(g===generation&&historyController===c){historyController=undefined;byId('load-history').disabled=false;}}
+});
+
+byId('transfer-filter').addEventListener('change',resetTransfers);
+byId('load-transfers').addEventListener('click',async()=>{
+ if(byId('transfers').hidden||byId('load-transfers').disabled)return;
+ resetTransfers();const g=generation,c=new AbortController();transferController=c;
+ byId('load-transfers').disabled=true;byId('transfers-status').textContent='Загружаем переводы…';
+ try{
+ const r=await readTransfers(byId('network').value,byId('address').value,byId('transfer-filter').value,{signal:c.signal});
+ if(g!==generation||transferController!==c)return;
+ for(const t of r.rows){const li=document.createElement('li'),a=document.createElement('a');
+ li.textContent=({in:'Входящий',out:'Исходящий',self:'На свой адрес'}[t.direction])+' · '+(t.amount??'сумма недоступна')+' '+(t.symbol||t.name||'ERC-20')+(r.testnet?' (тестовые)':'')+' · Контракт: '+t.address+' · От: '+t.from+' · Кому: '+t.to+' · ';
+ a.href=t.explorer;a.target='_blank';a.rel='noopener noreferrer';a.textContent=t.hash;li.append(a);byId('transfers-list').append(li);}
+ byId('transfers-status').textContent=(r.testnet?'Тестовая сеть. ':'')+'Записей: '+r.rows.length+(r.incomplete?'. Данные неполные':'')+(r.hasMore?'. Есть дополнительные страницы в обозревателе.':'');
+ }catch{if(g===generation&&transferController===c)byId('transfers-status').textContent='Переводы недоступны. Повторите позже.';}
+ finally{if(g===generation&&transferController===c){transferController=undefined;byId('load-transfers').disabled=false;}}
 });
