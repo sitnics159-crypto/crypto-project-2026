@@ -219,6 +219,15 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   } catch (error) {
     console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
   }
+  let productionBind;
+  if (origin.origin === 'https://crypto-project-2026.onrender.com') {
+    try {
+      const {installProductionIdentity}=await import('./production-identity-startup.mjs');
+      productionBind=await installProductionIdentity(env,server,auth.href,database);
+    } catch {
+      console.warn('Production identity startup: blocked');
+    }
+  }
   let startTestCheckout;
   try {
     const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
@@ -228,7 +237,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-  const googleEnabled = origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true');
+  const googleEnabled = origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
   const assets = new Map([
     ['/account', { body: accountHtml, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
@@ -238,7 +247,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   return {
     origin: origin.origin,
     handle: createNeonAccount({
-      origin: origin.origin, assets, bindIdentity, startTestCheckout,
+      origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
