@@ -2,7 +2,7 @@ import { createAuthClient } from '@neon/auth';
 
 const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
-const googleOnly = location.hostname === 'crypto-project-2026-auth-sandbox.onrender.com';
+const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
 const credentials = document.querySelector('#credentials');
 const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
