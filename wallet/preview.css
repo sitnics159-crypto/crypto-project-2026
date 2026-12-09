@@ -3,3 +3,5 @@ body{font:16px system-ui;background:#101827;color:#e8eef8;margin:0}main{max-widt
 #tokens-list li{overflow-wrap:anywhere;margin:12px 0}
 
 #history-list li{overflow-wrap:anywhere;margin:12px 0}
+
+#transfers-list li{overflow-wrap:anywhere;margin:12px 0}
