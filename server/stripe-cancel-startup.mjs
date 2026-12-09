@@ -34,7 +34,7 @@ export async function startStripeCancelRuntime(server,{env=process.env,poolFacto
   if(stopped)return;
   try{
   db=poolFactory(config.url);db.on?.('error',()=>{});
-  if(!await verifyCancelRole(db)){await dispose();log({event:'stripe_cancel_unavailable'});return;}
+  if(!await verifyCancelRole(db)){server.removeListener('close',close);await dispose();log({event:'stripe_cancel_unavailable'});return;}
   if(stopped){close();return;}
   const tick=()=>{if(stopped)return;
    inflight=runStripeCancellationBatch({db,enabled:true,secretKey:config.secretKey,fetcher}).then(r=>log({event:'stripe_cancel_batch',action:r.action,confirmed:r.results?.filter(x=>x.action==='canceled'&&x.acknowledged).length??0,unacknowledged:r.results?.filter(x=>!x.acknowledged).length??0})).catch(()=>log({event:'stripe_cancel_batch_failed'})).finally(()=>{if(!stopped){timer=setTimeout(tick,intervalMs);timer.unref?.();}});
