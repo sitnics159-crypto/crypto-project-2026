@@ -376,3 +376,31 @@ test('wallet tracking query never bypasses managed session or extends API query 
  assert.equal((await get('/account/wallet/?utm_source=chatgpt.com','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
  assert.equal(calls,before);
 });
+
+
+test('isolated Google session allows read-only wallet but never commercial operations', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,banned=false,mismatch=false,commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,bindIdentity:forbidden,loadSubscription:forbidden,startTestCheckout:forbidden,assets:new Map([['/account/wallet/',{body:'public wallet',headers:{'cache-control':'no-store'}}]]),proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ if(path==='sign-in/social')return Response.json({url:'https://accounts.google.com/'});
+ assert.equal(path,'get-session');assert.equal(new URL(request.url).search,'?disableCookieCache=true');
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified,banned},session:{userId:mismatch?'bob':'alice'}}:null);
+ }});
+ const get=(path,cookie='fixture=alice',extra={})=>handler(new Request(origin+path,{headers:{cookie,...extra}}));
+ const post=(path,body)=>handler(new Request(origin+path,{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:JSON.stringify(body)}));
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:origin+'/account'})).status,200);
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:'https://attacker.example/'})).status,400);
+ assert.equal((await get('/account/wallet/','')).status,401);
+ assert.equal((await get('/account/wallet/','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await get('/account/wallet/')).status,403);verified=true;
+ banned=true;assert.equal((await get('/account/wallet/')).status,403);banned=false;
+ mismatch=true;assert.equal((await get('/account/wallet/')).status,401);mismatch=false;
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com')).status,200);
+ assert.equal((await get('/account/wallet/')).status,200);
+ assert.equal((await get('/api/account/subscription')).status,503);
+ assert.equal((await get('/api/account/entitlements')).status,503);
+ assert.equal((await post('/api/account/test-checkout',{plan:'pro'})).status,404);
+ await post('/api/auth/sign-out',{});assert.equal((await get('/account/wallet/')).status,401);
+ assert.equal(commercialCalls,0);
+});
