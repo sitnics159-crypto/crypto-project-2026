@@ -1,6 +1,8 @@
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
+import {readPublicHistory} from './history.mjs';
+let historyController;
 let generation=0, controller, tokenController, tokenRows=[], shown=0;
 function resetTokens(){
  tokenController?.abort(); tokenController=undefined; tokenRows=[]; shown=0;
@@ -19,6 +21,7 @@ const byId=id=>document.getElementById(id);
 const result=byId('result'), explorer=byId('explorer'), status=byId('status');
 function clear(){
  generation++; controller?.abort(); resetTokens();
+ historyController?.abort(); historyController=undefined; byId('history').hidden=true; byId('history-list').replaceChildren(); byId('history-status').textContent=''; byId('load-history').disabled=false;
  byId('balance').textContent='';
  result.hidden=true;
  explorer.removeAttribute('href');
@@ -39,6 +42,7 @@ byId('lookup').addEventListener('submit',async event=>{
   explorer.href=p.explorer;
   result.hidden=false;
   byId('tokens').hidden=byId('network').value==='shadownet';
+  byId('history').hidden=byId('tokens').hidden;
   status.textContent='Формат адреса корректен. Владение не проверено.';
   const g=generation, network=byId('network').value;
   controller=new AbortController();
@@ -64,4 +68,23 @@ byId('load-tokens').addEventListener('click',async()=>{
   byId('tokens-status').textContent=(r.testnet?'Тестовая сеть. ':'')+(r.incomplete?'Данные неполные. ': '')+(tokenRows.length?'Получено записей: '+tokenRows.length:'Blockscout не вернул балансы ERC-20.');
  }catch{if(g===generation&&tokenController===c)byId('tokens-status').textContent='Балансы токенов недоступны. Повторите позже.';}
  finally{if(g===generation&&tokenController===c){tokenController=undefined;byId('load-tokens').disabled=false;}}
+});
+
+byId('load-history').addEventListener('click',async()=>{
+ if(byId('history').hidden||byId('load-history').disabled)return;
+ const g=generation,c=new AbortController(); historyController=c;
+ byId('load-history').disabled=true; byId('history-list').replaceChildren(); byId('history-status').textContent='Загружаем историю…';
+ try{
+  const r=await readPublicHistory(byId('network').value,byId('address').value,{signal:c.signal});
+  if(g!==generation||historyController!==c)return;
+  for(const t of r.rows){
+   const li=document.createElement('li'),a=document.createElement('a');
+   const direction={in:'Входящая',out:'Исходящая',self:'На свой адрес'}[t.direction];
+   const status={ok:'Успешно',error:'Ошибка',unknown:'Статус неизвестен'}[t.status];
+   li.textContent=direction+' · '+status+' · '+(t.value===null?'сумма недоступна':t.value+' ETH'+(r.testnet?' (тестовые)':'')+' (заявлено)')+' · '+(t.timestamp??'время недоступно')+' · ';
+   a.href=t.explorer;a.target='_blank';a.rel='noopener noreferrer';a.textContent=t.hash;li.append(a);byId('history-list').append(li);
+  }
+  byId('history-status').textContent=(r.testnet?'Тестовая сеть. ':'')+'Записей: '+r.rows.length+(r.incomplete?'. Данные неполные':'')+(r.hasMore?'. Есть дополнительные страницы в обозревателе.':'');
+ }catch{if(g===generation&&historyController===c)byId('history-status').textContent='История недоступна. Повторите позже.';}
+ finally{if(g===generation&&historyController===c){historyController=undefined;byId('load-history').disabled=false;}}
 });
