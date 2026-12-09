@@ -18,3 +18,7 @@ test('rejects unsupported networks, key-shaped input and URL injection', () => {
   for (const network of ['__proto__','constructor','ton','https://example.org',null]) assert.throws(()=>previewAddress(network,address));
   for (const input of ['0x'+'a'.repeat(64),'a'.repeat(64),address+'?x=1',address+'\n','word '.repeat(12),null,{},address.slice(1)]) assert.throws(()=>previewAddress('ethereum',input));
 });
+
+test('display names are defined for every supported network',()=>{
+ for(const [key,name] of [['ethereum','Ethereum Mainnet'],['sepolia','Ethereum Sepolia'],['shadownet','Etherlink Shadownet']]) assert.equal(previewAddress(key,address).network,name);
+});
