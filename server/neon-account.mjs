@@ -22,14 +22,14 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
     // Neon OAuth returns to the account page with a one-time verifier.
     // Exchange it only through the managed provider, with its challenge cookie.
     const callback = new URL(request.url);
-    if (origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' &&
+    if (googleEnabled &&
         pathname === '/account' && request.method === 'GET' &&
         callback.searchParams.has('neon_auth_session_verifier')) {
       const headers = new Headers(privateHeaders);
@@ -74,7 +74,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (asset && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
     }
-    const googleSignIn = origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' && pathname === '/api/auth/sign-in/social';
+    const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
@@ -237,6 +237,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity, startTestCheckout,
+      googleEnabled: origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true'),
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
