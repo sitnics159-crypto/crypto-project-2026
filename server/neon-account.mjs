@@ -228,8 +228,10 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+  const googleEnabled = origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true');
+  const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
   const assets = new Map([
-    ['/account', { body: html, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
+    ['/account', { body: accountHtml, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
       'content-security-policy': policy } }],
     ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
   ]);
@@ -237,7 +239,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity, startTestCheckout,
-      googleEnabled: origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true'),
+      googleEnabled,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
