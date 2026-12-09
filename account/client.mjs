@@ -3,6 +3,7 @@ import { createAuthClient } from '@neon/auth';
 const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
 const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
+const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
 const credentials = document.querySelector('#credentials');
 const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
@@ -103,6 +104,16 @@ async function refresh({autoRetry = true} = {}) {
   verification.hidden = true;
   if (!email) {
     status.textContent = 'Войдите или создайте аккаунт.';
+    return;
+  }
+  if (identityOnly) {
+    if (session.data?.user?.banned === true || session.data?.user?.emailVerified !== true || typeof session.data?.user?.id !== 'string' || session.data.session?.userId !== session.data.user.id) {
+      status.textContent = 'Подтверждённая сессия недоступна.';
+      return;
+    }
+    showProfile(session.data.user);
+    status.textContent = 'Вход выполнен. Коммерческие функции временно недоступны.';
+    paymentMode.textContent = 'Режим просмотра. Подписки и оплата отключены.';
     return;
   }
   const response = await fetch('/api/account/subscription', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
