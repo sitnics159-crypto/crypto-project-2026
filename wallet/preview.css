@@ -40,3 +40,5 @@ dd{margin:6px 0 14px;overflow-wrap:anywhere}dt{font-weight:bold}
 ul{padding-inline-start:20px}
 #tokens-list li,#history-list li,#transfers-list li{overflow-wrap:anywhere;margin:12px 0}
 @media(forced-colors:active){.wallet-mark{display:none}button{border:2px solid ButtonText}}
+
+.account-entry{display:inline-block;margin:16px 0 8px;padding:12px 20px;border:1px solid var(--wallet-gold);border-radius:10px;color:var(--wallet-gold);font-weight:700}
