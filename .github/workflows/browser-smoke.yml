@@ -49,6 +49,9 @@ jobs:
           done
           cat /tmp/preview-server.log
           exit 1
+      - name: Wallet browser regression (synthetic data)
+        run: node wallet/browser-regression.mjs
+
       - name: Mainnet browser regression
         run: node tests/mainnet-browser.cjs
 
