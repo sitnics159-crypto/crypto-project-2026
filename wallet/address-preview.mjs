@@ -4,7 +4,7 @@ import { ETHERLINK_SHADOWNET } from '../server/etherlink-shadownet.mjs';
 const networks = Object.freeze({
   ethereum: Object.freeze({name:'Ethereum Mainnet', chainId:1, testnet:false, explorer:'https://etherscan.io'}),
   sepolia: Object.freeze({name:'Ethereum Sepolia', chainId:11155111, testnet:true, explorer:'https://sepolia.etherscan.io'}),
-  shadownet: ETHERLINK_SHADOWNET
+  shadownet: Object.freeze({...ETHERLINK_SHADOWNET, name:ETHERLINK_SHADOWNET.network})
 });
 
 export function previewAddress(network, address) {
