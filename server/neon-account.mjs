@@ -30,11 +30,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (asset && request.method === 'GET' && (!search || pathname === '/account')) {
       return new Response(asset.body, { headers: asset.headers });
     }
+    const googleSignIn = origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' && pathname === '/api/auth/sign-in/social';
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
-    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !isEntitlements && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isSubscription || isEntitlements) ? 'GET' : isCheckout ? 'POST' : routes.get(pathname))) {
+    if (search || (isCheckout && typeof startTestCheckout !== 'function') || (!isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     const source = request.headers.get('origin');
@@ -46,6 +47,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     active++;
     try {
       if (!isSubscription && !isCheckout && !isEntitlements) {
+        if (googleSignIn) {
+          const input = await readBoundedJson(request.clone(), 4096);
+          if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
+              Object.keys(input).some(key => !['provider','callbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
+        }
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)
           : request;
