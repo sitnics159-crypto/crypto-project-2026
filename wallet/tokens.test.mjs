@@ -25,3 +25,8 @@ test('provider errors and invalid payload are not empty balances',async()=>{
  const r=await readPublicTokens('ethereum',a,{fetcher:async()=>Response.json([{...entry,value:'invalid'}])});
  assert.equal(r.balances[0].amount,null);assert.equal(r.incomplete,true);
 });
+
+test('Mainnet first page is marked incomplete when more pages exist',async()=>{
+ const r=await readPublicTokens('ethereum',a,{fetcher:async()=>Response.json({items:[entry],next_page_params:{id:1}})});
+ assert.equal(r.balances.length,1);assert.equal(r.incomplete,true);
+});

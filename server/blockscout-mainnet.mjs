@@ -20,7 +20,8 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     const input = new URL(request.url);
     const route = routes.find(entry => entry.pattern.test(input.pathname));
     if (!route) return failure(404, 'Unknown Mainnet operation');
-    const upstream = new URL(upstreamBase + input.pathname);
+    const tokenPage = input.pathname.endsWith('/token-balances');
+    const upstream = new URL(upstreamBase + (tokenPage ? input.pathname.replace(/\/token-balances$/, '/tokens') : input.pathname));
 
     for (const [name, value] of input.searchParams) {
       if (trackingParameters.has(name)) continue;
@@ -46,6 +47,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
       if (recentRequests.length >= 2) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
       recentRequests.push(time);
     }
+    if (tokenPage) upstream.searchParams.set('type', 'ERC-20');
     upstream.searchParams.set('apikey', apiKey);
 
     // Large token balance lists can require more time than ordinary requests.
@@ -73,7 +75,11 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         try { console.warn(JSON.stringify({ event: 'mainnet_provider_status', status: response.status, operation: input.pathname.endsWith('/token-transfers') ? 'token_transfers' : input.pathname.startsWith('/transactions/') ? 'transaction' : 'address' })); } catch {}
         return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       }
-      return Response.json(await readBoundedJson(response), { headers: { 'cache-control': 'no-store' } });
+      const payload = await readBoundedJson(response);
+      if (tokenPage && (!Array.isArray(payload?.items) || !Object.hasOwn(payload, 'next_page_params'))) {
+        return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
+      }
+      return Response.json(payload, { headers: { 'cache-control': 'no-store' } });
     } catch {
       const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
         ? 'PROVIDER_TIMEOUT' : request.signal.aborted ? 'REQUEST_CANCELLED' : 'PROVIDER_RESPONSE_UNAVAILABLE';

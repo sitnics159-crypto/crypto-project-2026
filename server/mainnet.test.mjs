@@ -86,7 +86,7 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
  const original = AbortSignal.timeout;
  const deadlines = [];
  t.mock.method(AbortSignal, 'timeout', (ms) => { deadlines.push(ms); return original(ms); });
- const h = createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>Response.json([])});
+ const h = createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async(url)=>{if(url.pathname.endsWith('/tokens')){assert.equal(url.searchParams.get('type'),'ERC-20');return Response.json({items:[],next_page_params:null});}return Response.json({});}});
  const address='0x'+'a'.repeat(40);
  assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,200);
  assert.equal((await h(new Request('http://localhost/addresses/'+address))).status,200);
