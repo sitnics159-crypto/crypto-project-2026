@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Аккаунт — Crypto Project 2026</title>
+<link rel="stylesheet" href="/account/server/account-v1.css">
 <script src="/account.js" type="module"></script>
 </head>
 <body>
@@ -18,7 +19,7 @@
 <h2 id="finance-heading">Финансовый кабинет владельца</h2>
 <p>Только реальные поступления. Тестовые платежи исключены.</p>
 <p id="finance-status" role="status" aria-live="polite"></p>
-<dl><dt>Выручка</dt><dd id="finance-revenue"></dd><dt>Инвестиции</dt><dd id="finance-investments"></dd><dt>Ethereum / ERC-20</dt><dd id="finance-ethereum"></dd><dt>USDT TON</dt><dd id="finance-ton"></dd><dt>Paynet</dt><dd id="finance-paynet"></dd><dt>Банковские карты</dt><dd id="finance-card"></dd><dt>Уведомления</dt><dd id="finance-notifications"></dd></dl>
+<dl><div class="finance-metric"><dt>Выручка</dt><dd id="finance-revenue"></dd></div><div class="finance-metric"><dt>Инвестиции</dt><dd id="finance-investments"></dd></div><div class="finance-metric"><dt>Ethereum / ERC-20</dt><dd id="finance-ethereum"></dd></div><div class="finance-metric"><dt>USDT TON</dt><dd id="finance-ton"></dd></div><div class="finance-metric"><dt>Paynet</dt><dd id="finance-paynet"></dd></div><div class="finance-metric"><dt>Банковские карты</dt><dd id="finance-card"></dd></div><div class="finance-metric"><dt>Уведомления</dt><dd id="finance-notifications"></dd></div></dl>
 <button type="button" id="finance-refresh">Обновить финансовый статус</button>
 </section>
 <p id="payment-mode">Проверка подписок в тестовом режиме. Оплата недоступна.</p>
