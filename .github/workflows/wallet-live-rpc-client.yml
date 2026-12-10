@@ -18,7 +18,7 @@ jobs:
           const base='https://crypto-project-2026.onrender.com';
           await mkdir('live-probe/wallet',{recursive:true});
           await mkdir('live-probe/server',{recursive:true});
-          for(const path of ['wallet/tokens.mjs','wallet/address-preview.mjs','wallet/preview-ui.mjs','server/bounded-json.mjs']){
+          for(const path of ['wallet/tokens.mjs','wallet/address-preview.mjs','wallet/preview-ui.mjs','server/bounded-json.mjs','server/etherlink-shadownet.mjs']){
             const r=await fetch(base+'/account/'+path,{redirect:'error',signal:AbortSignal.timeout(15000)});
             assert.equal(r.status,200,path);
             const content=await r.text();
