@@ -81,3 +81,14 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+ test('Mainnet token balances have a longer bounded deadline without changing other routes', async (t) => {
+ const original = AbortSignal.timeout;
+ const deadlines = [];
+ t.mock.method(AbortSignal, 'timeout', (ms) => { deadlines.push(ms); return original(ms); });
+ const h = createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>Response.json([])});
+ const address='0x'+'a'.repeat(40);
+ assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,200);
+ assert.equal((await h(new Request('http://localhost/addresses/'+address))).status,200);
+ assert.deepEqual(deadlines,[30000,10000]);
+ });
