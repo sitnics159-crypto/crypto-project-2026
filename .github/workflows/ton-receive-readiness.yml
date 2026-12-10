@@ -1,0 +1,18 @@
+name: TON receiving account diagnostics
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-receive-readiness.live.mjs'
+      - '.github/workflows/ton-receive-readiness.yml'
+permissions:
+  contents: read
+jobs:
+  account-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node commercial/ton-receive-readiness.live.mjs
