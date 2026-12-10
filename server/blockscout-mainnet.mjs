@@ -12,7 +12,53 @@ function diagnosticFailure(reason, ...args) {
   return failure(...args);
 }
 
-export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = fetch, now = Date.now, reserveStart } = {}) {
+
+// Bounded read-only fallback: curated contracts only, never a complete inventory.
+async function rpcTokenPage(address, fetchRpc, signal, reserve) {
+  const endpoint = new URL('https://ethereum-rpc.publicnode.com');
+  const contracts = [
+    ['UNI','0x1f9840a85d5af5bf1d1762f925bdaddc4201f984',18],
+    ['WETH','0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',18],
+    ['USDC','0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',6],
+    ['USDT','0xdac17f958d2ee523a2206206994597c13d831ec7',6]
+  ];
+  let id=0;
+  async function rpc(method,params) {
+    signal.throwIfAborted();
+    if (!await reserve()) throw Error('Quota unavailable');
+    const requestId=++id;
+    const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
+    if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
+    const payload=await readBoundedJson(response);
+    if(payload?.jsonrpc!=='2.0'||payload.id!==requestId||payload.error||typeof payload.result!=='string')throw Error('Invalid RPC response');
+    return payload.result;
+  }
+  // Verify the chain and pin the reads to the same block. A fixed batch keeps
+  // upstream cost bounded; each HTTP request uses the existing quota.
+  if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
+  // One request per second avoids exhausting the local two-request window.
+  const delay=()=>new Promise((resolve,reject)=>{
+    if(signal.aborted)return reject(signal.reason);
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+  await delay();
+  const block=await rpc('eth_blockNumber',[]);
+  if(!/^0x[0-9a-f]{1,16}$/i.test(block))throw Error('Invalid block');
+  const items=[];
+  const data='0x70a08231'+address.slice(2).toLowerCase().padStart(64,'0');
+  for(const [symbol,to,decimals] of contracts){
+    await delay();
+    const raw=await rpc('eth_call',[{to,data},block]);
+    if(!/^0x[0-9a-f]{64}$/i.test(raw))throw Error('Invalid balance');
+    if(BigInt(raw)>0n)items.push({token:{type:'ERC-20',address_hash:to,symbol,decimals},value:BigInt(raw).toString()});
+  }
+  signal.throwIfAborted();
+  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',block:BigInt(block).toString()};
+}
+
+export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = fetch, now = Date.now, reserveStart, fetchRpc = fetchUpstream } = {}) {
   let recentRequests = [];
 
   return async function handle(request) {
@@ -71,7 +117,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
             return diagnosticFailure('LIMIT_SERVICE_UNAVAILABLE', 503, 'Request limit service unavailable');
           }
         }
-        const deadline = AbortSignal.timeout(15000);
+        const deadline = AbortSignal.timeout(8000);
         const signal = AbortSignal.any([request.signal, deadline]);
         try {
           const response = await fetchUpstream(target, {headers:{accept:'application/json'},redirect:'error',signal});
@@ -94,6 +140,22 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         } catch {
           try { console.warn(JSON.stringify({event:'mainnet_token_attempt_failure',source:index?'direct':'gateway',reason:request.signal.aborted?'REQUEST_CANCELLED':deadline.aborted?'PROVIDER_TIMEOUT':'PROVIDER_RESPONSE_UNAVAILABLE'})); } catch {}
         }
+      }
+      if(!request.signal.aborted) {
+        const reserve=async()=>{
+          if(reserveStart)return await reserveStart();
+          const time=now();
+          recentRequests=recentRequests.filter(started=>time-started<1000);
+          if(recentRequests.length>=2)return false;
+          recentRequests.push(time);return true;
+        };
+        try {
+          const signal=AbortSignal.any([request.signal,AbortSignal.timeout(17000)]);
+          const address=input.pathname.split('/')[2];
+          if(!/^0x[0-9a-f]{40}$/i.test(address))throw Error('Invalid address');
+          const payload=await rpcTokenPage(address,fetchRpc,signal,reserve);
+          return Response.json(payload,{headers:{'cache-control':'no-store'}});
+        } catch {}
       }
       return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
     }
