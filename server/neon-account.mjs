@@ -48,7 +48,17 @@ export function parseManualPaynet(raw) {
   } catch { return null; }
 }
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null }) {
+export function createFinanceReader(db) {
+ return async()=>{
+  const {rows}=await db.query('SELECT channel,currency,decimals,purpose,receipt_count::text,amount_atomic::text FROM owner_finance.totals ORDER BY channel,currency,purpose');
+  if(!Array.isArray(rows)||rows.length>24)throw Error('Invalid finance totals');
+  return rows.map(({channel,currency,decimals,purpose,receipt_count,amount_atomic})=>{
+   if(!((channel==='paynet_bank'&&['EUR','MDL','GBP'].includes(currency)&&decimals===2)||(channel==='ethereum'&&currency==='ETH'&&decimals===18)||(channel==='ton'&&currency==='USDT'&&decimals===6))||!['revenue','investment','sponsorship','unclassified'].includes(purpose)||typeof receipt_count!=='string'||!/^[1-9][0-9]{0,18}$/.test(receipt_count)||typeof amount_atomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(amount_atomic))throw Error('Invalid finance row');
+   return {channel,currency,decimals,purpose,count:receipt_count,amountAtomic:amount_atomic};
+  });
+ };
+}
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -172,7 +182,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (isFinance) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
-        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
+        let ledger={status:'not_connected',totals:[]};
+        if(typeof loadFinance==='function'){try{ledger={status:'available',totals:await loadFinance()};}catch{ledger={status:'unavailable',totals:[]};}}
+        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
@@ -276,6 +288,18 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   });
   db.on('error', () => {});
   server.once('close', () => { void db.end(); });
+  let loadFinance;
+  if(origin.origin==='https://crypto-project-2026.onrender.com'&&env.FINANCE_LEDGER_DATABASE_URL){
+   try{
+    const url=new URL(env.FINANCE_LEDGER_DATABASE_URL);
+    if(!['postgres:','postgresql:'].includes(url.protocol)||url.username!=='owner_finance_reader'||url.hostname!=='ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech'||url.pathname!=='/neondb'||!url.password)throw Error('Invalid finance configuration');
+    for(const key of ['sslmode','sslcert','sslkey','sslrootcert','ssl','uselibpqcompat'])url.searchParams.delete(key);
+    const financeDb=new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
+    financeDb.on('error',()=>{});
+    server.once('close',()=>{void financeDb.end();});
+    loadFinance=createFinanceReader(financeDb);
+   }catch{console.warn('Finance ledger reader unavailable');}
+  }
   let bindIdentity;
   const { installAccountIdentity, identityFailureCode } = await import('./account-identity-startup.mjs');
   try {
@@ -333,7 +357,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
-      googleEnabled, identityOnly,
+      googleEnabled, identityOnly, loadFinance,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
       proxy: (request, path) => handleAuthProxyRequest({
