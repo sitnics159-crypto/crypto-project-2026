@@ -1,0 +1,39 @@
+// Public indexed data only. Never credits a financial ledger.
+export const TON_OWNER='0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
+export const TON_RECEIVE='UQDquureq0bhyvYztcq22PmTn_WkBVptzyoPT-VMQ3wkyFDm';
+export const USDT_MASTER='0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe';
+const raw=/^0:[0-9a-f]{64}$/;
+export function formatAtomic(v,d){
+ if(typeof v!=='string'||!/^\d{1,36}$/.test(v)||![6,9].includes(d))throw Error('Invalid amount');
+ const s=v.padStart(d+1,'0'), fraction=s.slice(-d).replace(/0+$/,'');
+ return BigInt(s.slice(0,-d)).toString()+(fraction?'.'+fraction:'');
+}
+export function parseToken(data){
+ if(data?.jetton?.address!==USDT_MASTER||data.jetton.decimals!==6||!raw.test(data.wallet_address?.address??''))throw Error('Invalid token identity');
+ return formatAtomic(data.balance,6);
+}
+export function parseIncoming(data){
+ if(!Array.isArray(data?.jetton_transfers)||data.jetton_transfers.length>20)throw Error('Invalid transfers');
+ return data.jetton_transfers.filter(t=>t.destination?.toLowerCase()===TON_OWNER&&t.jetton_master?.toLowerCase()===USDT_MASTER&&t.transaction_aborted===false).map(t=>{
+  if(!Number.isSafeInteger(t.transaction_now)||t.transaction_now<0||t.transaction_now>4102444800||typeof t.transaction_hash!=='string'||! /^[A-Za-z0-9+/]{43}=$/.test(t.transaction_hash))throw Error('Invalid transfer');
+  return {amount:formatAtomic(t.amount,6),time:new Date(t.transaction_now*1000).toISOString(),hash:t.transaction_hash};
+ });
+}
+async function get(url,fetcher){
+ const r=await fetcher(url,{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000)});
+ if(!r.ok)throw Error('Unavailable');
+ const body=await r.text();
+ if(body.length>500000)throw Error('Response too large');
+ return JSON.parse(body);
+}
+export async function readTonPreview({fetcher=fetch}={}){
+ const account='https://tonapi.io/v2/accounts/'+encodeURIComponent(TON_OWNER);
+ const query=new URLSearchParams({owner_address:TON_OWNER,jetton_master:USDT_MASTER,direction:'in',limit:'20'});
+ const requests=[
+ get(account,fetcher).then(a=>{if(a.address!==TON_OWNER||a.status!=='active'||!Number.isSafeInteger(a.balance)||a.balance<0)throw Error('Invalid account');return formatAtomic(String(a.balance),9);}),
+ get(account+'/jettons/'+encodeURIComponent(USDT_MASTER),fetcher).then(parseToken),
+ get('https://toncenter.com/api/v3/jetton/transfers?'+query,fetcher).then(parseIncoming)
+ ];
+ const [ton,usdt,incoming]=await Promise.allSettled(requests);
+ return {ton:ton.status==='fulfilled'?ton.value:null,usdt:usdt.status==='fulfilled'?usdt.value:null,incoming:incoming.status==='fulfilled'?incoming.value:null};
+}
