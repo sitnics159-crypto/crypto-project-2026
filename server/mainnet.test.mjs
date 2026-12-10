@@ -82,7 +82,7 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
  }
 });
 
- test('Mainnet token balances have a longer bounded deadline without changing other routes', async (t) => {
+ test('Mainnet token balances have a bounded per-attempt deadline without changing other routes', async (t) => {
  const original = AbortSignal.timeout;
  const deadlines = [];
  t.mock.method(AbortSignal, 'timeout', (ms) => { deadlines.push(ms); return original(ms); });
@@ -90,5 +90,23 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
  const address='0x'+'a'.repeat(40);
  assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,200);
  assert.equal((await h(new Request('http://localhost/addresses/'+address))).status,200);
- assert.deepEqual(deadlines,[30000,10000]);
+ assert.deepEqual(deadlines,[15000,10000]);
  });
+
+test('token page fallback uses fixed direct host without gateway credentials',async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0;let quota=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'private-test',reserveStart:async()=>{quota++;return true;},fetchUpstream:async(url,options)=>{
+  calls++;assert.equal(options.redirect,'error');assert.equal(url.searchParams.get('type'),'ERC-20');
+  if(calls===1){assert.equal(url.origin,'https://api.blockscout.com');return new Response('',{status:503});}
+  assert.equal(url.origin,'https://eth.blockscout.com');assert.equal(url.pathname,'/api/v2/addresses/'+address+'/tokens');assert.equal(url.searchParams.has('apikey'),false);
+  return Response.json({items:[{token:{type:'ERC-20',address_hash:address},value:'1'}],next_page_params:null});
+ }});
+ const r=await h(new Request('http://localhost/addresses/'+address+'/token-balances'));assert.equal(r.status,200);assert.equal((await r.json()).items.length,1);assert.equal(calls,2);assert.equal(quota,2);
+});
+test('token fallback does not bypass provider rate limit or fabricate empty holdings',async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>{calls++;return new Response('',{status:429});}});
+ assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,429);assert.equal(calls,1);
+ const broken=createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>Response.json({})});
+ assert.equal((await broken(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,502);
+});
