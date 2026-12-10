@@ -22,7 +22,33 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '' }) {
+// Optional owner-only transfer instructions. Never store or return full card PAN, PIN or CVV.
+export function parseManualPaynet(raw) {
+  try {
+    if (typeof raw !== 'string' || raw.length > 1024) return null;
+    const data = JSON.parse(raw);
+    const iban = value => {
+      if (typeof value !== 'string' || !/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(value)) return false;
+      let remainder = 0;
+      for (const c of value.slice(4) + value.slice(0,4)) {
+        for (const digit of /[A-Z]/.test(c) ? String(c.charCodeAt(0)-55) : c) remainder = (remainder*10+Number(digit))%97;
+      }
+      return remainder === 1;
+    };
+    if (!data || Object.keys(data).length !== 7 ||
+        !/^[0-9]{4}$/.test(data.last4) || typeof data.last4 !== 'string' ||
+        !/^[0-9]{6,20}$/.test(data.wallet) || typeof data.wallet !== 'string' ||
+        typeof data.beneficiary !== 'string' || !/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(data.beneficiary) ||
+        !iban(data.mdlIban) || !data.mdlIban.startsWith('MD') ||
+        !iban(data.eurIban) ||
+        typeof data.mdlBic !== 'string' || !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(data.mdlBic) ||
+        typeof data.eurBic !== 'string' || !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(data.eurBic)) return null;
+    const {last4,wallet,beneficiary,mdlIban,mdlBic,eurIban,eurBic}=data;
+    return Object.freeze({last4,wallet,beneficiary,mdlIban,mdlBic,eurIban,eurBic});
+  } catch { return null; }
+}
+
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -146,7 +172,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (isFinance) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
-        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:'not_connected',card:'not_connected'},notifications:'not_verified'});
+        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
@@ -309,6 +335,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled, identityOnly,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
+      manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
