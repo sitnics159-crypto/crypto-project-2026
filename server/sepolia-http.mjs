@@ -85,7 +85,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
 </html>`);
       return;
     }
-    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') ||
+    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || accountPath?.startsWith('/account/rpc-v2/') ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {
         if (Buffer.byteLength(incoming.url) > 1024) {
