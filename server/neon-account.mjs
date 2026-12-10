@@ -92,7 +92,19 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const walletNavigation = isWallet && request.method === 'GET' &&
       request.headers.get('sec-fetch-mode') === 'navigate' &&
       request.headers.get('sec-fetch-dest') === 'document';
+    // A wallet document is a browser entry point, not an API.
+    // Send unauthenticated users to the fixed same-origin sign-in page.
+    const signInRequired = () => isWallet
+      ? new Response(null, {status:303, headers:{...privateHeaders, location:origin + '/account'}})
+      : json(401, {error:'sign_in_required'});
     const source = request.headers.get('origin');
+    // External top-level links may reach the account entry page, but never
+    // receive a protected document or bypass the origin check.
+    if (isWallet && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
+        request.headers.get('sec-fetch-dest') === 'document' &&
+        ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
+      return signInRequired();
+    }
     if ((source && source !== origin) || (request.method === 'POST' && source !== origin) ||
         (!walletNavigation && ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site')))) {
       return json(403, { error: 'origin_denied' });
@@ -123,12 +135,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         signal: request.signal
       });
       const sessionResponse = await proxy(sessionRequest, 'get-session');
-      if ([401, 403].includes(sessionResponse.status)) return json(401, { error: 'sign_in_required' });
+      if ([401, 403].includes(sessionResponse.status)) return signInRequired();
       if (!sessionResponse.ok) return json(503, { error: 'unavailable' });
       const data = await readBoundedJson(sessionResponse, 64 * 1024);
       const user = data?.user;
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
-          data.session.userId !== user.id) return json(401, { error: 'sign_in_required' });
+          data.session.userId !== user.id) return signInRequired();
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
