@@ -440,3 +440,19 @@ test('manual Paynet metadata remains owner-only and never counts as payment', as
  assert.equal(result.manualPaynet.last4,'1234');assert.equal(result.channels.card,'manual_transfer_only');assert.equal(result.revenue,null);
  user.email='other@example.com';const denied=await get();assert.equal(denied.status,403);assert.equal((await denied.text()).includes(fixture.wallet),false);
 });
+
+test('finance reader restricts source and validates amounts',async()=>{
+ const {createFinanceReader}=await import('./neon-account.mjs');
+ let query='';const row={channel:'ton',currency:'USDT',decimals:6,purpose:'sponsorship',receipt_count:'1',amount_atomic:'1234567'};
+ const read=createFinanceReader({query:async sql=>{query=sql;return {rows:[row]};}});
+ assert.equal((await read())[0].amountAtomic,'1234567');assert.match(query,/FROM owner_finance\.totals/);
+ row.amount_atomic='-1';await assert.rejects(read);
+});
+test('finance ledger owner only and fails closed',async()=>{
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};let calls=0,fail=false;
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}}),loadFinance:async()=>{calls++;if(fail)throw Error();return [];}});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ let result=await(await get()).json();assert.deepEqual(result.ledger,{status:'available',totals:[]});assert.equal(result.revenue,null);
+ fail=true;result=await(await get()).json();assert.equal(result.ledger.status,'unavailable');
+ user.email='other@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
+});
