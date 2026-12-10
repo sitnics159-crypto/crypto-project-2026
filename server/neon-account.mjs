@@ -274,7 +274,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     console.warn('Sandbox account checkout disabled: configuration unavailable');
   }
   console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
-  const policy = "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
   const identityOnly = origin.origin === 'https://crypto-project-2026.onrender.com' && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
   const googleEnabled = identityOnly || origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
@@ -284,6 +284,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       'content-security-policy': policy } }],
     ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
   ]);
+  assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
   const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs'];
   for (const file of walletFiles) {
