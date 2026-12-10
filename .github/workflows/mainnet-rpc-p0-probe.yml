@@ -1,0 +1,33 @@
+name: Mainnet RPC P0 live probe
+on:
+  push:
+    branches: [fix/p0-rpc-live-probe]
+permissions:
+  contents: read
+jobs:
+  rpc-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read real UNI balance at a pinned block
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          const endpoint='https://ethereum-rpc.publicnode.com';
+          let id=0;
+          async function rpc(method,params=[]){
+            const requestId=++id;
+            const r=await fetch(endpoint,{method:'POST',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params}),signal:AbortSignal.timeout(10000)});
+            if(!r.ok)throw Error('RPC HTTP '+r.status);
+            const v=await r.json();
+            if(v.id!==requestId||v.error||typeof v.result!=='string')throw Error('Invalid RPC response');
+            return v.result;
+          }
+          if(await rpc('eth_chainId')!=='0x1')throw Error('Wrong chain');
+          const block=await rpc('eth_blockNumber');
+          if(!/^0x[0-9a-f]+$/i.test(block))throw Error('Invalid block');
+          const data='0x70a08231'+'000000000000000000000000000000000000dead'.padStart(64,'0');
+          const result=await rpc('eth_call',[{to:'0x1f9840a85d5af5bf1d1762f925bdaddc4201f984',data},block]);
+          if(!/^0x[0-9a-f]{64}$/i.test(result)||BigInt(result)===0n)throw Error('Expected nonzero uint256');
+          console.log(JSON.stringify({chain:1,block:BigInt(block).toString(),symbol:'UNI',rawBalance:BigInt(result).toString(),decimals:18}));
+          JS
