@@ -109,3 +109,17 @@ byId('load-transfers').addEventListener('click',async()=>{
  }catch{if(g===generation&&transferController===c)byId('transfers-status').textContent='Переводы недоступны. Повторите позже.';}
  finally{if(g===generation&&transferController===c){transferController=undefined;byId('load-transfers').disabled=false;}}
 });
+
+import {TON_RECEIVE,readTonPreview} from './ton-preview.mjs';
+byId('ton-address').textContent=TON_RECEIVE;
+byId('load-ton').addEventListener('click',async()=>{
+ const button=byId('load-ton');if(button.disabled)return;button.disabled=true;
+ byId('ton-status').textContent='Получаем публичные данные…';
+ byId('ton-balance').textContent='';byId('usdt-balance').textContent='';byId('ton-incoming').replaceChildren();
+ try{const r=await readTonPreview();
+ byId('ton-balance').textContent='TON: '+(r.ton??'недоступен');
+ byId('usdt-balance').textContent='USDT: '+(r.usdt??'недоступен');
+ byId('ton-status').textContent=r.incoming===null?'История недоступна.': 'Записей индекса: '+r.incoming.length+'. Не является подтверждением зачисления.';
+ for(const t of r.incoming??[]){const li=document.createElement('li');li.textContent=t.amount+' USDT · '+t.time+' · '+t.hash;byId('ton-incoming').append(li);}
+ }catch{byId('ton-status').textContent='Публичные данные недоступны.';}finally{button.disabled=false;}
+});
