@@ -87,9 +87,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (request.method !== ((isWallet || isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
+    // Permit top-level wallet document navigation from external links only.
+    // All API requests retain the original origin and fetch-site checks.
+    const walletNavigation = isWallet && request.method === 'GET' &&
+      request.headers.get('sec-fetch-mode') === 'navigate' &&
+      request.headers.get('sec-fetch-dest') === 'document';
     const source = request.headers.get('origin');
     if ((source && source !== origin) || (request.method === 'POST' && source !== origin) ||
-        ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
+        (!walletNavigation && ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site')))) {
       return json(403, { error: 'origin_denied' });
     }
     if (active >= 8) return json(503, { error: 'busy' });
