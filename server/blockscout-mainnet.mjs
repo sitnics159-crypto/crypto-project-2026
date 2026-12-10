@@ -50,9 +50,57 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     if (tokenPage) upstream.searchParams.set('type', 'ERC-20');
     upstream.searchParams.set('apikey', apiKey);
 
+    // Only token pages may use a second, fixed, credential-free endpoint.
+    // Each attempt consumes the same shared quota as an ordinary request.
+    if (tokenPage) {
+      const direct = new URL('https://eth.blockscout.com/api/v2' + upstream.pathname.slice('/1/api/v2'.length));
+      direct.searchParams.set('type', 'ERC-20');
+      for (const [index, target] of [upstream, direct].entries()) {
+        if (request.signal.aborted) return diagnosticFailure('REQUEST_CANCELLED', 502, 'Provider response unavailable');
+        if (index) {
+          try {
+            if (reserveStart) {
+              if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
+            } else {
+              const time = now();
+              recentRequests = recentRequests.filter(started => time - started < 1000);
+              if (recentRequests.length >= 2) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
+              recentRequests.push(time);
+            }
+          } catch {
+            return diagnosticFailure('LIMIT_SERVICE_UNAVAILABLE', 503, 'Request limit service unavailable');
+          }
+        }
+        const deadline = AbortSignal.timeout(15000);
+        const signal = AbortSignal.any([request.signal, deadline]);
+        try {
+          const response = await fetchUpstream(target, {headers:{accept:'application/json'},redirect:'error',signal});
+          if (!response.ok) {
+            void response.body?.cancel().catch(()=>{});
+            // Respect provider rate limits; never use fallback to bypass 429.
+            if (response.status === 429) {
+              const retry = response.headers.get('retry-after');
+              return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', {'retry-after': retry && /^\\d{1,10}$/.test(retry) ? String(Math.max(1, Number(retry))) : '1'});
+            }
+            if (response.status === 404) return failure(404, 'Data not found');
+            if (response.status < 500) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
+            throw new Error('Provider HTTP failure');
+          }
+          const payload = await readBoundedJson(response);
+          if (!Array.isArray(payload?.items) || !Object.hasOwn(payload,'next_page_params') || (payload.next_page_params !== null && (typeof payload.next_page_params !== 'object' || Array.isArray(payload.next_page_params)))) throw new Error('Invalid token page');
+          signal.throwIfAborted();
+          if (index) try { console.info(JSON.stringify({event:'mainnet_token_fallback_success'})); } catch {}
+          return Response.json(payload,{headers:{'cache-control':'no-store'}});
+        } catch {
+          try { console.warn(JSON.stringify({event:'mainnet_token_attempt_failure',source:index?'direct':'gateway',reason:request.signal.aborted?'REQUEST_CANCELLED':deadline.aborted?'PROVIDER_TIMEOUT':'PROVIDER_RESPONSE_UNAVAILABLE'})); } catch {}
+        }
+      }
+      return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
+    }
+
     // Large token balance lists can require more time than ordinary requests.
     // Keep the response size cap, rate limiter and cancellation intact.
-    const deadline = AbortSignal.timeout(input.pathname.endsWith('/token-balances') ? 30000 : 10000);
+    const deadline = AbortSignal.timeout(10000);
     const signal = AbortSignal.any([request.signal, deadline]);
     try {
       const response = await fetchUpstream(upstream, {
