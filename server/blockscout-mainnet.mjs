@@ -48,7 +48,9 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     }
     upstream.searchParams.set('apikey', apiKey);
 
-    const deadline = AbortSignal.timeout(10000);
+    // Large token balance lists can require more time than ordinary requests.
+    // Keep the response size cap, rate limiter and cancellation intact.
+    const deadline = AbortSignal.timeout(input.pathname.endsWith('/token-balances') ? 30000 : 10000);
     const signal = AbortSignal.any([request.signal, deadline]);
     try {
       const response = await fetchUpstream(upstream, {
