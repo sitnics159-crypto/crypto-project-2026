@@ -34,6 +34,21 @@ async function refreshFinance() {
     const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
     set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
     set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
+    if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=24){
+      const sums=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
+      const purposes={revenue:'Выручка',investment:'Инвестиции',sponsorship:'Спонсорские средства',unclassified:'Назначение не установлено'};
+      for(const row of data.ledger.totals){
+        if(!Object.hasOwn(purposes,row.purpose)||!Object.hasOwn(units,row.currency)||row.decimals!==units[row.currency]||typeof row.amountAtomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(row.amountAtomic))throw Error();
+        const key=row.purpose+':'+row.currency;sums.set(key,(sums.get(key)||0n)+BigInt(row.amountAtomic));
+      }
+      const lines=[];
+      for(const [purpose,label] of Object.entries(purposes)){
+        const entries=[];
+        for(const [key,n] of sums){const [p,currency]=key.split(':');if(p!==purpose)continue;const d=units[currency],raw=n.toString().padStart(d+1,'0');entries.push(raw.slice(0,-d)+'.'+raw.slice(-d)+' '+currency);}
+        if(entries.length){lines.push(label+': '+entries.join('; '));if(purpose==='revenue'||purpose==='investment')set(purpose==='revenue'?'revenue':'investments',entries.join('; '));}
+      }
+      set('status',lines.length?'Зарегистрированные поступления: '+lines.join(' | ')+'. Полнота сверки источников не подтверждена.':'Рабочий реестр подключён. Зарегистрированных поступлений пока нет; это не означает нулевой баланс.');
+    }else if(data.ledger?.status==='unavailable')set('status','Финансовый реестр временно недоступен. Баланс неизвестен.');
     for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
     set('notifications',labels[data.notifications] || 'Не проверено');
     const details = data.manualPaynet;
