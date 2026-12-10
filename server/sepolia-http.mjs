@@ -112,7 +112,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
           body = Buffer.concat(chunks);
         }
         const headers = new Headers();
-        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site']) {
+        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest']) {
           if (incoming.headers[key]) headers.set(key, incoming.headers[key]);
         }
         const request = new Request(account.origin + incoming.url, {
