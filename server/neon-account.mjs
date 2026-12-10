@@ -22,7 +22,7 @@ const privateHeaders = {
 };
 const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '' }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -82,9 +82,10 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isSubscription = pathname === '/api/account/subscription';
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
+    const isFinance = pathname === '/api/account/finance';
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isWallet || isSubscription || isEntitlements) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -112,7 +113,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements) {
+      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance) {
         if (googleSignIn) {
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
@@ -142,6 +143,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return signInRequired();
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (isFinance) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
+        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:'not_connected',card:'not_connected'},notifications:'not_verified'});
+      }
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
         if (user.banned === true) return json(403, {error:'access_denied'});
@@ -301,6 +307,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled, identityOnly,
+      financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
