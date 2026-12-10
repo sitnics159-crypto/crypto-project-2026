@@ -18,6 +18,8 @@ let financeGeneration = 0;
 function clearFinance() {
   financeGeneration++;
   financePanel.hidden = true;
+  document.querySelector('#finance-manual-paynet').hidden = true;
+  document.querySelector('#finance-bank-details').textContent = '';
   for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications']) document.querySelector('#finance-'+id).textContent = '';
 }
 async function refreshFinance() {
@@ -28,12 +30,23 @@ async function refreshFinance() {
     const data = await response.json();
     if (generation !== financeGeneration) return;
     if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
-    const labels = {recipient_not_verified:'Адрес получения не подтверждён',reconciliation_not_connected:'Сверка не подключена',not_connected:'Не подключено',not_verified:'Доставка не подтверждена'};
+    const labels = {recipient_not_verified:'Адрес получения не подтверждён',reconciliation_not_connected:'Сверка не подключена',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Личная карта Paynet — ручные переводы; шлюз не подключён'};
     const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
     set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
     set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
     for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
     set('notifications',labels[data.notifications] || 'Не проверено');
+    const details = data.manualPaynet;
+    const manual = document.querySelector('#finance-manual-paynet');
+    const bank = document.querySelector('#finance-bank-details');
+    manual.hidden = true;
+    bank.textContent = '';
+    if (details && typeof details.last4 === 'string' && /^[0-9]{4}$/.test(details.last4) &&
+        ['wallet','beneficiary','mdlIban','mdlBic','eurIban','eurBic'].every(key => typeof details[key] === 'string' && details[key].length <= 100)) {
+      bank.textContent = 'Карта •••• '+details.last4+'; Paynet: '+details.wallet+'; Получатель: '+details.beneficiary+
+        '; MDL IBAN: '+details.mdlIban+'; BIC: '+details.mdlBic+'; EUR IBAN: '+details.eurIban+'; BIC: '+details.eurBic+'.';
+      manual.hidden = false;
+    }
     financePanel.hidden=false;
   } catch {
     if (generation === financeGeneration) clearFinance();
