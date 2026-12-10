@@ -270,6 +270,15 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     assets.set('/account/wallet/'+(htmlFile?'':file), {body,headers:{...privateHeaders,'content-type':htmlFile?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8',...(htmlFile?{'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://crypto-project-2026.onrender.com https://node.shadownet.etherlink.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}:{})}});
   }
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+  // Versioned public assets share the same explicit allowlist; protected HTML stays unaliased.
+  const walletVersion = 'rpc-v2';
+  for (const [key, asset] of [...assets]) {
+    if ((key.startsWith('/account/wallet/') && key !== '/account/wallet/') || key.startsWith('/account/server/')) {
+      assets.set(key.replace('/account/', '/account/'+walletVersion+'/'), asset);
+    }
+  }
+  const walletDocument = assets.get('/account/wallet/');
+  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
   return {
     origin: origin.origin,
     handle: createNeonAccount({
