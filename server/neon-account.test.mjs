@@ -421,3 +421,22 @@ test('owner finance status denies non-owners and never reports test money', asyn
  active=false;assert.equal((await get()).status,401);
  assert.equal(commercialCalls,0);
 });
+
+test('manual Paynet metadata remains owner-only and never counts as payment', async () => {
+ const {parseManualPaynet}=await import('./neon-account.mjs');
+ const fixture={last4:'1234',wallet:'123456789',beneficiary:'Test Owner',mdlIban:'MD24AG000225100013104168',mdlBic:'AGRNMD2X',eurIban:'GB82WEST12345698765432',eurBic:'WESTGB22'};
+ // Generate valid fictional Moldovan IBAN check digits instead of depending on a real account.
+ const base='MD00TEST0000000000000000';
+ let rem=0;for(const ch of base.slice(4)+base.slice(0,4))for(const digit of /[A-Z]/.test(ch)?String(ch.charCodeAt(0)-55):ch)rem=(rem*10+Number(digit))%97;
+ fixture.mdlIban='MD'+String(98-rem).padStart(2,'0')+base.slice(4);
+ const manualPaynet=parseManualPaynet(JSON.stringify(fixture));assert.ok(manualPaynet);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,cvv:'123'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,last4:'1234567890123456'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,mdlIban:'MD00'+fixture.mdlIban.slice(4)})),null);
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',manualPaynet,assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}})});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ const response=await get();assert.equal(response.status,200);const result=await response.json();
+ assert.equal(result.manualPaynet.last4,'1234');assert.equal(result.channels.card,'manual_transfer_only');assert.equal(result.revenue,null);
+ user.email='other@example.com';const denied=await get();assert.equal(denied.status,403);assert.equal((await denied.text()).includes(fixture.wallet),false);
+});
