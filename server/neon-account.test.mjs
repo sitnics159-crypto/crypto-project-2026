@@ -405,3 +405,19 @@ test('isolated Google session allows read-only wallet but never commercial opera
  await post('/api/auth/sign-out',{});assert.equal((await get('/account/wallet/')).status,303);
  assert.equal(commercialCalls,0);
 });
+
+test('owner finance status denies non-owners and never reports test money', async () => {
+ const origin='https://account.example'; let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ let active=true; let commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),loadSubscription:forbidden,bindIdentity:forbidden,proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
+ const get=(headers={})=>handler(new Request(origin+'/api/account/finance',{headers}));
+ const response=await get();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ const data=await response.json();assert.equal(data.revenue,null);assert.equal(data.investments,null);assert.equal(data.coverage,'unverified');
+ user.email='other@example.com';assert.equal((await get()).status,403);
+ user.email='owner@example.com';user.emailVerified=false;assert.equal((await get()).status,403);
+ user.emailVerified=true;user.banned=true;assert.equal((await get()).status,403);
+ user.banned=false;assert.equal((await get({'sec-fetch-site':'cross-site'})).status,403);
+ active=false;assert.equal((await get()).status,401);
+ assert.equal(commercialCalls,0);
+});

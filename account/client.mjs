@@ -13,7 +13,36 @@ const profile = document.querySelector('#account-profile');
 const profileName = document.querySelector('#profile-name');
 const profileEmail = document.querySelector('#profile-email');
 const sessionWallet = document.querySelector('#session-wallet');
+const financePanel = document.querySelector('#finance-panel');
+let financeGeneration = 0;
+function clearFinance() {
+  financeGeneration++;
+  financePanel.hidden = true;
+  for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications']) document.querySelector('#finance-'+id).textContent = '';
+}
+async function refreshFinance() {
+  const generation = ++financeGeneration;
+  try {
+    const response = await fetch('/api/account/finance',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (generation !== financeGeneration) return;
+    if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
+    const labels = {recipient_not_verified:'Адрес получения не подтверждён',reconciliation_not_connected:'Сверка не подключена',not_connected:'Не подключено',not_verified:'Доставка не подтверждена'};
+    const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
+    set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
+    set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
+    for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
+    set('notifications',labels[data.notifications] || 'Не проверено');
+    financePanel.hidden=false;
+  } catch {
+    if (generation === financeGeneration) clearFinance();
+  }
+}
+document.querySelector('#finance-refresh').addEventListener('click',()=>run(refreshFinance));
+
 function clearProfile() {
+  clearFinance();
   sessionWallet.hidden = true;
   profile.hidden = true;
   profileName.textContent = '';
@@ -112,6 +141,7 @@ async function refresh({autoRetry = true} = {}) {
       return;
     }
     showProfile(session.data.user);
+    await refreshFinance();
     status.textContent = 'Вход выполнен. Коммерческие функции временно недоступны.';
     paymentMode.textContent = 'Режим просмотра. Подписки и оплата отключены.';
     return;
@@ -135,6 +165,7 @@ async function refresh({autoRetry = true} = {}) {
   const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
   if (!Object.hasOwn(names, result.plan)) throw new Error();
   showProfile(session.data.user);
+  await refreshFinance();
   await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
   refreshPlan.hidden = false;
