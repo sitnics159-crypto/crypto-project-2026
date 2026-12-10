@@ -70,7 +70,7 @@ byId('load-tokens').addEventListener('click',async()=>{
   const r=await readPublicTokens(network,address,{signal:c.signal});
   if(g!==generation||tokenController!==c)return;
   tokenRows=r.balances; moreTokens();
-  byId('tokens-status').textContent=(r.testnet?'Тестовая сеть. ':'')+(r.incomplete?'Данные неполные. ': '')+(tokenRows.length?'Получено записей: '+tokenRows.length:'Blockscout не вернул балансы ERC-20.');
+  byId('tokens-status').textContent=(r.testnet?'Тестовая сеть. ':'')+(r.source==='ethereum-rpc'?'PublicNode RPC: только UNI, WETH, USDC, USDT. ':'')+(r.incomplete?'Данные неполные. ': '')+(tokenRows.length?'Получено записей: '+tokenRows.length:(r.source==='ethereum-rpc'?'Среди проверенных токенов ненулевых остатков нет.':'Blockscout не вернул балансы ERC-20.'));
  }catch{if(g===generation&&tokenController===c)byId('tokens-status').textContent='Балансы токенов недоступны. Повторите позже.';}
  finally{if(g===generation&&tokenController===c){tokenController=undefined;byId('load-tokens').disabled=false;}}
 });

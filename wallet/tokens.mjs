@@ -50,7 +50,7 @@ export async function readPublicTokens(network,address,{fetcher=globalThis.fetch
  const p=previewAddress(network,address);
  if(network!=='ethereum'&&network!=='sepolia')throw Error('Unsupported token network');
  const route=network==='ethereum'?'mainnet':'sepolia';
- const deadline=AbortSignal.timeout(network==='ethereum'?35000:12000);
+ const deadline=AbortSignal.timeout(network==='ethereum'?40000:12000);
  const requestSignal=signal?AbortSignal.any([signal,deadline]):deadline;
  requestSignal.throwIfAborted();
  const response=await fetcher('https://crypto-project-2026.onrender.com/api/'+route+'/addresses/'+p.address+'/token-balances',{signal:requestSignal,credentials:'omit',redirect:'error',cache:'no-store',headers:{Accept:'application/json'}});
@@ -59,7 +59,7 @@ export async function readPublicTokens(network,address,{fetcher=globalThis.fetch
  const paged=network==='ethereum' && !Array.isArray(payload);
  if(paged && (!Array.isArray(payload?.items)||!Object.hasOwn(payload,'next_page_params')))throw new TypeError('Invalid token page');
  const result=normalizeTokenBalances(paged?payload.items:payload);
- if(paged && payload.next_page_params!==null)result.incomplete=true;
+ if(paged && (payload.next_page_params!==null || payload.incomplete===true || payload.source==='ethereum-rpc'))result.incomplete=true;
  requestSignal.throwIfAborted();
- return {...result,testnet:p.testnet};
+ return {...result,testnet:p.testnet,...(paged && payload.source==='ethereum-rpc'?{source:'ethereum-rpc'}:{})};
 }
