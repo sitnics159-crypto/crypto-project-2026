@@ -1,3 +1,5 @@
+import { readTonPreview } from '../wallet/ton-preview.mjs';
+import { readEthereumRpcBalance } from './wallet-public-rpc.mjs';
 import { fetchCmcQuotes } from './coinmarketcap.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
@@ -36,6 +38,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
   };
   let active = 0;
   let cmcCache, cmcPending, cmcNextAttempt = 0;
+  const walletCache = new Map();
   const cmcFetch = options.cmcFetch ?? fetchCmcQuotes;
 
   const allowClient = createClientRateGuard();
@@ -162,6 +165,18 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       } catch {
         if (!outgoing.destroyed) outgoing.writeHead(503, { ...headers, 'retry-after': '60' }).end(JSON.stringify({ error: 'Market data temporarily unavailable' }));
       }
+      return;
+    }
+    if (path === '/api/wallet/ton' || path === '/api/wallet/ethereum-owner') {
+      const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store'};
+      if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') headers['access-control-allow-origin'] = incoming.headers.origin;
+      let entry = walletCache.get(path);
+      if (!entry || Date.now()-entry.time > 30000) {
+        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
+        walletCache.set(path,entry);
+      }
+      const data = await entry.pending;
+      if (!outgoing.destroyed) outgoing.writeHead(data?200:503,headers).end(JSON.stringify(data??{error:'Unavailable'}));
       return;
     }
     if (path === '/healthz') {
