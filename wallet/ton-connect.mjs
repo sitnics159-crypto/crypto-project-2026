@@ -62,6 +62,10 @@ async function verifyProof(wallet) {
       throw new Error('Wallet proof rejected');
     }
     verifiedAddress = address;
+    if (result.persisted === true) {
+      report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
+      return;
+    }
     report('Подпись TON Proof проверена. Владение адресом подтверждено для этой сессии. Переводы и финансовая активация не включены.');
   } catch {
     report('Подпись не подтверждена. Отключите кошелёк и повторите подключение.');
@@ -90,6 +94,9 @@ async function start() {
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
+        await ui.connectionRestored;
+        if (ui.connected) await ui.disconnect();
+        verifiedAddress = '';
         report('Получаем одноразовый challenge от сервера…');
         const payload = await issueChallenge();
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
