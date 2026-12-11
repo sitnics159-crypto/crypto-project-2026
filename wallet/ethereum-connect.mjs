@@ -1,0 +1,23 @@
+const API='/api/account/ethereum/';
+async function post(path,body,fetcher=fetch){
+ const response=await fetcher(API+path,{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify(body),cache:'no-store'});
+ const data=await response.json().catch(()=>null);
+ if(!response.ok||!data)throw Error(data?.error||'wallet_request_failed');
+ return data;
+}
+export async function connectEthereumOwner({provider=globalThis.ethereum,fetcher=fetch}={}){
+ if(!provider||typeof provider.request!=='function')throw Error('MetaMask or an EIP-1193 wallet is not available');
+ const accounts=await provider.request({method:'eth_requestAccounts'});
+ if(!Array.isArray(accounts)||accounts.length!==1||!/^0x[0-9a-fA-F]{40}$/.test(accounts[0]))throw Error('Select exactly one Ethereum account');
+ const chain=await provider.request({method:'eth_chainId'});
+ if(chain!=='0x1')throw Error('Switch your wallet to Ethereum Mainnet');
+ const address=accounts[0];
+ const challenge=await post('challenge',{address},fetcher);
+ if(typeof challenge.message!=='string'||!Number.isSafeInteger(challenge.expiresAt))throw Error('Invalid server challenge');
+ // personal_sign signs a one-time message only. No transaction, token approval or transfer is requested.
+ const signature=await provider.request({method:'personal_sign',params:[challenge.message,address]});
+ if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature))throw Error('Wallet returned an invalid signature');
+ const result=await post('verify',{address,signature},fetcher);
+ if(result.verified!==true||result.financialActivation!==false)throw Error('Server did not confirm wallet ownership');
+ return {address,verified:true,scope:result.scope};
+}
