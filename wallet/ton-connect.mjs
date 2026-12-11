@@ -86,7 +86,7 @@ async function start() {
   if (!mount || !status) return;
   try {
     const sdk = await waitForSdk();
-    ui = new sdk.TonConnectUI({ manifestUrl });
+    ui = new sdk.TonConnectUI({ manifestUrl, analytics: { enabled: false } });
     ui.setConnectionNetwork(expectedNetwork);
     window.addEventListener('securitypolicyviolation', event => {
       if (event.effectiveDirective !== 'connect-src') return;
@@ -95,7 +95,7 @@ async function start() {
         const url = new URL(event.blockedURI);
         if (['https:', 'wss:', 'http:', 'ws:'].includes(url.protocol)) blockedOrigin = url.origin;
       } catch {}
-      if (blockedOrigin === 'https://connect.token.im') return; // Unused wallet bridge remains blocked.
+      if (['https://connect.token.im', 'https://analytics.ton.org'].includes(blockedOrigin)) return; // Unused wallet bridge remains blocked.
       report('CSP заблокировала соединение: ' + blockedOrigin + '. Передайте только этот адрес разработчику.');
     });
     ui.onStatusChange(wallet => {
