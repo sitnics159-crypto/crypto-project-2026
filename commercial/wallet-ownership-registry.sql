@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS wallet_ownership.confirmations (
  address text NOT NULL,
  verified_at timestamptz NOT NULL DEFAULT clock_timestamp(),
  PRIMARY KEY(subject,network),
- CHECK ((network='ethereum' AND address='0x1ce523917948e0e617da385d3c3ba9dd21ceb350') OR (network='ton' AND address='0:08fce5af0aaa5f467f0a1591ae7a420091b5b382c3ffbe587fce06d150252efb'))
+ CHECK ((network='ethereum' AND address='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59') OR (network='ton' AND address='0:08fce5af0aaa5f467f0a1591ae7a420091b5b382c3ffbe587fce06d150252efb'))
 );
 REVOKE ALL ON wallet_ownership.confirmations FROM PUBLIC;
 -- Grant USAGE, SELECT, INSERT and UPDATE(verified_at) only to the verified account runtime role before enabling WALLET_REGISTRY_ENABLED.

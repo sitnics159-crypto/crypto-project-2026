@@ -1,5 +1,5 @@
 import { OWNER } from '../commercial/ton-owner-proof.mjs';
-const ethereum='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
+const ethereum='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59';
 export function createWalletRegistry(db){
  const subject=id=>{if(typeof id!=='string'||!id||id.length>255)throw Error('Invalid subject');return id;};
  return {
