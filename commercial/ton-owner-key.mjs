@@ -14,8 +14,19 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
    return JSON.parse(body);
   }
  };
+ const tonHeaders=env.TONAPI_API_KEY?{Authorization:'Bearer '+env.TONAPI_API_KEY}:{};
+ const tonKey=async()=>{
+  try{return await request('TonAPI','https://tonapi.io/v2/accounts/'+encodeURIComponent(address)+'/publickey',{headers:tonHeaders});}
+  catch(error){
+   if(error.message!=='Provider unavailable: TonAPI HTTP 404')throw error;
+   const result=await request('TonAPI getter','https://tonapi.io/v2/blockchain/accounts/'+encodeURIComponent(address)+'/methods/get_public_key',{headers:tonHeaders});
+   const item=result?.stack?.[0];
+   if(result?.success!==true||result.exit_code!==0||result.stack.length!==1||item?.type!=='num'||typeof item.num!=='string'||! /^0x[0-9a-fA-F]{1,64}$/.test(item.num))throw Error('Invalid TonAPI getter response');
+   return {public_key:item.num.slice(2).padStart(64,'0')};
+  }
+ };
  const [a,b]=await Promise.all([
-  request('TonAPI','https://tonapi.io/v2/accounts/'+encodeURIComponent(address)+'/publickey',{headers:env.TONAPI_API_KEY?{Authorization:'Bearer '+env.TONAPI_API_KEY}:{}}),
+  tonKey(),
   request('TON Center','https://toncenter.com/api/v2/runGetMethod',{method:'POST',headers:{'content-type':'application/json',...(env.TONCENTER_API_KEY?{'X-API-Key':env.TONCENTER_API_KEY}:{})},body:JSON.stringify({address,method:'get_public_key',stack:[]})})
  ]);
  const k=a?.public_key, s=b?.result?.stack;
