@@ -33,7 +33,11 @@ async function issueChallenge() {
   return result.payload;
 }
 async function verifyProof(wallet) {
-  if (verifying || !wallet || wallet.account.chain !== expectedNetwork) return;
+  if (verifying || !wallet) return;
+  if (wallet.account?.chain !== expectedNetwork) {
+    report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
+    return;
+  }
   const item = wallet.connectItems?.tonProof;
   if (!item || !Object.hasOwn(item, 'proof')) {
     report('Кошелёк подключён, но не предоставил TON Proof. Владение не подтверждено.');
@@ -68,8 +72,8 @@ async function verifyProof(wallet) {
     }
     report('Подпись TON Proof проверена. Владение адресом подтверждено для этой сессии. Переводы и финансовая активация не включены.');
   } catch {
-    report('Подпись не подтверждена. Отключите кошелёк и повторите подключение.');
     await ui?.disconnect().catch(() => {});
+    report('Сервер не подтвердил TON Proof. Владение не зарегистрировано.');
   } finally {
     verifying = false;
   }
@@ -80,6 +84,9 @@ async function start() {
     const sdk = await waitForSdk();
     ui = new sdk.TonConnectUI({ manifestUrl });
     ui.setConnectionNetwork(expectedNetwork);
+    window.addEventListener('securitypolicyviolation', event => {
+      if (event.effectiveDirective === 'connect-src') report('Соединение с TON Connect заблокировано политикой безопасности браузера.');
+    });
     ui.onStatusChange(wallet => {
       if (!wallet) {
         verifiedAddress = '';
