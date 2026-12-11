@@ -302,9 +302,20 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     return;
   }
   const origin = new URL(env.COMMERCIAL_ACCOUNT_ORIGIN);
+  const productionOrigin = 'https://crypto-project-2026.onrender.com';
+  const sandboxOrigin = 'https://crypto-project-2026-auth-sandbox.onrender.com';
+  const isProductionOrigin = origin.origin === productionOrigin;
+  const isSandboxOrigin = origin.origin === sandboxOrigin;
+  if (!isProductionOrigin && !isSandboxOrigin) throw new Error('Unsupported account origin');
+  // Each Render service has its own environment namespace. Production and
+  // the dedicated auth-sandbox service use the same variable names but
+  // independent values, databases, issuers and cookie secrets.
+  // Never route a production session into the Stripe test identity or checkout worker.
   const auth = new URL(env.NEON_AUTH_BASE_URL);
   const database = new URL(env.COMMERCIAL_ACCOUNT_DATABASE_URL);
   const cookieSecret = env.NEON_AUTH_COOKIE_SECRET;
+  if (isSandboxOrigin && auth.href !== 'https://ep-winter-wind-bgurmbsv.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Sandbox Auth issuer');
+  if (isProductionOrigin && auth.href !== 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Production Auth issuer');
   if (origin.origin !== env.COMMERCIAL_ACCOUNT_ORIGIN ||
       !(origin.protocol === 'https:' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin.origin)) ||
       auth.protocol !== 'https:' || !auth.hostname.includes('.neonauth.') ||
@@ -341,14 +352,23 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
    }catch{console.warn('Finance ledger reader unavailable');}
   }
   let bindIdentity;
-  const { installAccountIdentity, identityFailureCode } = await import('./account-identity-startup.mjs');
-  try {
-    bindIdentity = await installAccountIdentity(env, server, auth.href, database);
-  } catch (error) {
-    console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
-  }
   let productionBind;
-  if (origin.origin === 'https://crypto-project-2026.onrender.com') {
+  let startTestCheckout;
+  if (isSandboxOrigin) {
+    const { installAccountIdentity, identityFailureCode } = await import('./account-identity-startup.mjs');
+    try {
+      bindIdentity = await installAccountIdentity(env, server, auth.href, database);
+    } catch (error) {
+      console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
+    }
+    try {
+      const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
+      startTestCheckout=await installAccountCheckout(env,server,{authIssuer:auth.href,accountDatabase:database,bindIdentity,webhookReady});
+    } catch {
+      console.warn('Sandbox account checkout disabled: configuration unavailable');
+    }
+  }
+  if (isProductionOrigin) {
     try {
       const {installProductionIdentity}=await import('./production-identity-startup.mjs');
       productionBind=await installProductionIdentity(env,server,auth.href,database);
@@ -356,17 +376,10 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       console.warn('Production identity startup: blocked');
     }
   }
-  let startTestCheckout;
-  try {
-    const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
-    startTestCheckout=await installAccountCheckout(env,server,{authIssuer:auth.href,accountDatabase:database,bindIdentity,webhookReady});
-  } catch {
-    console.warn('Sandbox account checkout disabled: configuration unavailable');
-  }
-  console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:typeof bindIdentity==='function',checkoutReady:typeof startTestCheckout==='function'})));
+  console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:isSandboxOrigin && typeof bindIdentity==='function',checkoutReady:isSandboxOrigin && typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
-  const identityOnly = origin.origin === 'https://crypto-project-2026.onrender.com' && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
-  const googleEnabled = identityOnly || origin.origin === 'https://crypto-project-2026-auth-sandbox.onrender.com' || (origin.origin === 'https://crypto-project-2026.onrender.com' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function');
+  const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
+  const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
   const renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
   const assets = new Map([
@@ -396,7 +409,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   return {
     origin: origin.origin,
     handle: createNeonAccount({
-      origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
+      origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
