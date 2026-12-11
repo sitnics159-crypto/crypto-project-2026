@@ -1,0 +1,16 @@
+name: TON session challenge
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-session-challenge.test.mjs commercial/ton-owner-proof.test.mjs
