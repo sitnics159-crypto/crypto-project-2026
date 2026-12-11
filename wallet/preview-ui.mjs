@@ -131,6 +131,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
  byId('address').value='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59';
  byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
  byId('lookup').requestSubmit();
+ byId('load-tokens').click();
  byId('load-ton').click();
 }
 
