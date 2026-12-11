@@ -35,13 +35,13 @@ function add(a,b){if(!a)return b;if(!b)return a;if(a.x===b.x&&mod(a.y+b.y,P)===0
 function mul(k,p){let r=null,q=p;while(k){if(k&1n)r=add(r,q);q=add(q,q);k>>=1n;}return r;}
 const bytes32=n=>Buffer.from(n.toString(16).padStart(64,'0'),'hex');
 const hex=b=>'0x'+Buffer.from(b).toString('hex');
-function recoverAddress(message,signature){
+export function recoverAddress(message,signature,scheme='Ethereum') {
  if(typeof message!=='string'||typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature))return null;
  const raw=Buffer.from(signature.slice(2),'hex'),r=BigInt('0x'+raw.subarray(0,32).toString('hex')),s=BigInt('0x'+raw.subarray(32,64).toString('hex'));
  let v=raw[64];if(v>=27)v-=27;if(v>1||r<=0n||r>=N||s<=0n||s>N/2n)return null;
  const x=r;if(x>=P)return null;const alpha=mod(x*x*x+7n,P),y0=pow(alpha,(P+1n)/4n,P),y=Number(y0&1n)===v?y0:P-y0;
  const R={x,y};if(mul(N,R)!==null)return null;
- const prefix=Buffer.from('\x19Ethereum Signed Message:\n'+Buffer.byteLength(message));
+ const prefix=Buffer.from('\x19'+scheme+' Signed Message:\n'+Buffer.byteLength(message));
  const digest=keccak256(Buffer.concat([prefix,Buffer.from(message)]));
  const e=BigInt('0x'+digest.toString('hex'));
  const Q=mul(inv(r,N),add(mul(s,R),mul(mod(-e,N),G)));
