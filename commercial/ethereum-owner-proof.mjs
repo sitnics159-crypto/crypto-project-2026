@@ -52,7 +52,7 @@ function recoverAddress(message,signature){
 export function ethereumKeccak256(input){return '0x'+keccak256(Buffer.from(input)).toString('hex');}
 export function ethereumProofMessage({origin,address,nonce,issuedAt}){
  if(typeof origin!=='string'||origin!=='https://crypto-project-2026.onrender.com'||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||typeof nonce!=='string'||! /^[0-9a-f]{64}$/.test(nonce)||!Number.isSafeInteger(issuedAt))throw Error('Invalid challenge');
- return 'Crypto Project 2026 wallet ownership proof\nOrigin: '+origin+'\nAddress: '+address.toLowerCase()+'\nNonce: '+nonce+'\nIssued At: '+issuedAt;
+ return 'Crypto Project 2026 wallet ownership proof\nOrigin: '+origin+'\nChain ID: 1\nAddress: '+address.toLowerCase()+'\nNonce: '+nonce+'\nIssued At: '+issuedAt;
 }
 export function verifyEthereumOwnerProof(address,message,signature){
  try{return /^0x[0-9a-fA-F]{40}$/.test(address)&&recoverAddress(message,signature)===address.toLowerCase();}catch{return false;}
