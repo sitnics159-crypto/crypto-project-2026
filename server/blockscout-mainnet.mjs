@@ -67,6 +67,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     const route = routes.find(entry => entry.pattern.test(input.pathname));
     if (!route) return failure(404, 'Unknown Mainnet operation');
     const tokenPage = input.pathname.endsWith('/token-balances');
+    const transferPage = input.pathname.endsWith('/token-transfers');
     const upstream = new URL(upstreamBase + (tokenPage ? input.pathname.replace(/\/token-balances$/, '/tokens') : input.pathname));
 
     for (const [name, value] of input.searchParams) {
@@ -96,11 +97,13 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     if (tokenPage) upstream.searchParams.set('type', 'ERC-20');
     upstream.searchParams.set('apikey', apiKey);
 
-    // Only token pages may use a second, fixed, credential-free endpoint.
+    // Token balances and transfers may use a second fixed, credential-free endpoint.
     // Each attempt consumes the same shared quota as an ordinary request.
-    if (tokenPage) {
+    if (tokenPage || transferPage) {
       const direct = new URL('https://eth.blockscout.com/api/v2' + upstream.pathname.slice('/1/api/v2'.length));
-      direct.searchParams.set('type', 'ERC-20');
+      for (const [name, value] of upstream.searchParams) {
+        if (name !== 'apikey') direct.searchParams.set(name, value);
+      }
       for (const [index, target] of [upstream, direct].entries()) {
         if (request.signal.aborted) return diagnosticFailure('REQUEST_CANCELLED', 502, 'Provider response unavailable');
         if (index) {
@@ -135,13 +138,13 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
           const payload = await readBoundedJson(response);
           if (!Array.isArray(payload?.items) || !Object.hasOwn(payload,'next_page_params') || (payload.next_page_params !== null && (typeof payload.next_page_params !== 'object' || Array.isArray(payload.next_page_params)))) throw new Error('Invalid token page');
           signal.throwIfAborted();
-          if (index) try { console.info(JSON.stringify({event:'mainnet_token_fallback_success'})); } catch {}
+          if (index) try { console.info(JSON.stringify({event:'mainnet_token_fallback_success',operation:transferPage?'transfers':'balances'})); } catch {}
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
         } catch {
           try { console.warn(JSON.stringify({event:'mainnet_token_attempt_failure',source:index?'direct':'gateway',reason:request.signal.aborted?'REQUEST_CANCELLED':deadline.aborted?'PROVIDER_TIMEOUT':'PROVIDER_RESPONSE_UNAVAILABLE'})); } catch {}
         }
       }
-      if(!request.signal.aborted) {
+      if(tokenPage && !request.signal.aborted) {
         const reserve=async()=>{
           if(reserveStart)return await reserveStart();
           const time=now();
