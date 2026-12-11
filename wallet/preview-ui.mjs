@@ -1,3 +1,4 @@
+import {connectEthereumOwner} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
@@ -130,3 +131,14 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
  byId('address').value='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
  byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
 }
+
+const ownerConnect=byId('ethereum-owner-connect');
+if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'){
+ const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
+ button.addEventListener('click',async()=>{
+  if(button.disabled)return;button.disabled=true;message.textContent='Ожидаем подтверждение в кошельке…';
+  try{const result=await connectEthereumOwner();message.textContent='Владение подтверждено серверной подписью: '+result.address+'. Финансовые операции пока не активированы.';}
+  catch(error){message.textContent=error?.message==='MetaMask or an EIP-1193 wallet is not available'?'MetaMask или совместимый кошелёк не найден. Откройте страницу в браузере с подключённым кошельком.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':error?.message==='User rejected the request.'?'Подписание отменено в кошельке.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';}
+  finally{button.disabled=false;}
+ });
+}else if(ownerConnect){ownerConnect.hidden=true;}
