@@ -1,5 +1,29 @@
-import { randomBytes, createHash } from 'node:crypto';
-import { keccak_256 } from '@noble/hashes/sha3.js';
+import { randomBytes } from 'node:crypto';
+
+
+const MASK=(1n<<64n)-1n;
+const ROT=[0,1,62,28,27,36,44,6,55,20,3,10,43,25,39,41,45,15,21,8,18,2,61,56,14];
+const RC=[1n,0x8082n,0x800000000000808an,0x8000000080008000n,0x808bn,0x80000001n,0x8000000080008081n,0x8000000000008009n,0x8an,0x88n,0x80008009n,0x8000000an,0x8000808bn,0x800000000000008bn,0x8000000000008089n,0x8000000000008003n,0x8000000000008002n,0x8000000000000080n,0x800an,0x800000008000000an,0x8000000080008081n,0x8000000000008080n,0x80000001n,0x8000000080008008n];
+const rot=(v,n)=>n===0?v:((v<<BigInt(n))|(v>>BigInt(64-n)))&MASK;
+function keccak256(input){
+ const data=Buffer.from(input),rate=136,padded=Buffer.alloc(Math.ceil((data.length+1)/rate)*rate||rate);
+ data.copy(padded);padded[data.length]=1;padded[padded.length-1]|=128;
+ const a=Array(25).fill(0n);
+ for(let off=0;off<padded.length;off+=rate){
+  for(let i=0;i<rate;i++)a[Math.floor(i/8)]^=BigInt(padded[off+i])<<BigInt((i%8)*8);
+  for(const rc of RC){
+   const c=Array(5).fill(0n),d=Array(5).fill(0n);
+   for(let x=0;x<5;x++)for(let y=0;y<5;y++)c[x]^=a[x+5*y];
+   for(let x=0;x<5;x++)d[x]=c[(x+4)%5]^rot(c[(x+1)%5],1);
+   for(let x=0;x<5;x++)for(let y=0;y<5;y++)a[x+5*y]^=d[x];
+   const b=Array(25).fill(0n);
+   for(let x=0;x<5;x++)for(let y=0;y<5;y++)b[y+5*((2*x+3*y)%5)]=rot(a[x+5*y],ROT[x+5*y]);
+   for(let x=0;x<5;x++)for(let y=0;y<5;y++)a[x+5*y]=b[x+5*y]^((~b[(x+1)%5+5*y])&b[(x+2)%5+5*y]);
+   a[0]^=rc;
+  }
+ }
+ const out=Buffer.alloc(32);for(let i=0;i<32;i++)out[i]=Number((a[Math.floor(i/8)]>>BigInt((i%8)*8))&255n);return out;
+}
 
 const P=0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffefffffc2fn;
 const N=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
@@ -18,12 +42,12 @@ function recoverAddress(message,signature){
  const x=r;if(x>=P)return null;const alpha=mod(x*x*x+7n,P),y0=pow(alpha,(P+1n)/4n,P),y=Number(y0&1n)===v?y0:P-y0;
  const R={x,y};if(mul(N,R)!==null)return null;
  const prefix=Buffer.from('\x19Ethereum Signed Message:\n'+Buffer.byteLength(message));
- const digest=Buffer.from(keccak_256(Buffer.concat([prefix,Buffer.from(message)])));
+ const digest=keccak256(Buffer.concat([prefix,Buffer.from(message)]));
  const e=BigInt('0x'+digest.toString('hex'));
  const Q=mul(inv(r,N),add(mul(s,R),mul(mod(-e,N),G)));
  if(!Q)return null;
  const publicKey=Buffer.concat([bytes32(Q.x),bytes32(Q.y)]);
- return hex(Buffer.from(keccak_256(publicKey)).subarray(12));
+ return hex(keccak256(publicKey).subarray(12));
 }
 export function ethereumProofMessage({origin,address,nonce,issuedAt}){
  if(typeof origin!=='string'||origin!=='https://crypto-project-2026.onrender.com'||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||typeof nonce!=='string'||! /^[0-9a-f]{64}$/.test(nonce)||!Number.isSafeInteger(issuedAt))throw Error('Invalid challenge');
