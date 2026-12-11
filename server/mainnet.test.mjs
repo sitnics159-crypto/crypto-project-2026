@@ -81,3 +81,47 @@ test('slow incomplete HTTP headers are rejected and server remains healthy',asyn
   await new Promise(resolve=>server.close(resolve));
  }
 });
+
+ test('Mainnet token balances have a bounded per-attempt deadline without changing other routes', async (t) => {
+ const original = AbortSignal.timeout;
+ const deadlines = [];
+ t.mock.method(AbortSignal, 'timeout', (ms) => { deadlines.push(ms); return original(ms); });
+ const h = createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async(url)=>{if(url.pathname.endsWith('/tokens')){assert.equal(url.searchParams.get('type'),'ERC-20');return Response.json({items:[],next_page_params:null});}return Response.json({});}});
+ const address='0x'+'a'.repeat(40);
+ assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,200);
+ assert.equal((await h(new Request('http://localhost/addresses/'+address))).status,200);
+ assert.deepEqual(deadlines,[8000,10000]);
+ });
+
+test('token page fallback uses fixed direct host without gateway credentials',async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0;let quota=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'private-test',reserveStart:async()=>{quota++;return true;},fetchUpstream:async(url,options)=>{
+  calls++;assert.equal(options.redirect,'error');assert.equal(url.searchParams.get('type'),'ERC-20');
+  if(calls===1){assert.equal(url.origin,'https://api.blockscout.com');return new Response('',{status:503});}
+  assert.equal(url.origin,'https://eth.blockscout.com');assert.equal(url.pathname,'/api/v2/addresses/'+address+'/tokens');assert.equal(url.searchParams.has('apikey'),false);
+  return Response.json({items:[{token:{type:'ERC-20',address_hash:address},value:'1'}],next_page_params:null});
+ }});
+ const r=await h(new Request('http://localhost/addresses/'+address+'/token-balances'));assert.equal(r.status,200);assert.equal((await r.json()).items.length,1);assert.equal(calls,2);assert.equal(quota,2);
+});
+test('token fallback does not bypass provider rate limit or fabricate empty holdings',async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>{calls++;return new Response('',{status:429});}});
+ assert.equal((await h(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,429);assert.equal(calls,1);
+ const broken=createMainnetHandler({enabled:true,apiKey:'test',fetchUpstream:async()=>Response.json({})});
+ assert.equal((await broken(new Request('http://localhost/addresses/'+address+'/token-balances'))).status,502);
+});
+
+test('independent RPC fallback returns exact curated balances with explicit incomplete coverage',async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0;let quota=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'private-test',reserveStart:async()=>{quota++;return true;},fetchUpstream:async()=>new Response('',{status:503}),fetchRpc:async(url,options)=>{
+  calls++;assert.equal(url.origin,'https://ethereum-rpc.publicnode.com');assert.equal(options.redirect,'error');assert.equal(url.search,'');assert.equal(options.method,'POST');
+  const p=JSON.parse(options.body);
+  let result;
+  if(p.method==='eth_chainId')result='0x1';
+  else if(p.method==='eth_blockNumber')result='0x123';
+  else {assert.equal(p.method,'eth_call');assert.equal(p.params[1],'0x123');assert.equal(p.params[0].data,'0x70a08231'+address.slice(2).padStart(64,'0'));result='0x'+(calls===3?1234567890123456789n:0n).toString(16).padStart(64,'0');}
+  return Response.json({jsonrpc:'2.0',id:p.id,result});
+ }});
+ const r=await h(new Request('http://localhost/addresses/'+address+'/token-balances'));
+ assert.equal(r.status,200);const p=await r.json();assert.equal(p.incomplete,true);assert.equal(p.source,'ethereum-rpc');assert.equal(p.block,'291');assert.equal(p.items.length,1);assert.equal(p.items[0].value,'1234567890123456789');assert.equal(p.items[0].token.symbol,'UNI');assert.equal(calls,6);assert.equal(quota,8);
+});

@@ -337,3 +337,122 @@ test('entitlements preview is private, server-derived and never enables paid fea
  setSubscription(null);
  await expect('alice',none);
 });
+
+
+test('wallet entry shares verified managed session, fails closed after sign-out', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,bindings=0;
+ const assets=new Map([['/account/wallet/',{body:'wallet fixture',headers:{'cache-control':'no-store'}}]]);
+ const config={origin,assets,googleEnabled:true,bindIdentity:async()=>{bindings++;},loadSubscription:async()=>{throw Error('wallet must not read subscriptions');},proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ assert.equal(path,'get-session');assert.match(request.url,/disableCookieCache=true$/);
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified},session:{userId:'alice'}}:null);
+ }};
+ const handler=createNeonAccount(config);
+ const open=(cookie='fixture=alice',extra={})=>handler(new Request(origin+'/account/wallet/',{headers:{cookie,...extra}}));
+ const missing=await open('');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');assert.equal(missing.headers.get('cache-control'),'no-store');assert.equal(await missing.text(),'');
+ assert.equal((await open('fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await open()).status,403);verified=true;
+ const first=await open();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');assert.equal(await first.text(),'wallet fixture');
+ assert.equal((await open()).status,200);assert.equal(bindings,2);
+ await handler(new Request(origin+'/api/auth/sign-out',{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:'{}'}));
+ assert.equal((await open()).status,303);
+ signedIn=true;
+ const disabled=createNeonAccount({...config,googleEnabled:false});assert.equal((await disabled(new Request(origin+'/account/wallet/',{headers:{cookie:'fixture=alice'}}))).status,503);
+});
+
+
+test('wallet tracking query never bypasses managed session or extends API query policy', async () => {
+ const origin='https://account.example';let calls=0;
+ const handler=createNeonAccount({origin,googleEnabled:true,bindIdentity:async()=>{},assets:new Map([['/account/wallet/',{body:'wallet',headers:{'cache-control':'no-store'}}]]),proxy:async request=>{calls++;assert.equal(new URL(request.url).search,'?disableCookieCache=true');return Response.json(request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:true},session:{userId:'alice'}}:null);}});
+ const get=(suffix,cookie='fixture=alice',headers={})=>handler(new Request(origin+suffix,{headers:{cookie,...headers}}));
+ for(const suffix of ['?utm_source=chatgpt.com','?utm_source=chatgpt.com&utm_medium=link']){
+ assert.equal((await get('/account/wallet/'+suffix)).status,200);
+ const missing=await get('/account/wallet/'+suffix,'');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');
+ }
+ const before=calls;
+ for(const suffix of ['?userId=bob','?utm_source=a&utm_source=b','?utm_source=a&redirect=https://other.example','?neon_auth_session_verifier=x','?utm_source=%3Cscript%3E'])assert.equal((await get('/account/wallet/'+suffix)).status,404);
+ assert.equal((await get('/api/account/subscription?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/api/auth/get-session?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ const external=await get('/account/wallet/?utm_source=chatgpt.com','',{'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document'});assert.equal(external.status,303);assert.equal(external.headers.get('location'),origin+'/account');assert.equal(calls,before);
+ assert.equal((await get('/api/account/subscription','')).status,401);
+});
+
+
+test('isolated Google session allows read-only wallet but never commercial operations', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,banned=false,mismatch=false,commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,bindIdentity:forbidden,loadSubscription:forbidden,startTestCheckout:forbidden,assets:new Map([['/account/wallet/',{body:'public wallet',headers:{'cache-control':'no-store'}}]]),proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ if(path==='sign-in/social')return Response.json({url:'https://accounts.google.com/'});
+ assert.equal(path,'get-session');assert.equal(new URL(request.url).search,'?disableCookieCache=true');
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified,banned},session:{userId:mismatch?'bob':'alice'}}:null);
+ }});
+ const get=(path,cookie='fixture=alice',extra={})=>handler(new Request(origin+path,{headers:{cookie,...extra}}));
+ const post=(path,body)=>handler(new Request(origin+path,{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:JSON.stringify(body)}));
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:origin+'/account'})).status,200);
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:'https://attacker.example/'})).status,400);
+ assert.equal((await get('/account/wallet/','')).status,303);
+ assert.equal((await get('/account/wallet/','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await get('/account/wallet/')).status,403);verified=true;
+ banned=true;assert.equal((await get('/account/wallet/')).status,403);banned=false;
+ mismatch=true;assert.equal((await get('/account/wallet/')).status,303);mismatch=false;
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com')).status,200);
+ assert.equal((await get('/account/wallet/')).status,200);
+ assert.equal((await get('/api/account/subscription')).status,503);
+ assert.equal((await get('/api/account/entitlements')).status,503);
+ assert.equal((await post('/api/account/test-checkout',{plan:'pro'})).status,404);
+ await post('/api/auth/sign-out',{});assert.equal((await get('/account/wallet/')).status,303);
+ assert.equal(commercialCalls,0);
+});
+
+test('owner finance status denies non-owners and never reports test money', async () => {
+ const origin='https://account.example'; let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ let active=true; let commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),loadSubscription:forbidden,bindIdentity:forbidden,proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
+ const get=(headers={})=>handler(new Request(origin+'/api/account/finance',{headers}));
+ const response=await get();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ const data=await response.json();assert.equal(data.revenue,null);assert.equal(data.investments,null);assert.equal(data.coverage,'unverified');
+ user.email='other@example.com';assert.equal((await get()).status,403);
+ user.email='owner@example.com';user.emailVerified=false;assert.equal((await get()).status,403);
+ user.emailVerified=true;user.banned=true;assert.equal((await get()).status,403);
+ user.banned=false;assert.equal((await get({'sec-fetch-site':'cross-site'})).status,403);
+ active=false;assert.equal((await get()).status,401);
+ assert.equal(commercialCalls,0);
+});
+
+test('manual Paynet metadata remains owner-only and never counts as payment', async () => {
+ const {parseManualPaynet}=await import('./neon-account.mjs');
+ const fixture={last4:'1234',wallet:'123456789',beneficiary:'Test Owner',mdlIban:'MD24AG000225100013104168',mdlBic:'AGRNMD2X',eurIban:'GB82WEST12345698765432',eurBic:'WESTGB22'};
+ // Generate valid fictional Moldovan IBAN check digits instead of depending on a real account.
+ const base='MD00TEST0000000000000000';
+ let rem=0;for(const ch of base.slice(4)+base.slice(0,4))for(const digit of /[A-Z]/.test(ch)?String(ch.charCodeAt(0)-55):ch)rem=(rem*10+Number(digit))%97;
+ fixture.mdlIban='MD'+String(98-rem).padStart(2,'0')+base.slice(4);
+ const manualPaynet=parseManualPaynet(JSON.stringify(fixture));assert.ok(manualPaynet);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,cvv:'123'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,last4:'1234567890123456'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,mdlIban:'MD00'+fixture.mdlIban.slice(4)})),null);
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',manualPaynet,assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}})});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ const response=await get();assert.equal(response.status,200);const result=await response.json();
+ assert.equal(result.manualPaynet.last4,'1234');assert.equal(result.channels.card,'manual_transfer_only');assert.equal(result.revenue,null);
+ user.email='other@example.com';const denied=await get();assert.equal(denied.status,403);assert.equal((await denied.text()).includes(fixture.wallet),false);
+});
+
+test('finance reader restricts source and validates amounts',async()=>{
+ const {createFinanceReader}=await import('./neon-account.mjs');
+ let query='';const row={channel:'ton',currency:'USDT',decimals:6,purpose:'sponsorship',receipt_count:'1',amount_atomic:'1234567'};
+ const read=createFinanceReader({query:async sql=>{query=sql;return {rows:[row]};}});
+ assert.equal((await read())[0].amountAtomic,'1234567');assert.match(query,/FROM owner_finance\.totals/);
+ row.amount_atomic='-1';await assert.rejects(read);
+});
+test('finance ledger owner only and fails closed',async()=>{
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};let calls=0,fail=false;
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}}),loadFinance:async()=>{calls++;if(fail)throw Error();return [];}});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ let result=await(await get()).json();assert.deepEqual(result.ledger,{status:'available',totals:[]});assert.equal(result.revenue,null);
+ fail=true;result=await(await get()).json();assert.equal(result.ledger.status,'unavailable');
+ user.email='other@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
+});

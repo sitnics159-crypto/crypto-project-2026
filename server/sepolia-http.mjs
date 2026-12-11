@@ -1,3 +1,5 @@
+import { readTonPreview } from '../wallet/ton-preview.mjs';
+import { readEthereumRpcBalance } from './wallet-public-rpc.mjs';
 import { fetchCmcQuotes } from './coinmarketcap.mjs';
 import { createSepoliaRpc } from './chainstack-sepolia.mjs';
 import { createClientRateGuard } from './client-rate-guard.mjs';
@@ -36,6 +38,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
   };
   let active = 0;
   let cmcCache, cmcPending, cmcNextAttempt = 0;
+  const walletCache = new Map();
   const cmcFetch = options.cmcFetch ?? fetchCmcQuotes;
 
   const allowClient = createClientRateGuard();
@@ -65,7 +68,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       await stripeRefund(incoming, outgoing);
       return;
     }
-    if (incoming.method === 'GET' && accountPath === '/account' && !account?.handle) {
+    if (incoming.method === 'GET' && ['/account','/account/wallet/'].includes(accountPath) && !account?.handle) {
       outgoing.writeHead(503, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
@@ -85,7 +88,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
 </html>`);
       return;
     }
-    if (account?.handle && (['/account', '/account.js'].includes(accountPath) ||
+    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || (accountPath?.startsWith('/account/rpc-v2/') || accountPath?.startsWith('/account/ton-v3/')) ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {
         if (Buffer.byteLength(incoming.url) > 1024) {
@@ -112,7 +115,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
           body = Buffer.concat(chunks);
         }
         const headers = new Headers();
-        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site']) {
+        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest']) {
           if (incoming.headers[key]) headers.set(key, incoming.headers[key]);
         }
         const request = new Request(account.origin + incoming.url, {
@@ -162,6 +165,18 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       } catch {
         if (!outgoing.destroyed) outgoing.writeHead(503, { ...headers, 'retry-after': '60' }).end(JSON.stringify({ error: 'Market data temporarily unavailable' }));
       }
+      return;
+    }
+    if (path === '/api/wallet/ton' || path === '/api/wallet/ethereum-owner') {
+      const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store'};
+      if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') headers['access-control-allow-origin'] = incoming.headers.origin;
+      let entry = walletCache.get(path);
+      if (!entry || Date.now()-entry.time > 30000) {
+        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
+        walletCache.set(path,entry);
+      }
+      const data = await entry.pending;
+      if (!outgoing.destroyed) outgoing.writeHead(data?200:503,headers).end(JSON.stringify(data??{error:'Unavailable'}));
       return;
     }
     if (path === '/healthz') {
@@ -246,26 +261,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } : undefined;
   const account = {};
   let refundHandler, checkoutHandler;
-  const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
-  try {
-    const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
-    refundHandler = await installStripeRefundReceiver(process.env, server);
-  } catch {
-    console.warn('Stripe Sandbox refund receiver disabled: configuration unavailable');
-  }
-  try {
-    const { installStripeCheckoutReceiver } = await import('./stripe-checkout-startup.mjs');
-    checkoutHandler = await installStripeCheckoutReceiver(process.env, server);
-    if (checkoutHandler) console.log('Stripe Sandbox checkout receiver ready');
-  } catch {
-    console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
-  }
-  try {
-    const { installNeonAccount } = await import('./neon-account.mjs');
-    Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
-  } catch {
-    console.warn('Neon account disabled: configuration or assets unavailable');
-  }
+  let refundPending = true, checkoutPending = true;
+  const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     import('./commercial-startup.mjs').then(({ startCommercialInfrastructure }) => startCommercialInfrastructure(server)).catch(() => console.warn('Commercial startup unavailable'));
@@ -278,4 +275,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       }).catch(() => console.warn('Chainstack startup probe failed; Blockscout remains active'));
     }
   });
+  try {
+    const { installStripeRefundReceiver } = await import('./stripe-refund-startup.mjs');
+    refundHandler = await installStripeRefundReceiver(process.env, server);
+  } catch {
+    console.warn('Stripe Sandbox refund receiver disabled: configuration unavailable');
+  } finally { refundPending = false; }
+  try {
+    const { installStripeCheckoutReceiver } = await import('./stripe-checkout-startup.mjs');
+    checkoutHandler = await installStripeCheckoutReceiver(process.env, server);
+    if (checkoutHandler) console.log('Stripe Sandbox checkout receiver ready');
+  } catch {
+    console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
+  } finally { checkoutPending = false; }
+  try {
+    const { installNeonAccount } = await import('./neon-account.mjs');
+    Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
+  } catch {
+    console.warn('Neon account disabled: configuration or assets unavailable');
+  }
 }

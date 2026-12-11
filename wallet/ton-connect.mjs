@@ -1,0 +1,118 @@
+const status = document.getElementById('ton-connect-status');
+const mount = document.getElementById('ton-connect');
+const origin = location.origin;
+const manifestUrl = origin + '/account/ton-v3/wallet/tonconnect-manifest.json';
+const expectedNetwork = '-239';
+let ui;
+let verifying = false;
+let verifiedAddress = '';
+
+function report(message) {
+  if (status) status.textContent = message;
+}
+async function waitForSdk() {
+  for (let i = 0; i < 50; i++) {
+    if (window.TON_CONNECT_UI?.TonConnectUI) return window.TON_CONNECT_UI;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error('TonConnect UI SDK did not load');
+}
+async function issueChallenge() {
+  const response = await fetch('/api/account/ton/challenge', {
+    method: 'POST',
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: { 'content-type': 'application/json' },
+    body: '{}',
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok) throw new Error('Challenge unavailable');
+  const result = await response.json();
+  if (typeof result.payload !== 'string' || !/^[0-9a-f]{64}$/.test(result.payload) ||
+      !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid challenge');
+  return result.payload;
+}
+async function verifyProof(wallet) {
+  if (verifying || !wallet || wallet.account.chain !== expectedNetwork) return;
+  const item = wallet.connectItems?.tonProof;
+  if (!item || !Object.hasOwn(item, 'proof')) {
+    report('Кошелёк подключён, но не предоставил TON Proof. Владение не подтверждено.');
+    return;
+  }
+  const address = wallet.account.address;
+  if (typeof address !== 'string' || address.length > 128 || address === verifiedAddress) return;
+  verifying = true;
+  report('Проверяем криптографическую подпись кошелька…');
+  try {
+    const response = await fetch('/api/account/ton/verify', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        network: wallet.account.chain,
+        proof: item.proof
+      }),
+      signal: AbortSignal.timeout(15000)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.verified !== true ||
+        result.scope !== 'signature_only' || result.financialActivation !== false) {
+      throw new Error('Wallet proof rejected');
+    }
+    verifiedAddress = address;
+    if (result.persisted === true) {
+      report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
+      return;
+    }
+    report('Подпись TON Proof проверена. Владение адресом подтверждено для этой сессии. Переводы и финансовая активация не включены.');
+  } catch {
+    report('Подпись не подтверждена. Отключите кошелёк и повторите подключение.');
+    await ui?.disconnect().catch(() => {});
+  } finally {
+    verifying = false;
+  }
+}
+async function start() {
+  if (!mount || !status) return;
+  try {
+    const sdk = await waitForSdk();
+    ui = new sdk.TonConnectUI({ manifestUrl });
+    ui.setConnectionNetwork(expectedNetwork);
+    ui.onStatusChange(wallet => {
+      if (!wallet) {
+        verifiedAddress = '';
+        report('Кошелёк не подключён.');
+        return;
+      }
+      void verifyProof(wallet);
+    });
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = 'Подключить Tonkeeper / TON-кошелёк';
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await ui.connectionRestored;
+        if (ui.connected) await ui.disconnect();
+        verifiedAddress = '';
+        report('Получаем одноразовый challenge от сервера…');
+        const payload = await issueChallenge();
+        ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
+        report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
+        await ui.openModal();
+      } catch {
+        report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
+        ui.setConnectRequestParameters(null);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    mount.replaceChildren(button);
+    report('Готово к безопасному подключению TON-кошелька. Подпись будет запрошена только после нажатия кнопки.');
+  } catch {
+    report('Модуль подключения TON недоступен. Проверка баланса остаётся в режиме просмотра.');
+  }
+}
+void start();

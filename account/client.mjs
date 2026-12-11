@@ -2,12 +2,89 @@ import { createAuthClient } from '@neon/auth';
 
 const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
-const googleOnly = location.hostname === 'crypto-project-2026-auth-sandbox.onrender.com';
+const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
+const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
 const credentials = document.querySelector('#credentials');
 const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
 const signout = document.querySelector('#signout');
 const status = document.querySelector('#status');
+const profile = document.querySelector('#account-profile');
+const profileName = document.querySelector('#profile-name');
+const profileEmail = document.querySelector('#profile-email');
+const sessionWallet = document.querySelector('#session-wallet');
+const financePanel = document.querySelector('#finance-panel');
+let financeGeneration = 0;
+function clearFinance() {
+  financeGeneration++;
+  financePanel.hidden = true;
+  document.querySelector('#finance-manual-paynet').hidden = true;
+  document.querySelector('#finance-bank-details').textContent = '';
+  for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications']) document.querySelector('#finance-'+id).textContent = '';
+}
+async function refreshFinance() {
+  const generation = ++financeGeneration;
+  try {
+    const response = await fetch('/api/account/finance',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (generation !== financeGeneration) return;
+    if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
+    const labels = {recipient_not_verified:'Адрес получения не подтверждён',reconciliation_not_connected:'Сверка не подключена',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Личная карта Paynet — ручные переводы; шлюз не подключён'};
+    const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
+    set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
+    set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
+    if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=24){
+      const sums=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
+      const purposes={revenue:'Выручка',investment:'Инвестиции',sponsorship:'Спонсорские средства',unclassified:'Назначение не установлено'};
+      for(const row of data.ledger.totals){
+        if(!Object.hasOwn(purposes,row.purpose)||!Object.hasOwn(units,row.currency)||row.decimals!==units[row.currency]||typeof row.amountAtomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(row.amountAtomic))throw Error();
+        const key=row.purpose+':'+row.currency;sums.set(key,(sums.get(key)||0n)+BigInt(row.amountAtomic));
+      }
+      const lines=[];
+      for(const [purpose,label] of Object.entries(purposes)){
+        const entries=[];
+        for(const [key,n] of sums){const [p,currency]=key.split(':');if(p!==purpose)continue;const d=units[currency],raw=n.toString().padStart(d+1,'0');entries.push(raw.slice(0,-d)+'.'+raw.slice(-d)+' '+currency);}
+        if(entries.length){lines.push(label+': '+entries.join('; '));if(purpose==='revenue'||purpose==='investment')set(purpose==='revenue'?'revenue':'investments',entries.join('; '));}
+      }
+      set('status',lines.length?'Зарегистрированные поступления: '+lines.join(' | ')+'. Полнота сверки источников не подтверждена.':'Рабочий реестр подключён. Зарегистрированных поступлений пока нет; это не означает нулевой баланс.');
+    }else if(data.ledger?.status==='unavailable')set('status','Финансовый реестр временно недоступен. Баланс неизвестен.');
+    for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
+    set('notifications',labels[data.notifications] || 'Не проверено');
+    const details = data.manualPaynet;
+    const manual = document.querySelector('#finance-manual-paynet');
+    const bank = document.querySelector('#finance-bank-details');
+    manual.hidden = true;
+    bank.textContent = '';
+    if (details && typeof details.last4 === 'string' && /^[0-9]{4}$/.test(details.last4) &&
+        ['wallet','beneficiary','mdlIban','mdlBic','eurIban','eurBic'].every(key => typeof details[key] === 'string' && details[key].length <= 100)) {
+      bank.textContent = 'Карта •••• '+details.last4+'; Paynet: '+details.wallet+'; Получатель: '+details.beneficiary+
+        '; MDL IBAN: '+details.mdlIban+'; BIC: '+details.mdlBic+'; EUR IBAN: '+details.eurIban+'; BIC: '+details.eurBic+'.';
+      manual.hidden = false;
+    }
+    financePanel.hidden=false;
+  } catch {
+    if (generation === financeGeneration) clearFinance();
+  }
+}
+document.querySelector('#finance-refresh').addEventListener('click',()=>run(refreshFinance));
+
+function clearProfile() {
+  clearFinance();
+  sessionWallet.hidden = true;
+  profile.hidden = true;
+  profileName.textContent = '';
+  profileEmail.textContent = '';
+}
+function showProfile(user) {
+  clearProfile();
+  if (user?.emailVerified !== true || typeof user.email !== 'string' || !user.email || user.email.length > 254) return;
+  const name = typeof user.name === 'string' ? user.name.trim().slice(0, 120) : '';
+  profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
+  profileEmail.textContent = user.email;
+  profile.hidden = false;
+  sessionWallet.hidden = !googleOnly;
+}
 const recoveryEmail = document.querySelector('#recovery-email');
 const recoveryPassword = document.querySelector('#recovery-password');
 const backToSignIn = document.querySelector('#back-to-signin');
@@ -66,6 +143,7 @@ function closeRecovery() {
 }
 
 async function refresh({autoRetry = true} = {}) {
+  clearProfile();
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
@@ -83,6 +161,17 @@ async function refresh({autoRetry = true} = {}) {
   verification.hidden = true;
   if (!email) {
     status.textContent = 'Войдите или создайте аккаунт.';
+    return;
+  }
+  if (identityOnly) {
+    if (session.data?.user?.banned === true || session.data?.user?.emailVerified !== true || typeof session.data?.user?.id !== 'string' || session.data.session?.userId !== session.data.user.id) {
+      status.textContent = 'Подтверждённая сессия недоступна.';
+      return;
+    }
+    showProfile(session.data.user);
+    await refreshFinance();
+    status.textContent = 'Вход выполнен. Коммерческие функции временно недоступны.';
+    paymentMode.textContent = 'Режим просмотра. Подписки и оплата отключены.';
     return;
   }
   const response = await fetch('/api/account/subscription', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -103,6 +192,8 @@ async function refresh({autoRetry = true} = {}) {
   if (!response.ok) throw new Error();
   const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
   if (!Object.hasOwn(names, result.plan)) throw new Error();
+  showProfile(session.data.user);
+  await refreshFinance();
   await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
   refreshPlan.hidden = false;
@@ -173,6 +264,7 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
+  clearProfile();
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;

@@ -1,0 +1,144 @@
+import {connectEthereumOwner} from './ethereum-connect.mjs';
+import {previewAddress} from './address-preview.mjs';
+import {readPublicBalance} from './balance.mjs';
+import {readPublicTokens} from './tokens.mjs';
+import {readPublicHistory} from './history.mjs';
+import {readTransfers} from './transfers.mjs';
+let transferController, historyController;
+function resetTransfers(){
+ transferController?.abort(); transferController=undefined; byId('transfers-list').replaceChildren(); byId('transfers-status').textContent=''; byId('load-transfers').disabled=false;
+}
+let generation=0, controller, tokenController, tokenRows=[], shown=0;
+function resetTokens(){
+ tokenController?.abort(); tokenController=undefined; tokenRows=[]; shown=0;
+ byId('tokens').hidden=true; byId('tokens-list').replaceChildren(); byId('tokens-status').textContent=''; byId('more-tokens').hidden=true; byId('load-tokens').disabled=false;
+}
+function moreTokens(){
+ for(const t of tokenRows.slice(shown,shown+50)){
+  const li=document.createElement('li');
+  li.textContent=(t.symbol||t.name||'ERC-20')+' · '+t.address+' · '+(t.amount??'баланс недоступен');
+  byId('tokens-list').append(li);
+ }
+ shown=Math.min(shown+50,tokenRows.length); byId('more-tokens').hidden=shown>=tokenRows.length;
+}
+
+const byId=id=>document.getElementById(id);
+const result=byId('result'), explorer=byId('explorer'), status=byId('status');
+function clear(){
+ generation++; controller?.abort(); resetTokens(); resetTransfers(); byId('transfers').hidden=true; byId('transfer-filter').value='all';
+ historyController?.abort(); historyController=undefined; byId('history').hidden=true; byId('history-list').replaceChildren(); byId('history-status').textContent=''; byId('load-history').disabled=false;
+ byId('balance').textContent='';
+ result.hidden=true;
+ explorer.removeAttribute('href');
+ for(const id of ['network-name','chain','public-address','mode'])byId(id).textContent='';
+ status.textContent='';
+}
+byId('network').addEventListener('change',clear);
+byId('address').addEventListener('input',clear);
+byId('lookup').addEventListener('submit',async event=>{
+ event.preventDefault();
+ clear();
+ try{
+  const p=previewAddress(byId('network').value,byId('address').value);
+  byId('network-name').textContent=p.network;
+  byId('chain').textContent=String(p.chainId);
+  byId('public-address').textContent=p.address;
+  byId('mode').textContent=p.testnet?'Тестовая сеть.':'Основная сеть. Только просмотр.';
+  explorer.href=p.explorer;
+  result.hidden=false;
+  byId('tokens').hidden=byId('network').value==='shadownet';
+  byId('history').hidden=byId('tokens').hidden;
+  byId('transfers').hidden=byId('tokens').hidden;
+  status.textContent='Формат адреса корректен. Владение не проверено.';
+  const g=generation, network=byId('network').value;
+  controller=new AbortController();
+  byId('balance').textContent='Получаем публичный баланс…';
+  try {
+   const b=await readPublicBalance(network,p.address,{signal:controller.signal});
+   if(g===generation)byId('balance').textContent=b.amount+' '+b.currency+(b.testnet?' (тестовые)':'')+' — '+b.source;
+  } catch {if(g===generation)byId('balance').textContent='Баланс недоступен. Повторите запрос позже.';}
+ }catch{status.textContent='Выберите сеть и введите корректный публичный адрес.';}
+});
+
+byId('more-tokens').addEventListener('click',moreTokens);
+byId('load-tokens').addEventListener('click',async()=>{
+ if(byId('tokens').hidden||byId('load-tokens').disabled)return;
+ const g=generation, network=byId('network').value,address=byId('address').value;
+ const c=new AbortController(); tokenController=c;
+ byId('load-tokens').disabled=true; byId('tokens-list').replaceChildren(); tokenRows=[]; shown=0; byId('more-tokens').hidden=true;
+ byId('tokens-status').textContent='Загружаем токены…';
+ try{
+  const r=await readPublicTokens(network,address,{signal:c.signal});
+  if(g!==generation||tokenController!==c)return;
+  tokenRows=r.balances; moreTokens();
+  byId('tokens-status').textContent=(r.testnet?'Тестовая сеть. ':'')+(r.source==='ethereum-rpc'?'PublicNode RPC: только UNI, WETH, USDC, USDT. ':'')+(r.incomplete?'Данные неполные. ': '')+(tokenRows.length?'Получено записей: '+tokenRows.length:(r.source==='ethereum-rpc'?'Среди проверенных токенов ненулевых остатков нет.':'Blockscout не вернул балансы ERC-20.'));
+ }catch(error){if(g===generation&&tokenController===c){const reason=error?.name==='TimeoutError'?'TIMEOUT':error?.name==='AbortError'?'ABORTED':error?.name==='TypeError'?'RESPONSE_OR_NETWORK':error?.message==='Token balances unavailable'?'HTTP_ERROR':'UNAVAILABLE';byId('tokens-status').textContent='Балансы токенов недоступны. Код: '+reason+'. Повторите позже.';}}
+ finally{if(g===generation&&tokenController===c){tokenController=undefined;byId('load-tokens').disabled=false;}}
+});
+
+byId('load-history').addEventListener('click',async()=>{
+ if(byId('history').hidden||byId('load-history').disabled)return;
+ const g=generation,c=new AbortController(); historyController=c;
+ byId('load-history').disabled=true; byId('history-list').replaceChildren(); byId('history-status').textContent='Загружаем историю…';
+ try{
+  const r=await readPublicHistory(byId('network').value,byId('address').value,{signal:c.signal});
+  if(g!==generation||historyController!==c)return;
+  for(const t of r.rows){
+   const li=document.createElement('li'),a=document.createElement('a');
+   const direction={in:'Входящая',out:'Исходящая',self:'На свой адрес'}[t.direction];
+   const status={ok:'Успешно',error:'Ошибка',unknown:'Статус неизвестен'}[t.status];
+   li.textContent=direction+' · '+status+' · '+(t.value===null?'сумма недоступна':t.value+' ETH'+(r.testnet?' (тестовые)':'')+' (заявлено)')+' · '+(t.timestamp??'время недоступно')+' · ';
+   a.href=t.explorer;a.target='_blank';a.rel='noopener noreferrer';a.textContent=t.hash;li.append(a);byId('history-list').append(li);
+  }
+  byId('history-status').textContent=(r.testnet?'Тестовая сеть. ':'')+'Записей: '+r.rows.length+(r.incomplete?'. Данные неполные':'')+(r.hasMore?'. Есть дополнительные страницы в обозревателе.':'');
+ }catch{if(g===generation&&historyController===c)byId('history-status').textContent='История недоступна. Повторите позже.';}
+ finally{if(g===generation&&historyController===c){historyController=undefined;byId('load-history').disabled=false;}}
+});
+
+byId('transfer-filter').addEventListener('change',resetTransfers);
+byId('load-transfers').addEventListener('click',async()=>{
+ if(byId('transfers').hidden||byId('load-transfers').disabled)return;
+ resetTransfers();const g=generation,c=new AbortController();transferController=c;
+ byId('load-transfers').disabled=true;byId('transfers-status').textContent='Загружаем переводы…';
+ try{
+ const r=await readTransfers(byId('network').value,byId('address').value,byId('transfer-filter').value,{signal:c.signal});
+ if(g!==generation||transferController!==c)return;
+ for(const t of r.rows){const li=document.createElement('li'),a=document.createElement('a');
+ li.textContent=({in:'Входящий',out:'Исходящий',self:'На свой адрес'}[t.direction])+' · '+(t.amount??'сумма недоступна')+' '+(t.symbol||t.name||'ERC-20')+(r.testnet?' (тестовые)':'')+' · Контракт: '+t.address+' · От: '+t.from+' · Кому: '+t.to+' · ';
+ a.href=t.explorer;a.target='_blank';a.rel='noopener noreferrer';a.textContent=t.hash;li.append(a);byId('transfers-list').append(li);}
+ byId('transfers-status').textContent=(r.testnet?'Тестовая сеть. ':'')+'Записей: '+r.rows.length+(r.incomplete?'. Данные неполные':'')+(r.hasMore?'. Есть дополнительные страницы в обозревателе.':'');
+ }catch{if(g===generation&&transferController===c)byId('transfers-status').textContent='Переводы недоступны. Повторите позже.';}
+ finally{if(g===generation&&transferController===c){transferController=undefined;byId('load-transfers').disabled=false;}}
+});
+
+import {TON_RECEIVE,readTonPreview} from './ton-preview.mjs';
+byId('ton-address').textContent=TON_RECEIVE;
+byId('load-ton').addEventListener('click',async()=>{
+ const button=byId('load-ton');if(button.disabled)return;button.disabled=true;
+ byId('ton-status').textContent='Получаем публичные данные…';
+ byId('ton-balance').textContent='';byId('usdt-balance').textContent='';byId('ton-incoming').replaceChildren();
+ try{const r=await readTonPreview();
+ byId('ton-balance').textContent='TON: '+(r.ton??'недоступен');
+ byId('usdt-balance').textContent='USDT: '+(r.usdt??'недоступен');
+ byId('ton-status').textContent=r.incoming===null?'История недоступна.': 'Записей индекса: '+r.incoming.length+'. Не является подтверждением зачисления.';
+ for(const t of r.incoming??[]){const li=document.createElement('li');li.textContent=t.amount+' USDT · '+t.time+' · '+t.hash;byId('ton-incoming').append(li);}
+ }catch{byId('ton-status').textContent='Публичные данные недоступны.';}finally{button.disabled=false;}
+});
+
+// Owner-designated public Ethereum address; not proof of control or payment authority.
+if(location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/'){
+ byId('network').value='ethereum';
+ byId('address').value='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59';
+ byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
+}
+
+const ownerConnect=byId('ethereum-owner-connect');
+if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'){
+ const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
+ button.addEventListener('click',async()=>{
+  if(button.disabled)return;button.disabled=true;message.textContent='Ожидаем подтверждение в кошельке…';
+  try{const result=await connectEthereumOwner();message.textContent='Владение подтверждено серверной подписью: '+result.address+'. Финансовые операции пока не активированы.';}
+  catch(error){message.textContent=error?.message==='MetaMask or an EIP-1193 wallet is not available'?'MetaMask или совместимый кошелёк не найден. Откройте страницу в браузере с подключённым кошельком.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':error?.message==='User rejected the request.'?'Подписание отменено в кошельке.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';}
+  finally{button.disabled=false;}
+ });
+}else if(ownerConnect){ownerConnect.hidden=true;}
