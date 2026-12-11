@@ -85,7 +85,13 @@ async function start() {
     ui = new sdk.TonConnectUI({ manifestUrl });
     ui.setConnectionNetwork(expectedNetwork);
     window.addEventListener('securitypolicyviolation', event => {
-      if (event.effectiveDirective === 'connect-src') report('Соединение с TON Connect заблокировано политикой безопасности браузера.');
+      if (event.effectiveDirective !== 'connect-src') return;
+      let blockedOrigin = 'неизвестный сервер';
+      try {
+        const url = new URL(event.blockedURI);
+        if (['https:', 'wss:', 'http:', 'ws:'].includes(url.protocol)) blockedOrigin = url.origin;
+      } catch {}
+      report('CSP заблокировала соединение: ' + blockedOrigin + '. Передайте только этот адрес разработчику.');
     });
     ui.onStatusChange(wallet => {
       if (!wallet) {
