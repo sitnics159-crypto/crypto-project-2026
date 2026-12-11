@@ -128,7 +128,7 @@ byId('load-ton').addEventListener('click',async()=>{
 // Owner-designated public Ethereum address; not proof of control or payment authority.
 if(location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/'){
  byId('network').value='ethereum';
- byId('address').value='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
+ byId('address').value='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59';
  byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
 }
 

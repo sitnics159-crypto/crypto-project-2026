@@ -26,7 +26,8 @@ async function get(url,fetcher){
  if(body.length>500000)throw Error('Response too large');
  return JSON.parse(body);
 }
-export async function readTonPreview({fetcher=fetch}={}){
+export async function readTonPreview({fetcher=fetch,server=false}={}){
+ if(!server && typeof window!=='undefined' && location.origin==='https://crypto-project-2026.onrender.com') return get('/api/wallet/ton',fetcher);
  const account='https://tonapi.io/v2/accounts/'+encodeURIComponent(TON_OWNER);
  const query=new URLSearchParams({owner_address:TON_OWNER,jetton_master:USDT_MASTER,direction:'in',limit:'20'});
  const requests=[

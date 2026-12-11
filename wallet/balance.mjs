@@ -16,10 +16,20 @@ export async function readPublicBalance(network,address,{fetcher=globalThis.fetc
   return {amount:r.balance,currency:'XTZ',source:'Etherlink public RPC',testnet:true};
  }
  const route=network==='ethereum'?'mainnet':'sepolia';
+ try {
  const response=await boundedFetch('https://crypto-project-2026.onrender.com/api/'+route+'/addresses/'+p.address,{redirect:'error',credentials:'omit',cache:'no-store'});
  if(!response.ok){await response.body?.cancel();throw Error('Balance unavailable');}
  const data=await readBoundedJson(response);
  if(typeof data.hash!=='string'||data.hash.toLowerCase()!==address.toLowerCase())throw Error('Unexpected address');
  signal?.throwIfAborted();
  return {amount:formatWei(data.coin_balance),currency:'ETH',source:'Powered by Blockscout',testnet:p.testnet};
+ } catch(error) {
+ signal?.throwIfAborted();
+ if(network!=='ethereum'||p.address.toLowerCase()!=='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59')throw error;
+ const r=await boundedFetch('https://crypto-project-2026.onrender.com/api/wallet/ethereum-owner',{credentials:'omit',redirect:'error',cache:'no-store'});
+ if(!r.ok)throw Error('Balance unavailable');
+ const data=await readBoundedJson(r);
+ if(data.address?.toLowerCase()!==p.address.toLowerCase())throw Error('Unexpected address');
+ return {amount:formatWei(data.wei),currency:'ETH',source:'PublicNode RPC',testnet:false};
+ }
 }
