@@ -1,0 +1,14 @@
+name: Sandbox payment verification
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: node --test commercial/stripe-checkout-http.test.mjs commercial/stripe-test-checkout.test.mjs commercial/stripe-expired-reconciliation.test.mjs commercial/recovery-end-to-end.test.mjs
