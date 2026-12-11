@@ -4,6 +4,8 @@ import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
 import { launchAllows } from '../commercial/launch-entitlements.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
+import { createTonSessionChallenge } from '../commercial/ton-session-challenge.mjs';
+import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
 
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
@@ -58,7 +60,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -119,9 +121,13 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
     const isFinance = pathname === '/api/account/finance';
+    const isTonIssue = pathname === '/api/account/ton/challenge';
+    const isTonVerify = pathname === '/api/account/ton/verify';
+    const isTonProof = isTonIssue || isTonVerify;
+    if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn || isTonProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -149,7 +155,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance) {
+      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof) {
         if (googleSignIn) {
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
@@ -179,6 +185,17 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return signInRequired();
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (isTonProof) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        const input=await readBoundedJson(request,8192);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isTonIssue) {
+          if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
+          return json(200,tonChallenge.issue(data.session.id));
+        }
+        const verified=await tonChallenge.verify(data.session.id,input);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false});
+      }
       if (isFinance) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
@@ -358,6 +375,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled, identityOnly, loadFinance,
+      tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
       proxy: (request, path) => handleAuthProxyRequest({
