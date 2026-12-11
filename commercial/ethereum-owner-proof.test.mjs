@@ -51,3 +51,10 @@ test('recovers the signer of a valid EIP-191 signature',()=>{
  assert.equal(verifyEthereumOwnerProof(expected,message,signature),true);
  assert.equal(verifyEthereumOwnerProof(address,message,signature),false);
 });
+
+test('production challenge accepts only the designated owner address',()=>{
+ const expected='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
+ const api=createEthereumSessionChallenge({expectedAddress:expected});
+ assert.throws(()=>api.issue('session',address));
+ assert.equal(typeof api.issue('session',expected).message,'string');
+});
