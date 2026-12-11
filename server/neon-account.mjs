@@ -8,6 +8,8 @@ import { createTonSessionChallenge } from '../commercial/ton-session-challenge.m
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
 import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-proof.mjs';
 
+import { createWalletRegistry } from './wallet-registry.mjs';
+
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
   ['/api/auth/sign-in/email', 'POST'],
@@ -61,7 +63,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, walletRegistry = null }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -199,7 +201,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           return json(200,tonChallenge.issue(data.session.id));
         }
         const verified=await tonChallenge.verify(data.session.id,input);
-        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false});
+        if(verified && walletRegistry) await walletRegistry.record(user.id,'ton',input.address);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
       if (isEthereumProof) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
@@ -211,14 +214,17 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
         const verified=ethereumChallenge.verify(data.session.id,input);
-        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false});
+        if(verified && walletRegistry) await walletRegistry.record(user.id,'ethereum',input.address);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
       if (isFinance) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
         let ledger={status:'not_connected',totals:[]};
         if(typeof loadFinance==='function'){try{ledger={status:'available',totals:await loadFinance()};}catch{ledger={status:'unavailable',totals:[]};}}
-        return json(200,{mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
+        let ownership=null;
+        if(walletRegistry){try{ownership=await walletRegistry.read(user.id);}catch{ownership=null;}}
+        return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
@@ -392,6 +398,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled, identityOnly, loadFinance,
+      walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
       ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge({expectedAddress:'0x1ce523917948e0e617da385d3c3ba9dd21ceb350'}) : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
