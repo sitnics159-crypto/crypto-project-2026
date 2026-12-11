@@ -123,3 +123,10 @@ byId('load-ton').addEventListener('click',async()=>{
  for(const t of r.incoming??[]){const li=document.createElement('li');li.textContent=t.amount+' USDT · '+t.time+' · '+t.hash;byId('ton-incoming').append(li);}
  }catch{byId('ton-status').textContent='Публичные данные недоступны.';}finally{button.disabled=false;}
 });
+
+// Owner-designated public Ethereum address; not proof of control or payment authority.
+if(location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/'){
+ byId('network').value='ethereum';
+ byId('address').value='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
+ byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
+}
