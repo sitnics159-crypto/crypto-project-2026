@@ -8,7 +8,7 @@ function fixture({enabled=true,user={},session={},authenticated=true}={}){
  const handler=createNeonAccount({origin,assets:new Map(),googleEnabled:true,identityOnly:true,financeOwnerEmail:email,
   proxy:async()=>Response.json(authenticated?{user:{id:'u',email,emailVerified:true,...user},session:{id:'session-a',userId:'u',...session}}:null),
   ethereumChallenge:enabled?{issue:(id,address)=>{calls.push(['issue',id,address]);return{message:'one-time-message',expiresAt:300};},verify:(id,input)=>{calls.push(['verify',id,input]);return input.signature==='valid';}}:null});
- return {calls,request:(path,body={},source=origin)=>handler(new Request(origin+'/api/account/ethereum/'+path,{method:'POST',headers:{origin:source,'content-type':'application/json'},body:JSON.stringify(body)}))};
+ return {calls,handler,request:(path,body={},source=origin)=>handler(new Request(origin+'/api/account/ethereum/'+path,{method:'POST',headers:{origin:source,'content-type':'application/json'},body:JSON.stringify(body)}))};
 }
 const address='0x'+'12'.repeat(20);
 test('owner session receives a one-time challenge and signature-only verification',async()=>{
@@ -28,7 +28,7 @@ test('non-owner, banned, unverified and invalid sessions cannot issue challenges
 test('cross-origin, malformed payload and unsupported method are rejected',async()=>{
  const f=fixture();assert.equal((await f.request('challenge',{address},'https://evil.invalid')).status,403);
  assert.equal((await f.request('challenge',{})).status,400);
- const get=await f.handler?.();assert.equal(get,undefined);
+ const get=await f.handler(new Request(origin+'/api/account/ethereum/challenge',{method:'GET',headers:{origin}}));assert.equal(get.status,405);
 });
 test('signature verification never activates commercial payments',async()=>{
  const f=fixture();const r=await f.request('verify',{address,signature:'invalid'});assert.equal(r.status,403);
