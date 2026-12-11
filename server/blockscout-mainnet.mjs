@@ -174,6 +174,29 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         // Release unused upstream bodies without delaying the error response.
         void response.body.cancel().catch(() => {});
       }
+      if (response.status === 404 && /^\/transactions\/0x[0-9a-f]{64}$/i.test(input.pathname)) {
+        // A gateway index miss may differ from the chain-specific index.
+        if (reserveStart) {
+          if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', {'retry-after':'1'});
+        } else {
+          const time = now();
+          recentRequests = recentRequests.filter(started => time - started < 1000);
+          if (recentRequests.length >= 2) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', {'retry-after':'1'});
+          recentRequests.push(time);
+        }
+        const direct = await fetchUpstream(new URL('https://eth.blockscout.com/api/v2' + input.pathname), {
+          headers:{accept:'application/json'}, redirect:'error', signal
+        });
+        if (!direct.ok) {
+          void direct.body?.cancel().catch(()=>{});
+          if (direct.status === 404) return failure(404, 'Data not found');
+          if (direct.status === 429) return diagnosticFailure('PROVIDER_LIMIT',429,'Provider rate limit reached',{'retry-after':'1'});
+          return diagnosticFailure('PROVIDER_HTTP_FAILURE',502,'Provider request failed');
+        }
+        const payload = await readBoundedJson(direct);
+        if (typeof payload?.hash !== 'string' || payload.hash.toLowerCase() !== input.pathname.split('/').pop().toLowerCase()) return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE',502,'Provider response unavailable');
+        return Response.json(payload,{headers:{'cache-control':'no-store'}});
+      }
       if (response.status === 404) return failure(404, 'Data not found');
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
