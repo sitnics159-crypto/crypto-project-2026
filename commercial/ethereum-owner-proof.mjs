@@ -57,13 +57,13 @@ export function ethereumProofMessage({origin,address,nonce,issuedAt}){
 export function verifyEthereumOwnerProof(address,message,signature){
  try{return /^0x[0-9a-fA-F]{40}$/.test(address)&&recoverAddress(message,signature)===address.toLowerCase();}catch{return false;}
 }
-export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128}={}){
- if(origin!=='https://crypto-project-2026.onrender.com'||!Number.isSafeInteger(limit)||limit<1||limit>1024)throw Error('Invalid challenge configuration');
+export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128,expectedAddress=null}={}){
+ if(origin!=='https://crypto-project-2026.onrender.com'||!Number.isSafeInteger(limit)||limit<1||limit>1024||(expectedAddress!==null&&(typeof expectedAddress!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(expectedAddress))))throw Error('Invalid challenge configuration');
  const pending=new Map();
  const prune=now=>{for(const [id,c] of pending)if(now<c.issuedAt||now-c.issuedAt>300)pending.delete(id);};
  return {
   issue(sessionId,address){
-   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address))throw Error('Invalid session or address');
+   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||(expectedAddress&&address.toLowerCase()!==expectedAddress.toLowerCase()))throw Error('Invalid session or address');
    const now=clock();prune(now);if(pending.size>=limit&&!pending.has(sessionId))throw Error('Challenge capacity');
    const nonce=randomBytes(32).toString('hex'),message=ethereumProofMessage({origin,address,nonce,issuedAt:now});
    pending.set(sessionId,{address:address.toLowerCase(),nonce,message,issuedAt:now});
