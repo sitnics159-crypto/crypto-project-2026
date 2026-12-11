@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createEthereumSessionChallenge,ethereumProofMessage,verifyEthereumOwnerProof} from '../commercial/ethereum-owner-proof.mjs';
+import {createEthereumSessionChallenge,ethereumProofMessage,ethereumKeccak256,verifyEthereumOwnerProof} from '../commercial/ethereum-owner-proof.mjs';
 
 const address='0x'+'12'.repeat(20);
 test('Ethereum proof challenge is session-bound, address-bound, one-use and expires',()=>{
@@ -29,3 +29,5 @@ test('signature verifier fails closed for malformed or invalid signatures',()=>{
  assert.equal(verifyEthereumOwnerProof(address,'message','0x'+'00'.repeat(65)),false);
  assert.equal(verifyEthereumOwnerProof('bad','message','0x'+'00'.repeat(65)),false);
 });
+
+test('Keccak-256 matches the Ethereum empty-input vector',()=>assert.equal(ethereumKeccak256(''),'0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470'));
