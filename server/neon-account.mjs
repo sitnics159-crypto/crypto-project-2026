@@ -6,6 +6,7 @@ import { launchAllows } from '../commercial/launch-entitlements.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 import { createTonSessionChallenge } from '../commercial/ton-session-challenge.mjs';
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
+import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-proof.mjs';
 
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
@@ -60,7 +61,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null }) {
   let active = 0;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
@@ -124,10 +125,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
     const isTonProof = isTonIssue || isTonVerify;
+    const isEthereumIssue = pathname === '/api/account/ethereum/challenge';
+    const isEthereumVerify = pathname === '/api/account/ethereum/verify';
+    const isEthereumProof = isEthereumIssue || isEthereumVerify;
     if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
+    if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn || isTonProof) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn || isTonProof || isEthereumProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -155,7 +160,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof) {
+      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof) {
         if (googleSignIn) {
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
@@ -194,6 +199,18 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           return json(200,tonChallenge.issue(data.session.id));
         }
         const verified=await tonChallenge.verify(data.session.id,input);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false});
+      }
+      if (isEthereumProof) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        const input=await readBoundedJson(request,8192);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isEthereumIssue) {
+          if(Object.keys(input).length!==1||typeof input.address!=='string')return json(400,{error:'invalid_request'});
+          try{return json(200,ethereumChallenge.issue(data.session.id,input.address));}catch{return json(400,{error:'invalid_address'});}
+        }
+        if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
+        const verified=ethereumChallenge.verify(data.session.id,input);
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false});
       }
       if (isFinance) {
@@ -353,7 +370,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   ]);
   assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
-  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs'];
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs'];
   for (const file of walletFiles) {
     let body = await readFile(new URL('../wallet/'+file, import.meta.url));
     const htmlFile = file === 'index.html';
@@ -376,6 +393,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       origin: origin.origin, assets, bindIdentity: productionBind || bindIdentity, startTestCheckout,
       googleEnabled, identityOnly, loadFinance,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
+      ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge() : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
       proxy: (request, path) => handleAuthProxyRequest({
