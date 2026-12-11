@@ -34,6 +34,10 @@ async function issueChallenge() {
 }
 async function verifyProof(wallet) {
   if (verifying || !wallet) return;
+  if (wallet.device?.appName !== 'tonkeeper') {
+    report('Для подтверждения используйте только Tonkeeper.');
+    return;
+  }
   if (wallet.account?.chain !== expectedNetwork) {
     report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
     return;
@@ -91,6 +95,7 @@ async function start() {
         const url = new URL(event.blockedURI);
         if (['https:', 'wss:', 'http:', 'ws:'].includes(url.protocol)) blockedOrigin = url.origin;
       } catch {}
+      if (blockedOrigin === 'https://connect.token.im') return; // Unused wallet bridge remains blocked.
       report('CSP заблокировала соединение: ' + blockedOrigin + '. Передайте только этот адрес разработчику.');
     });
     ui.onStatusChange(wallet => {
@@ -103,7 +108,7 @@ async function start() {
     });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Tonkeeper / TON-кошелёк';
+    button.textContent = 'Подключить Tonkeeper';
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
@@ -114,7 +119,7 @@ async function start() {
         const payload = await issueChallenge();
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
-        await ui.openModal();
+        await ui.openSingleWalletModal('tonkeeper');
       } catch {
         report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
         ui.setConnectRequestParameters(null);
