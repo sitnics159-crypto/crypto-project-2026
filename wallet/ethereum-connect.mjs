@@ -6,7 +6,20 @@ async function post(path,body,fetcher=fetch){
  if(!response.ok||!data)throw Error(data?.error||'wallet_request_failed');
  return data;
 }
-export async function connectEthereumOwner({provider=globalThis.ethereum,fetcher=fetch}={}){
+export async function discoverEthereumProvider(target=globalThis){
+ const providers=new Set();
+ const listener=event=>{const p=event.detail?.provider;if(event.detail?.info?.rdns==='io.metamask'&&typeof p?.request==='function')providers.add(p);};
+ target.addEventListener?.('eip6963:announceProvider',listener);
+ try{
+  if(typeof target.dispatchEvent==='function')target.dispatchEvent(new Event('eip6963:requestProvider'));
+  await new Promise(resolve=>setTimeout(resolve,300));
+ }finally{target.removeEventListener?.('eip6963:announceProvider',listener);}
+ if(providers.size===1)return [...providers][0];
+ if(providers.size>1)throw Error('Multiple MetaMask providers detected');
+ return target.ethereum;
+}
+export async function connectEthereumOwner({provider,fetcher=fetch}={}){
+ provider=provider??await discoverEthereumProvider();
  if(!provider||typeof provider.request!=='function')throw Error('MetaMask or an EIP-1193 wallet is not available');
  const accounts=await provider.request({method:'eth_requestAccounts'});
  if(!Array.isArray(accounts)||accounts.length!==1||!/^0x[0-9a-fA-F]{40}$/.test(accounts[0]))throw Error('Select exactly one Ethereum account');
@@ -21,5 +34,5 @@ export async function connectEthereumOwner({provider=globalThis.ethereum,fetcher
  if(typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature))throw Error('Wallet returned an invalid signature');
  const result=await post('verify',{address,signature},fetcher);
  if(result.verified!==true||result.financialActivation!==false)throw Error('Server did not confirm wallet ownership');
- return {address,verified:true,scope:result.scope};
+ return {address,verified:true,scope:result.scope,persisted:result.persisted===true};
 }
