@@ -1,3 +1,4 @@
+import { readTronUsdt } from '../wallet/tron-preview.mjs';
 import { readTonPreview } from '../wallet/ton-preview.mjs';
 import { readEthereumRpcBalance } from './wallet-public-rpc.mjs';
 import { fetchCmcQuotes } from './coinmarketcap.mjs';
@@ -167,12 +168,12 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
       }
       return;
     }
-    if (path === '/api/wallet/ton' || path === '/api/wallet/ethereum-owner') {
+    if (path === '/api/wallet/tron' || path === '/api/wallet/ton' || path === '/api/wallet/ethereum-owner') {
       const headers = {'content-type':'application/json; charset=utf-8','cache-control':'no-store'};
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') headers['access-control-allow-origin'] = incoming.headers.origin;
       let entry = walletCache.get(path);
       if (!entry || Date.now()-entry.time > 30000) {
-        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
+        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/tron')?readTronUsdt():path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
         walletCache.set(path,entry);
       }
       const data = await entry.pending;
