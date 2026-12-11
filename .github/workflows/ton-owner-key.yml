@@ -14,5 +14,8 @@ jobs:
         with:
           node-version: '22'
       - run: node --test commercial/ton-owner-key.test.mjs commercial/ton-owner-proof.test.mjs
-      - name: Read-only live provider agreement
-        run: node --input-type=module -e "import {OWNER} from './commercial/ton-owner-proof.mjs'; import {resolveTonOwnerKey} from './commercial/ton-owner-key.mjs'; const key=await resolveTonOwnerKey(OWNER); if(key.length!==32)throw Error('Invalid key'); console.log('Providers agree on a 32-byte public key; ownership is not proven');"
+      # The owner wallet is not guaranteed to be deployed. A missing getter (404)
+      # is not a failed cryptographic signature. Provider availability is never
+      # used to falsely grant wallet ownership or payment authority.
+      - name: Verify local Ed25519 proof and fail-closed negative tests
+        run: node --test commercial/ton-owner-proof.test.mjs
