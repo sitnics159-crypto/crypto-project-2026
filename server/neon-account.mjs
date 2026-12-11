@@ -307,14 +307,13 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   const isProductionOrigin = origin.origin === productionOrigin;
   const isSandboxOrigin = origin.origin === sandboxOrigin;
   if (!isProductionOrigin && !isSandboxOrigin) throw new Error('Unsupported account origin');
-  // Each Render service has its own Neon Auth issuer, database and cookie secret.
+  // Each Render service has its own environment namespace. Production and
+  // the dedicated auth-sandbox service use the same variable names but
+  // independent values, databases, issuers and cookie secrets.
   // Never route a production session into the Stripe test identity or checkout worker.
-  const authValue = isSandboxOrigin ? env.NEON_SANDBOX_AUTH_BASE_URL : env.NEON_AUTH_BASE_URL;
-  const databaseValue = isSandboxOrigin ? env.COMMERCIAL_SANDBOX_ACCOUNT_DATABASE_URL : env.COMMERCIAL_ACCOUNT_DATABASE_URL;
-  const cookieSecret = isSandboxOrigin ? env.NEON_SANDBOX_AUTH_COOKIE_SECRET : env.NEON_AUTH_COOKIE_SECRET;
-  if (typeof authValue !== 'string' || typeof databaseValue !== 'string') throw new Error('Missing isolated account configuration');
-  const auth = new URL(authValue);
-  const database = new URL(databaseValue);
+  const auth = new URL(env.NEON_AUTH_BASE_URL);
+  const database = new URL(env.COMMERCIAL_ACCOUNT_DATABASE_URL);
+  const cookieSecret = env.NEON_AUTH_COOKIE_SECRET;
   if (isSandboxOrigin && auth.href !== 'https://ep-winter-wind-bgurmbsv.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Sandbox Auth issuer');
   if (isProductionOrigin && auth.href !== 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Production Auth issuer');
   if (origin.origin !== env.COMMERCIAL_ACCOUNT_ORIGIN ||
@@ -377,13 +376,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       console.warn('Production identity startup: blocked');
     }
   }
-  const readinessEnv = isSandboxOrigin ? {
-    ...env,
-    NEON_AUTH_BASE_URL: auth.href,
-    COMMERCIAL_ACCOUNT_DATABASE_URL: database.href,
-    NEON_AUTH_COOKIE_SECRET: cookieSecret
-  } : env;
-  console.log(JSON.stringify(accountReadiness(readinessEnv,{webhookReady,identityReady:isSandboxOrigin && typeof bindIdentity==='function',checkoutReady:isSandboxOrigin && typeof startTestCheckout==='function'})));
+  console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:isSandboxOrigin && typeof bindIdentity==='function',checkoutReady:isSandboxOrigin && typeof startTestCheckout==='function'})));
   const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
   const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
   const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
