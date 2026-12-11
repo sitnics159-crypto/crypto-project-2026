@@ -1,0 +1,18 @@
+name: TON owner key resolution
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-owner-key.test.mjs commercial/ton-owner-proof.test.mjs
+      - name: Read-only live provider agreement
+        run: node --input-type=module -e "import {OWNER} from './commercial/ton-owner-proof.mjs'; import {resolveTonOwnerKey} from './commercial/ton-owner-key.mjs'; const key=await resolveTonOwnerKey(OWNER); if(key.length!==32)throw Error('Invalid key'); console.log('Providers agree on a 32-byte public key; ownership is not proven');"
