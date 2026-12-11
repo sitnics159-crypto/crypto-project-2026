@@ -68,6 +68,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     if (!route) return failure(404, 'Unknown Mainnet operation');
     const tokenPage = input.pathname.endsWith('/token-balances');
     const transferPage = input.pathname.endsWith('/token-transfers');
+    const addressPage = /^\/addresses\/0x[0-9a-f]{40}$/i.test(input.pathname);
     const upstream = new URL(upstreamBase + (tokenPage ? input.pathname.replace(/\/token-balances$/, '/tokens') : input.pathname));
 
     for (const [name, value] of input.searchParams) {
@@ -99,7 +100,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
 
     // Token balances and transfers may use a second fixed, credential-free endpoint.
     // Each attempt consumes the same shared quota as an ordinary request.
-    if (tokenPage || transferPage) {
+    if (tokenPage || transferPage || addressPage) {
       const direct = new URL('https://eth.blockscout.com/api/v2' + upstream.pathname.slice('/1/api/v2'.length));
       for (const [name, value] of upstream.searchParams) {
         if (name !== 'apikey') direct.searchParams.set(name, value);
@@ -136,9 +137,11 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
             throw new Error('Provider HTTP failure');
           }
           const payload = await readBoundedJson(response);
-          if (!Array.isArray(payload?.items) || !Object.hasOwn(payload,'next_page_params') || (payload.next_page_params !== null && (typeof payload.next_page_params !== 'object' || Array.isArray(payload.next_page_params)))) throw new Error('Invalid token page');
+          if (addressPage) {
+            if (typeof payload?.hash !== 'string' || payload.hash.toLowerCase() !== input.pathname.split('/').pop().toLowerCase()) throw new Error('Invalid address response');
+          } else if (!Array.isArray(payload?.items) || !Object.hasOwn(payload,'next_page_params') || (payload.next_page_params !== null && (typeof payload.next_page_params !== 'object' || Array.isArray(payload.next_page_params)))) throw new Error('Invalid token page');
           signal.throwIfAborted();
-          if (index) try { console.info(JSON.stringify({event:'mainnet_token_fallback_success',operation:transferPage?'transfers':'balances'})); } catch {}
+          if (index) try { console.info(JSON.stringify({event:'mainnet_token_fallback_success',operation:addressPage?'address':transferPage?'transfers':'balances'})); } catch {}
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
         } catch {
           try { console.warn(JSON.stringify({event:'mainnet_token_attempt_failure',source:index?'direct':'gateway',reason:request.signal.aborted?'REQUEST_CANCELLED':deadline.aborted?'PROVIDER_TIMEOUT':'PROVIDER_RESPONSE_UNAVAILABLE'})); } catch {}
