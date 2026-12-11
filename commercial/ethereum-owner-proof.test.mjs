@@ -21,7 +21,7 @@ test('challenge rejects non-mainnet origin, malformed addresses and oversized se
 });
 test('proof message has a deterministic strict format',()=>{
  const input={origin:'https://crypto-project-2026.onrender.com',address,nonce:'ab'.repeat(32),issuedAt:123};
- assert.equal(ethereumProofMessage(input),'Crypto Project 2026 wallet ownership proof\nOrigin: https://crypto-project-2026.onrender.com\nAddress: '+address+'\nNonce: '+'ab'.repeat(32)+'\nIssued At: 123');
+ assert.equal(ethereumProofMessage(input),'Crypto Project 2026 wallet ownership proof\nOrigin: https://crypto-project-2026.onrender.com\nChain ID: 1\nAddress: '+address+'\nNonce: '+'ab'.repeat(32)+'\nIssued At: 123');
  assert.throws(()=>ethereumProofMessage({...input,origin:'https://evil.invalid'}));
 });
 test('signature verifier fails closed for malformed or invalid signatures',()=>{
