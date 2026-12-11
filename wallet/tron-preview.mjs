@@ -1,5 +1,5 @@
 // Read-only TRON adapter; no Ethereum dependencies or ledger writes.
-export const OWNER = 'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E';
+export const OWNER = 'TN3EZbMdEtQ6MYTckofZz5cgmTDcdJM3Fa';
 export const USDT = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 export async function readTronUsdt(fetcher = fetch) {
   const url = 'https://api.trongrid.io/v1/accounts/' + OWNER;
