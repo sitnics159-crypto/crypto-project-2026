@@ -1,0 +1,43 @@
+name: Live invoice SQL regression
+on:
+  pull_request:
+    paths:
+      - 'commercial/live-invoice-*.sql'
+      - '.github/workflows/live-invoice-sql.yml'
+permissions:
+  contents: read
+jobs:
+  settlement:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: disposable
+          POSTGRES_DB: settlement_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: disposable
+      PGDATABASE: settlement_test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install isolated fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 -f commercial/migrations/001_initial.sql
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE SCHEMA commercial_receipts;
+          CREATE TABLE commercial_receipts.inbox(receipt_key text PRIMARY KEY,channel text NOT NULL,currency text NOT NULL,amount numeric(36,0) NOT NULL CHECK(amount>0));
+          CREATE TABLE commercial_receipts.eth_credits(receipt_key text PRIMARY KEY REFERENCES commercial_receipts.inbox,amount numeric(36,0) NOT NULL CHECK(amount>0));
+          CREATE TABLE commercial_receipts.ton_canonical_credits(message_hash text PRIMARY KEY,receipt_key text UNIQUE REFERENCES commercial_receipts.inbox,recipient_transaction_hash text UNIQUE NOT NULL,amount numeric(36,0) NOT NULL CHECK(amount>0));
+          CREATE SCHEMA owner_finance;
+          CREATE TABLE owner_finance.receipts(channel text,external_id text,currency text,amount_atomic numeric(36,0),decimals smallint,recipient text,received_at timestamptz,verified_at timestamptz,evidence_ref text,purpose text,UNIQUE(channel,external_id));
+          SQL
+      - name: Test settlement
+        run: |
+          psql -v ON_ERROR_STOP=1 -f commercial/live-invoice-binding.sql
+          psql -v ON_ERROR_STOP=1 -f commercial/live-invoice-activation.sql
+          psql -v ON_ERROR_STOP=1 -f commercial/live-invoice-activation-test.sql
