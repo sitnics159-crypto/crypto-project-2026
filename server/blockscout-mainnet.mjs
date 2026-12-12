@@ -92,12 +92,6 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   if(typeof latest!=='string'||!/^0x[0-9a-f]{1,16}$/i.test(latest))throw Error('Invalid block');
   const latestNumber=BigInt(latest),fromNumber=latestNumber>20000n?latestNumber-20000n:0n;
   const fromBlock='0x'+fromNumber.toString(16),toBlock='0x'+latestNumber.toString(16);
-  const delay=()=>new Promise((resolve,reject)=>{
-    if(signal.aborted)return reject(signal.reason);
-    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
-    signal.addEventListener('abort',abort,{once:true});
-  });
   const items=[],seen=new Set();
   for(const [symbol,contract,decimals] of contracts){
     for(const position of [1,2]){
