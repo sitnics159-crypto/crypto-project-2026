@@ -138,6 +138,21 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
 const ownerConnect=byId('ethereum-owner-connect');
 if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'){
  const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
+ const sync=document.createElement('p');sync.setAttribute('aria-live','polite');
+ message.after(sync);
+ const refreshOwnership=async()=>{
+  try{
+   const response=await fetch('/api/account/finance',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(!response.ok)throw Error('Registry unavailable');
+   const data=await response.json();
+   if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
+   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
+   sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
+  }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';}
+ };
+ void refreshOwnership();
+ window.addEventListener('focus',()=>void refreshOwnership());
+ const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Обновить единый реестр';refresh.addEventListener('click',()=>void refreshOwnership());sync.after(refresh);
  const choices=document.createElement('div');
  choices.setAttribute('role','group');choices.setAttribute('aria-label','Доступные Ethereum-кошельки');
  button.after(choices);
@@ -196,6 +211,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
     onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href',uri);openWallet.hidden=false;}message.textContent='Откройте приложение кошелька или скопируйте ссылку подключения.';},
     onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
+   void refreshOwnership();
    finish(current,'Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.');
   }catch{finish(current,'WalletConnect: подключение или подтверждение не выполнено. Повторите попытку.');}
   finally{finish(current);}
@@ -205,6 +221,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   button.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
   try{
    const result=await connectEthereumOwner({provider:wallet.provider});
+   void refreshOwnership();
    message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
   }catch(error){
    message.textContent=error?.code===4001?'Подписание отменено в кошельке.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';
