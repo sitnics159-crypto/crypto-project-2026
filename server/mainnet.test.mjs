@@ -162,3 +162,33 @@ test('independent ERC-20 transfer RPC fallback rejects a wrong chain',async()=>{
  const response=await h(new Request('http://localhost/addresses/'+address+'/token-transfers'));
  assert.equal(response.status,502);
 });
+
+test('Mainnet address balance falls back to validated latest Ethereum RPC data',{timeout:10000},async()=>{
+ const address='0x'+'a'.repeat(40);let calls=0,quota=0;
+ const balance=1234567890123456789n;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>{quota++;return true;},
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async(url,options)=>{
+   calls++;assert.equal(url.origin,'https://ethereum-rpc.publicnode.com');assert.equal(options.redirect,'error');
+   const p=JSON.parse(options.body);let result;
+   if(p.method==='eth_chainId')result='0x1';
+   else if(p.method==='eth_blockNumber')result='0x123';
+   else {assert.equal(p.method,'eth_getBalance');assert.deepEqual(p.params,[address,'latest']);result='0x'+balance.toString(16);}
+   return Response.json({jsonrpc:'2.0',id:p.id,result});
+  }});
+ const response=await h(new Request('http://localhost/addresses/'+address));
+ assert.equal(response.status,200);const payload=await response.json();
+ assert.equal(payload.hash,address);assert.equal(payload.coin_balance,balance.toString());
+ assert.equal(payload.block_number_balance_updated_at,291);
+ assert.equal(payload.source,'ethereum-rpc');assert.equal(payload.incomplete,true);
+ assert.equal(calls,3);assert.equal(quota,2);
+});
+test('Mainnet address RPC fallback rejects a wrong chain',async()=>{
+ const address='0x'+'a'.repeat(40);
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>true,
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async(_url,options)=>{const p=JSON.parse(options.body);return Response.json({jsonrpc:'2.0',id:p.id,result:'0x5'});}
+ });
+ const response=await h(new Request('http://localhost/addresses/'+address));
+ assert.equal(response.status,502);
+});
