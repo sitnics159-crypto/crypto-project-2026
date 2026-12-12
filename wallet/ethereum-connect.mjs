@@ -8,19 +8,19 @@ async function post(path,body,fetcher=fetch){
 }
 export async function discoverEthereumProvider(target=globalThis){
  const providers=new Set();
- const listener=event=>{const p=event.detail?.provider;if(event.detail?.info?.rdns==='io.metamask'&&typeof p?.request==='function')providers.add(p);};
+ const listener=event=>{const p=event.detail?.provider;if(event.detail?.info?.rdns!=='io.metamask'&&p?.isMetaMask!==true&&typeof p?.request==='function')providers.add(p);};
  target.addEventListener?.('eip6963:announceProvider',listener);
  try{
   if(typeof target.dispatchEvent==='function')target.dispatchEvent(new Event('eip6963:requestProvider'));
   await new Promise(resolve=>setTimeout(resolve,300));
  }finally{target.removeEventListener?.('eip6963:announceProvider',listener);}
  if(providers.size===1)return [...providers][0];
- if(providers.size>1)throw Error('Multiple MetaMask providers detected');
- return target.ethereum;
+ if(providers.size>1)throw Error('Multiple Ethereum providers detected; select one wallet in the browser');
+ return target.ethereum?.isMetaMask === true ? undefined : target.ethereum;
 }
 export async function connectEthereumOwner({provider,fetcher=fetch}={}){
  provider=provider??await discoverEthereumProvider();
- if(!provider||typeof provider.request!=='function')throw Error('MetaMask or an EIP-1193 wallet is not available');
+ if(!provider||typeof provider.request!=='function')throw Error('A compatible non-MetaMask EIP-1193 wallet is not available');
  const accounts=await provider.request({method:'eth_requestAccounts'});
  if(!Array.isArray(accounts)||accounts.length!==1||!/^0x[0-9a-fA-F]{40}$/.test(accounts[0]))throw Error('Select exactly one Ethereum account');
  const chain=await provider.request({method:'eth_chainId'});
