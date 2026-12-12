@@ -157,21 +157,40 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   try{await navigator.clipboard.writeText(uriField.value);message.textContent='Ссылка скопирована. Вставьте её в ваш кошелёк.';}
   catch{uriField.focus();uriField.select();message.textContent='Скопируйте выделенную ссылку вручную.';}
  });
- button.before(external,pairing,qr);
+ const cancel=document.createElement('button');
+ cancel.type='button';cancel.textContent='Отменить подключение';cancel.hidden=true;
+ let attempt=null;
+ const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';};
+ function finish(current,status){
+  if(attempt!==current)return;
+  attempt=null;clearTimeout(current.timer);clearQr();cancel.hidden=true;
+  button.disabled=false;external.disabled=false;
+  if(status)message.textContent=status;
+ }
+ function stop(status){
+  const current=attempt;if(!current)return;
+  current.controller.abort();finish(current,status);
+ }
+ cancel.addEventListener('click',()=>stop('Подключение отменено. Можно повторить без перезагрузки.'));
+ button.before(external,cancel,pairing,qr);
  external.addEventListener('click',async()=>{
-  if(button.disabled||external.disabled)return;
-  button.disabled=true;external.disabled=true;choices.replaceChildren();
-  const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';};
+  if(button.disabled||external.disabled||attempt)return;
+  const current={controller:new AbortController(),timer:null};
+  attempt=current;
+  button.disabled=true;external.disabled=true;cancel.hidden=false;choices.replaceChildren();
+  current.timer=setTimeout(()=>{if(attempt===current)stop('Время ожидания истекло. Начните новое подключение.');},120000);
   try{
    message.textContent='Подготовка WalletConnect…';
    const {startWalletConnect}=await import('/account/wallet/walletconnect-bundle.mjs');
+   if(attempt!==current)return;
    const result=await startWalletConnect({
-    canvas:qr,onUri:(uri)=>{if(typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;message.textContent='Скопируйте ссылку подключения в Ethereum-кошелёк. Камера не нужна при поддержке ручного ввода.';},
-    onPaired:()=>{clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
+    canvas:qr,signal:current.controller.signal,
+    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;message.textContent='Скопируйте ссылку подключения в Ethereum-кошелёк.';},
+    onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
-   message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
-  }catch{message.textContent='WalletConnect: подключение или подтверждение не выполнено. Повторите попытку.';}
-  finally{clearQr();button.disabled=false;external.disabled=false;}
+   finish(current,'Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.');
+  }catch{finish(current,'WalletConnect: подключение или подтверждение не выполнено. Повторите попытку.');}
+  finally{finish(current);}
  });
 
  async function sign(wallet){
