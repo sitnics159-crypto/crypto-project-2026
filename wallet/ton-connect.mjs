@@ -110,9 +110,15 @@ async function start() {
     button.type = 'button';
     button.textContent = 'Подключить Tonkeeper';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    let pendingUntil = 0;
     button.addEventListener('click', async () => {
+      const existing = mount.querySelector('a');
+      if (existing && Date.now() < pendingUntil && !ui.connected) {
+        report('Запрос подписи уже создан. Откройте существующую ссылку Tonkeeper, не создавая новый запрос.');
+        return;
+      }
       button.disabled = true;
-      mount.querySelector('a')?.remove();
+      existing?.remove();
       try {
         await ui.connectionRestored;
         if (ui.connected) await ui.disconnect();
@@ -140,6 +146,7 @@ async function start() {
           handoff.href = mobile ? url.href : 'tonkeeper-pro-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
+          pendingUntil = Date.now() + 60000;
           report('Нажмите ссылку для открытия Keeper. Подтвердите только подпись, без перевода.');
         }
       } catch {
