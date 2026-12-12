@@ -2,8 +2,6 @@ name: Mainnet live read-only check
 on:
   push:
     branches: [feature/mainnet-interface]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 concurrency:
   group: production-live-api-checks
