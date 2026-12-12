@@ -150,8 +150,16 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const pairing=document.createElement('div');pairing.hidden=true;
  const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
  const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
- const hint=document.createElement('p');hint.textContent='Откройте WalletConnect в вашем Ethereum-кошельке и вставьте ссылку, если кошелёк поддерживает ручной ввод. Не отправляйте ссылку в чат или другим людям.';
- pairing.append(copy,uriField,hint);
+ const openWallet=document.createElement('a');
+ openWallet.textContent='Открыть приложение кошелька';
+ openWallet.hidden=true;openWallet.rel='noreferrer noopener';
+ openWallet.referrerPolicy='no-referrer';
+ const hint=document.createElement('p');hint.textContent='Откройте приложение на этом устройстве. Если система не поддерживает прямой переход, используйте ручной ввод в совместимом Ethereum-кошельке. Не отправляйте ссылку другим людям.';
+ pairing.append(openWallet,copy,uriField,hint);
+ openWallet.addEventListener('click',event=>{
+  if(!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
+  else message.textContent='Откройте совместимый Ethereum-кошелёк в системном диалоге. Если он не появился, прямой переход не поддерживается этим устройством.';
+ });
  copy.addEventListener('click',async()=>{
   if(pairing.hidden||!uriField.value)return;
   try{await navigator.clipboard.writeText(uriField.value);message.textContent='Ссылка скопирована. Вставьте её в ваш кошелёк.';}
@@ -160,7 +168,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const cancel=document.createElement('button');
  cancel.type='button';cancel.textContent='Отменить подключение';cancel.hidden=true;
  let attempt=null;
- const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';};
+ const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';openWallet.hidden=true;openWallet.removeAttribute('href');};
  function finish(current,status){
   if(attempt!==current)return;
   attempt=null;clearTimeout(current.timer);clearQr();cancel.hidden=true;
@@ -185,7 +193,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(attempt!==current)return;
    const result=await startWalletConnect({
     canvas:qr,signal:current.controller.signal,
-    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;message.textContent='Скопируйте ссылку подключения в Ethereum-кошелёк.';},
+    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href',uri);openWallet.hidden=false;}message.textContent='Откройте приложение кошелька или скопируйте ссылку подключения.';},
     onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
    finish(current,'Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.');
