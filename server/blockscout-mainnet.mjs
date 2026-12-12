@@ -37,12 +37,6 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
   // upstream cost bounded; each HTTP request uses the existing quota.
   if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
   // One request per second avoids exhausting the local two-request window.
-  const delay=()=>new Promise((resolve,reject)=>{
-    if(signal.aborted)return reject(signal.reason);
-    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
-    signal.addEventListener('abort',abort,{once:true});
-  });
   await delay();
   const block=await rpc('eth_blockNumber',[]);
   if(!/^0x[0-9a-f]{1,16}$/i.test(block))throw Error('Invalid block');
@@ -73,9 +67,19 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   const transferTopic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
   const addressTopic='0x'+address.slice(2).toLowerCase().padStart(64,'0');
   let id=0;
+  const delay=(ms)=>new Promise((resolve,reject)=>{
+    if(signal.aborted)return reject(signal.reason);
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+  // Count the whole bounded history scan as one user request; pace RPC calls
+  // separately so the service's two-starts/second guard is not consumed per log.
+  await delay(1100);
+  if(!await reserve())throw Error('Quota unavailable');
   async function rpc(method,params) {
     signal.throwIfAborted();
-    if(!await reserve())throw Error('Quota unavailable');
+    if(id>0)await delay(550);
     const requestId=++id;
     const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
     if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
@@ -97,7 +101,6 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   const items=[],seen=new Set();
   for(const [symbol,contract,decimals] of contracts){
     for(const position of [1,2]){
-      await delay();
       const topics=[transferTopic,null,null];topics[position]=addressTopic;
       const logs=await rpc('eth_getLogs',[{address:contract,fromBlock,toBlock,topics}]);
       if(!Array.isArray(logs)||logs.length>2000)throw Error('Invalid log page');
