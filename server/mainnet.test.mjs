@@ -125,3 +125,40 @@ test('independent RPC fallback returns exact curated balances with explicit inco
  const r=await h(new Request('http://localhost/addresses/'+address+'/token-balances'));
  assert.equal(r.status,200);const p=await r.json();assert.equal(p.incomplete,true);assert.equal(p.source,'ethereum-rpc');assert.equal(p.block,'291');assert.equal(p.items.length,1);assert.equal(p.items[0].value,'1234567890123456789');assert.equal(p.items[0].token.symbol,'UNI');assert.equal(calls,6);assert.equal(quota,8);
 });
+
+test('independent RPC fallback returns validated ERC-20 transfer history with explicit partial coverage',{timeout:15000},async()=>{
+ const address='0x'+'d'.repeat(40),token='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+ const from='0x'+'1'.repeat(40),topic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+ const word=x=>'0x'+x.slice(2).padStart(64,'0'),addressTopic=word(address);
+ let rpcCalls=0,quota=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>{quota++;return true;},
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async(_url,options)=>{
+   rpcCalls++;const p=JSON.parse(options.body);let result;
+   if(p.method==='eth_chainId')result='0x1';
+   else if(p.method==='eth_blockNumber')result='0x123456';
+   else if(p.method==='eth_getLogs'){
+    assert.equal(p.params[0].fromBlock,'0x'+(BigInt('0x123456')-9000n).toString(16));assert.equal(p.params[0].toBlock,'0x123456');
+    const incoming=p.params[0].topics[2]===addressTopic;
+    result=p.params[0].address===token&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x'+'1312d0'.padStart(64,'0'),transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
+   }else throw new Error('Unexpected RPC method');
+   return Response.json({jsonrpc:'2.0',id:p.id,result});
+  }});
+ const response=await h(new Request('http://localhost/addresses/'+address+'/token-transfers'));
+ assert.equal(response.status,200);const payload=await response.json();
+ assert.equal(payload.source,'ethereum-rpc');assert.equal(payload.incomplete,true);
+ assert.equal(payload.coverage,'curated-contracts-recent-9000-blocks');
+ assert.equal(payload.items.length,1);assert.equal(payload.items[0].transaction_hash,'0x'+'a'.repeat(64));
+ assert.equal(payload.items[0].from.hash,from);assert.equal(payload.items[0].to.hash,address);
+ assert.equal(payload.items[0].total.value,'1250000');assert.equal(payload.items[0].token.symbol,'USDC');
+ assert.equal(rpcCalls,10);assert.equal(quota,3);
+});
+test('independent ERC-20 transfer RPC fallback rejects a wrong chain',async()=>{
+ const address='0x'+'d'.repeat(40);
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>true,
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async(_url,options)=>{const p=JSON.parse(options.body);return Response.json({jsonrpc:'2.0',id:p.id,result:p.method==='eth_chainId'?'0x5':'0x123456'});}
+ });
+ const response=await h(new Request('http://localhost/addresses/'+address+'/token-transfers'));
+ assert.equal(response.status,502);
+});

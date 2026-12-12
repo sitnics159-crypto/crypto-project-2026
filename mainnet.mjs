@@ -14,7 +14,7 @@ function refreshTransfers(s){
  const items=s.isAddress?selectedTransfers(s):s.items;
  $('transfers').replaceChildren();renderTransfers(items);
  $('csv').disabled=!s.isAddress||!items.length;
- $('transfer-count').textContent=(language.value==='ru'?'Показано / загружено: ':'Shown / loaded: ')+items.length+' / '+s.items.length;
+ $('transfer-count').textContent=(language.value==='ru'?'Показано / загружено: ':'Shown / loaded: ')+items.length+' / '+s.items.length+(s.incomplete?(language.value==='ru'?' · Неполная выборка: Ethereum RPC, 4 токена, последние 20 000 блоков':' · Partial sample: Ethereum RPC, 4 tokens, latest 20,000 blocks'):'');
 }
 $('transfer-filter').addEventListener('change',()=>{if(state?.isAddress){clearReport();refreshTransfers(state)}});
 function csvCell(value){let v=String(value??'');if(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}
@@ -38,6 +38,9 @@ async function page(s){
  if(state!==s)return;
  if(!Array.isArray(data.items)||data.items.some(t=>!t||typeof t!=='object'||Array.isArray(t)))throw Error('Incomplete transfers');
  const next=cursor(data.next_page_params);
+ s.source=data.source==='ethereum-rpc'?'Ethereum JSON-RPC (PublicNode)':'Blockscout';
+ s.incomplete=data.incomplete===true;
+ s.coverage=typeof data.coverage==='string'?data.coverage:null;
  if(next&&(next===p||s.seenPages.has(next)))throw Error('Repeated pagination cursor');
  const transferKey=t=>{
   const h=t.transaction_hash,i=t.log_index;
@@ -51,7 +54,7 @@ async function page(s){
 }
 $('lookup').addEventListener('submit',async e=>{e.preventDefault();controller?.abort();controller=new AbortController();const signal=controller.signal,g=++generation,q=$('query').value.trim();state=null;$('transfer-count').textContent='';$('transfer-controls').hidden=true;$('transfer-filter').value='all';$('csv').disabled=true;clearReport();$('details').hidden=true;$('transfers').replaceChildren();$('more').hidden=true;$('more').disabled=false;$('report').disabled=true;if(!addr.test(q)&&!hash.test(q)){$('status').textContent='Invalid address or transaction hash';return}const isAddress=addr.test(q),path=(isAddress?'addresses/':'transactions/')+q; $('status').textContent='Loading…';try{const d=await get(path,signal);if(g!==generation)return;if(d.hash?.toLowerCase()!==q.toLowerCase())throw Error('Unexpected response');$('summary').textContent=isAddress?['Address: '+d.hash,'Balance: '+eth(d.coin_balance),'Block: '+(d.block_number_balance_updated_at??'—')].join('\n'):['Transaction: '+d.hash,'Status: '+(d.status??'—'),'From: '+(d.from?.hash??'—'),'To: '+(d.to?.hash??'—'),'Value: '+eth(d.value),'Fee: '+eth(d.fee?.value),'Block: '+(d.block_number??'—'),'Time: '+(d.timestamp??'—')].join('\n');$('explorer').href='https://eth.blockscout.com/'+(isAddress?'address/':'tx/')+q;$('details').hidden=false;const s={path,items:[],next:null,seenPages:new Set(),pageError:false,signal,q,isAddress};state=s;$('transfer-controls').hidden=!isAddress;await page(s);if(state!==s)return;$('report').disabled=!isAddress;$('status').textContent='OK — Ethereum Mainnet'}catch(err){if(g===generation)$('status').textContent='Request failed: '+err.message}});
 $('more').addEventListener('click',async()=>{const s=state;if(!s?.next)return;clearReport();$('more').disabled=true;$('report').disabled=true;try{await page(s);if(state===s){$('report').disabled=!s.isAddress;$('status').textContent='OK — Ethereum Mainnet'}}catch(e){if(state===s){s.pageError=true;$('status').textContent='Request failed: '+e.message;$('report').disabled=!s.isAddress}}finally{if(state===s)$('more').disabled=false}});
-$('report').addEventListener('click',()=>{const s=state;if(!s?.isAddress)return;const r=createReportSnapshot({address:s.q,transfers:s.items,filter:$('transfer-filter').value,hasMore:!!s.next,loading:false,error:'',generatedAt:new Date().toISOString(),network:'Ethereum Mainnet'});if(!r)return;$('report-text').textContent=['Ethereum Mainnet — real public blockchain data','Source: Blockscout','Address: '+r.address,'UTC: '+r.generatedAt,'Filter: '+r.filter,'Shown: '+selectedTransfers(s).length,...Object.entries(r.summary).map(([k,v])=>k+': '+v),'More pages: '+r.hasMore,...(s.pageError?['Warning: pagination failed; report is incomplete.']:[]),'Loaded records only; not financial advice.'].join('\n');$('report-panel').hidden=false});$('print').onclick=()=>window.print();
+$('report').addEventListener('click',()=>{const s=state;if(!s?.isAddress)return;const r=createReportSnapshot({address:s.q,transfers:s.items,filter:$('transfer-filter').value,hasMore:!!s.next,loading:false,error:'',generatedAt:new Date().toISOString(),network:'Ethereum Mainnet'});if(!r)return;$('report-text').textContent=['Ethereum Mainnet — real public blockchain data','Source: '+(s.source||'Blockscout'),'Coverage: '+(s.coverage||'indexed provider records'),'Incomplete: '+(s.incomplete?'yes':'no'),'Address: '+r.address,'UTC: '+r.generatedAt,'Filter: '+r.filter,'Shown: '+selectedTransfers(s).length,...Object.entries(r.summary).map(([k,v])=>k+': '+v),'More pages: '+r.hasMore,...(s.pageError?['Warning: pagination failed; report is incomplete.']:[]),'Loaded records only; not financial advice.'].join('\n');$('report-panel').hidden=false});$('print').onclick=()=>window.print();
 
 const language=$('language');
 const translations={

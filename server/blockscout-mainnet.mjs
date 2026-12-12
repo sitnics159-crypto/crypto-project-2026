@@ -13,6 +13,19 @@ function diagnosticFailure(reason, ...args) {
 }
 
 
+// Abort-aware pacing shared by both RPC fallback paths.
+function delay(signal, ms = 1050) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', abort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', abort, { once: true });
+  });
+}
+
 // Bounded read-only fallback: curated contracts only, never a complete inventory.
 async function rpcTokenPage(address, fetchRpc, signal, reserve) {
   const endpoint = new URL('https://ethereum-rpc.publicnode.com');
@@ -23,6 +36,12 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
     ['USDT','0xdac17f958d2ee523a2206206994597c13d831ec7',6]
   ];
   let id=0;
+  const delay=()=>new Promise((resolve,reject)=>{
+    if(signal.aborted)return reject(signal.reason);
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
+    signal.addEventListener('abort',abort,{once:true});
+  });
   async function rpc(method,params) {
     signal.throwIfAborted();
     if (!await reserve()) throw Error('Quota unavailable');
@@ -37,25 +56,93 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
   // upstream cost bounded; each HTTP request uses the existing quota.
   if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
   // One request per second avoids exhausting the local two-request window.
-  const delay=()=>new Promise((resolve,reject)=>{
-    if(signal.aborted)return reject(signal.reason);
-    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
-    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
-    signal.addEventListener('abort',abort,{once:true});
-  });
-  await delay();
+  await delay(signal);
   const block=await rpc('eth_blockNumber',[]);
   if(!/^0x[0-9a-f]{1,16}$/i.test(block))throw Error('Invalid block');
   const items=[];
   const data='0x70a08231'+address.slice(2).toLowerCase().padStart(64,'0');
   for(const [symbol,to,decimals] of contracts){
-    await delay();
+    await delay(signal);
     const raw=await rpc('eth_call',[{to,data},block]);
     if(!/^0x[0-9a-f]{64}$/i.test(raw))throw Error('Invalid balance');
     if(BigInt(raw)>0n)items.push({token:{type:'ERC-20',address_hash:to,symbol,decimals},value:BigInt(raw).toString()});
   }
   signal.throwIfAborted();
   return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',block:BigInt(block).toString()};
+}
+
+ 
+// Independent, explicitly partial ERC-20 transfer history from Ethereum JSON-RPC.
+// RPC logs are chain data, not an indexed full-history service: coverage is limited
+// to the curated contracts and recent block window and is always labelled incomplete.
+async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
+  const endpoint = new URL('https://ethereum-rpc.publicnode.com');
+  const contracts = [
+    ['UNI','0x1f9840a85d5af5bf1d1762f925bdaddc4201f984',18],
+    ['WETH','0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',18],
+    ['USDC','0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',6],
+    ['USDT','0xdac17f958d2ee523a2206206994597c13d831ec7',6]
+  ];
+  const transferTopic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+  const addressTopic='0x'+address.slice(2).toLowerCase().padStart(64,'0');
+  let id=0;
+
+  // Count the whole bounded history scan as one user request; pace RPC calls
+  // separately so the service's two-starts/second guard is not consumed per log.
+  await delay(signal, 1100);
+  if(!await reserve())throw Error('Quota unavailable');
+  async function rpc(method,params) {
+    signal.throwIfAborted();
+    if(id>0)await delay(signal, 550);
+    const requestId=++id;
+    const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
+    if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
+    const payload=await readBoundedJson(response);
+    if(payload?.jsonrpc!=='2.0'||payload.id!==requestId||payload.error)throw Error('Invalid RPC response');
+    return payload.result;
+  }
+  if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
+  const latest=await rpc('eth_blockNumber',[]);
+  if(typeof latest!=='string'||!/^0x[0-9a-f]{1,16}$/i.test(latest))throw Error('Invalid block');
+  const latestNumber=BigInt(latest),fromNumber=latestNumber>9000n?latestNumber-9000n:0n;
+  const fromBlock='0x'+fromNumber.toString(16),toBlock='0x'+latestNumber.toString(16);
+  const items=[],seen=new Set();
+  for(const [symbol,contract,decimals] of contracts){
+    for(const position of [1,2]){
+      const topics=[transferTopic,null,null];topics[position]=addressTopic;
+      const logs=await rpc('eth_getLogs',[{address:contract,fromBlock,toBlock,topics}]);
+      if(!Array.isArray(logs)||logs.length>2000)throw Error('Invalid log page');
+      for(const log of logs){
+        if(!log||typeof log!=='object'||log.removed===true||
+          typeof log.address!=='string'||log.address.toLowerCase()!==contract||
+          !Array.isArray(log.topics)||log.topics.length!==3||
+          log.topics[0]?.toLowerCase()!==transferTopic||
+          !/^0x[0-9a-f]{64}$/i.test(log.topics[1]??'')||
+          !/^0x[0-9a-f]{64}$/i.test(log.topics[2]??'')||
+          !/^0x[0-9a-f]{64}$/i.test(log.data??'')||
+          !/^0x[0-9a-f]{64}$/i.test(log.transactionHash??'')||
+          !/^0x[0-9a-f]{1,16}$/i.test(log.blockNumber??'')||
+          !/^0x[0-9a-f]{1,16}$/i.test(log.logIndex??''))throw Error('Invalid transfer log');
+        const from='0x'+log.topics[1].slice(-40),to='0x'+log.topics[2].slice(-40);
+        if(from.toLowerCase()!==address.toLowerCase()&&to.toLowerCase()!==address.toLowerCase())throw Error('Unmatched transfer log');
+        const block=BigInt(log.blockNumber);
+        if(block<fromNumber||block>latestNumber)throw Error('Out-of-range transfer log');
+        const key=log.transactionHash.toLowerCase()+':'+BigInt(log.logIndex).toString();
+        if(seen.has(key))continue;seen.add(key);
+        items.push({
+          transaction_hash:log.transactionHash,
+          log_index:Number(BigInt(log.logIndex)),
+          block_number:Number(block),
+          from:{hash:from},to:{hash:to},
+          total:{value:BigInt(log.data).toString(),decimals},
+          token:{type:'ERC-20',address_hash:contract,symbol,decimals}
+        });
+      }
+    }
+  }
+  signal.throwIfAborted();
+  items.sort((a,b)=>b.block_number-a.block_number||b.log_index-a.log_index);
+  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:'curated-contracts-recent-9000-blocks',from_block:fromNumber.toString(),block:latestNumber.toString()};
 }
 
 export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = fetch, now = Date.now, reserveStart, fetchRpc = fetchUpstream } = {}) {
@@ -144,7 +231,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
           try { console.warn(JSON.stringify({event:'mainnet_token_attempt_failure',source:index?'direct':'gateway',reason:request.signal.aborted?'REQUEST_CANCELLED':deadline.aborted?'PROVIDER_TIMEOUT':'PROVIDER_RESPONSE_UNAVAILABLE'})); } catch {}
         }
       }
-      if(tokenPage && !request.signal.aborted) {
+      if((tokenPage||transferPage) && !request.signal.aborted) {
         const reserve=async()=>{
           if(reserveStart)return await reserveStart();
           const time=now();
@@ -153,10 +240,12 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
           recentRequests.push(time);return true;
         };
         try {
-          const signal=AbortSignal.any([request.signal,AbortSignal.timeout(17000)]);
+          const signal=AbortSignal.any([request.signal,AbortSignal.timeout(transferPage?30000:17000)]);
           const address=input.pathname.split('/')[2];
           if(!/^0x[0-9a-f]{40}$/i.test(address))throw Error('Invalid address');
-          const payload=await rpcTokenPage(address,fetchRpc,signal,reserve);
+          const payload=transferPage
+            ? await rpcTokenTransfersPage(address,fetchRpc,signal,reserve)
+            : await rpcTokenPage(address,fetchRpc,signal,reserve);
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
         } catch {}
       }
