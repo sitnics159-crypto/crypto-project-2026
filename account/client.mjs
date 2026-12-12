@@ -31,18 +31,20 @@ async function refreshFinance() {
     const data = await response.json();
     if (generation !== financeGeneration) return;
     if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
-    const labels = {recipient_not_verified:'Владение адресом получения ещё не подтверждено сервером',reconciliation_not_connected:'Автоматическая сверка поступлений USDT TON не активирована',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Paynet: реквизиты для ручных переводов; автоматическое зачисление и платёжный шлюз не активированы'};
+    const labels = {recipient_not_verified:'Владение адресом получения ещё не подтверждено сервером',reconciliation_not_connected:'Автоматическая сверка поступлений USDT TON не активирована',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Личный Paynet: ручные переводы по реквизитам; сверка по выписке; коммерческий шлюз на паузе'};
     const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
     set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
     set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
     if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=24){
-      const sums=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
+      const sums=new Map();const personal=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
       const purposes={revenue:'Выручка',investment:'Инвестиции',sponsorship:'Спонсорские средства',unclassified:'Назначение не установлено'};
       for(const row of data.ledger.totals){
         if(!Object.hasOwn(purposes,row.purpose)||!Object.hasOwn(units,row.currency)||row.decimals!==units[row.currency]||typeof row.amountAtomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(row.amountAtomic))throw Error();
+        if(row.channel==='paynet_bank'){personal.set(row.currency,(personal.get(row.currency)||0n)+BigInt(row.amountAtomic));continue;}
         const key=row.purpose+':'+row.currency;sums.set(key,(sums.get(key)||0n)+BigInt(row.amountAtomic));
       }
       const lines=[];
+      if(personal.size)lines.push('Личный Paynet (отдельный учёт): '+Array.from(personal,([currency,n])=>{const raw=n.toString().padStart(3,'0');return raw.slice(0,-2)+'.'+raw.slice(-2)+' '+currency;}).join('; '));
       for(const [purpose,label] of Object.entries(purposes)){
         const entries=[];
         for(const [key,n] of sums){const [p,currency]=key.split(':');if(p!==purpose)continue;const d=units[currency],raw=n.toString().padStart(d+1,'0');entries.push(raw.slice(0,-d)+'.'+raw.slice(-d)+' '+currency);}
