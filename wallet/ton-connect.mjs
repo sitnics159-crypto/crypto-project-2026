@@ -1,7 +1,7 @@
 const status = document.getElementById('ton-connect-status');
 const mount = document.getElementById('ton-connect');
 const origin = location.origin;
-const manifestUrl = origin + '/account/ton-v3/wallet/tonconnect-manifest.json';
+const manifestUrl = origin + '/account/ton-v4/wallet/tonconnect-manifest.json';
 const expectedNetwork = '-239';
 let ui;
 let verifying = false;
