@@ -138,6 +138,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
    if(p.method==='eth_chainId')result='0x1';
    else if(p.method==='eth_blockNumber')result='0x123456';
    else if(p.method==='eth_getLogs'){
+    assert.equal(p.params[0].fromBlock,'0x'+(BigInt('0x123456')-9000n).toString(16));assert.equal(p.params[0].toBlock,'0x123456');
     const incoming=p.params[0].topics[2]===addressTopic;
     result=p.params[0].address===token&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x'+'1312d0'.padStart(64,'0'),transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
    }else throw new Error('Unexpected RPC method');
@@ -146,7 +147,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
  const response=await h(new Request('http://localhost/addresses/'+address+'/token-transfers'));
  assert.equal(response.status,200);const payload=await response.json();
  assert.equal(payload.source,'ethereum-rpc');assert.equal(payload.incomplete,true);
- assert.equal(payload.coverage,'curated-contracts-recent-20000-blocks');
+ assert.equal(payload.coverage,'curated-contracts-recent-9000-blocks');
  assert.equal(payload.items.length,1);assert.equal(payload.items[0].transaction_hash,'0x'+'a'.repeat(64));
  assert.equal(payload.items[0].from.hash,from);assert.equal(payload.items[0].to.hash,address);
  assert.equal(payload.items[0].total.value,'1250000');assert.equal(payload.items[0].token.symbol,'USDC');
