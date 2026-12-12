@@ -108,7 +108,8 @@ async function start() {
     });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Keeper на компьютере';
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    button.textContent = mobile ? 'Подключить Tonkeeper на телефоне' : 'Подключить Keeper на компьютере';
     button.addEventListener('click', async () => {
       button.disabled = true;
       mount.querySelector('a')?.remove();
@@ -127,7 +128,18 @@ async function start() {
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
         );
-        if (desktop) {
+        if (mobile) {
+          const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
+          if (!keeper) throw new Error('Mobile Tonkeeper unavailable');
+          const link = ui.connector.connect({ universalLink: keeper.universalLink, bridgeUrl: keeper.bridgeUrl }, { tonProof: payload });
+          const url = new URL(link);
+          if (url.protocol !== 'https:' || url.hostname !== 'app.tonkeeper.com' || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid mobile handoff');
+          const handoff = document.createElement('a');
+          handoff.href = url.href;
+          handoff.textContent = 'Открыть Tonkeeper на телефоне и подписать запрос';
+          mount.append(handoff);
+          report('Нажмите ссылку для открытия Tonkeeper. Подтвердите только подпись, без перевода.');
+        } else if (desktop) {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
         } else {
