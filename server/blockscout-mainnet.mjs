@@ -47,7 +47,7 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
     if (!await reserve()) throw Error('Quota unavailable');
     const requestId=++id;
     const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
-    if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
+    if(!response.ok){const status=response.status;void response.body?.cancel().catch(()=>{});throw Error('RPC_HTTP_'+status);}
     const payload=await readBoundedJson(response);
     if(payload?.jsonrpc!=='2.0'||payload.id!==requestId||payload.error||typeof payload.result!=='string')throw Error('Invalid RPC response');
     return payload.result;
@@ -93,12 +93,13 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   if(!await reserve())throw Error('Quota unavailable');
   async function rpc(method,params) {
     signal.throwIfAborted();
-    if(id>0)await delay(signal, 550);
+    if(id>0)await delay(signal, 1050);
     const requestId=++id;
     const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
     if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
     const payload=await readBoundedJson(response);
-    if(payload?.jsonrpc!=='2.0'||payload.id!==requestId||payload.error)throw Error('Invalid RPC response');
+    if(payload?.error){const code=Number(payload.error.code);throw Error(Number.isInteger(code)?'RPC_ERROR_'+code:'RPC_ERROR');}
+    if(payload?.jsonrpc!=='2.0'||payload.id!==requestId)throw Error('Invalid RPC response');
     return payload.result;
   }
   if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
@@ -299,7 +300,11 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
             ? await rpcTokenTransfersPage(address,fetchRpc,signal,reserve)
             : await rpcTokenPage(address,fetchRpc,signal,reserve);
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
-        } catch {}
+        } catch(error) {
+          const raw=error instanceof Error?error.message:'';
+          const reason=/^(?:Quota unavailable|RPC_HTTP_\\d{3}|RPC_ERROR_-?\\d+|RPC_ERROR|Invalid RPC response|Wrong chain|Invalid block|Invalid log page|Invalid transfer log|Unmatched transfer log|Out-of-range transfer log)$/.test(raw)?raw:'RPC_REQUEST_FAILED';
+          try{console.warn(JSON.stringify({event:'mainnet_rpc_transfer_fallback_failure',reason}));}catch{}
+        }
       }
       return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
     }
