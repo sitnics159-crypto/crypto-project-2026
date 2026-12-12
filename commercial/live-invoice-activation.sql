@@ -31,6 +31,10 @@ BEGIN
  VALUES(i.user_id,i.plan_id,'active',t,t+interval '1 month') RETURNING id INTO sid;
  INSERT INTO commercial.live_invoice_settlements(invoice_id,receipt_key,channel,canonical_reference,subscription_id)
  VALUES(i.id,p_receipt,r.channel,p_reference,sid);
+ INSERT INTO owner_finance.receipts(channel,external_id,currency,amount_atomic,decimals,recipient,received_at,verified_at,evidence_ref,purpose)
+ VALUES(r.channel,CASE WHEN r.channel='ethereum' THEN '0x'||p_reference ELSE p_reference END,
+ r.asset,r.amount_atomic,CASE WHEN r.channel='ethereum' THEN 18 ELSE 6 END,
+ r.recipient,p_paid_at,t,p_receipt,'revenue');
  UPDATE commercial.invoices SET status='paid' WHERE id=i.id;
  RETURN sid;
 END $$;
