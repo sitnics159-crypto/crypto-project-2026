@@ -398,7 +398,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
   // Versioned public assets share the same explicit allowlist; protected HTML stays unaliased.
-  const walletVersion = 'ton-v3';
+  const walletVersion = 'ton-v4';
   for (const [key, asset] of [...assets]) {
     if ((key.startsWith('/account/wallet/') && key !== '/account/wallet/') || key.startsWith('/account/server/')) {
       assets.set(key.replace('/account/', '/account/'+walletVersion+'/'), asset);
