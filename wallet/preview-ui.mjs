@@ -140,7 +140,10 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
  const sync=document.createElement('p');sync.setAttribute('aria-live','polite');
  message.after(sync);
+ let refreshingOwnership=false;
  const refreshOwnership=async()=>{
+  if(refreshingOwnership)return;
+  refreshingOwnership=true;
   try{
    const response=await fetch('/api/account/finance',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
    if(!response.ok)throw Error('Registry unavailable');
@@ -149,9 +152,12 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
   }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';}
+  finally{refreshingOwnership=false;}
  };
  void refreshOwnership();
  window.addEventListener('focus',()=>void refreshOwnership());
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshOwnership();});
+ setInterval(()=>{if(!document.hidden)void refreshOwnership();},15000);
  const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Обновить единый реестр';refresh.addEventListener('click',()=>void refreshOwnership());sync.after(refresh);
  const choices=document.createElement('div');
  choices.setAttribute('role','group');choices.setAttribute('aria-label','Доступные Ethereum-кошельки');
