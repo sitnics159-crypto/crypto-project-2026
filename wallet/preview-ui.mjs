@@ -165,21 +165,21 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  message.setAttribute('aria-live','polite');
  button.textContent='Выбрать Ethereum-кошелёк';
  const external=document.createElement('button');
- external.type='button';external.textContent='Подключить через WalletConnect';
+ external.type='button';external.textContent='Начать цифровую подпись Ethereum (Trust Wallet)';
  const qr=document.createElement('canvas');qr.hidden=true;
  qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
  const pairing=document.createElement('div');pairing.hidden=true;
  const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
  const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
  const openWallet=document.createElement('a');
- openWallet.textContent='Открыть приложение кошелька';
+ openWallet.textContent='Открыть Trust Wallet на телефоне';
  openWallet.hidden=true;openWallet.rel='noreferrer noopener';
  openWallet.referrerPolicy='no-referrer';
- const hint=document.createElement('p');hint.textContent='Откройте приложение на этом устройстве. Если система не поддерживает прямой переход, используйте ручной ввод в совместимом Ethereum-кошельке. Не отправляйте ссылку другим людям.';
+ const hint=document.createElement('p');hint.textContent='На телефоне нажмите «Открыть Trust Wallet на телефоне». Подтвердите подключение, затем цифровую подпись. Не отправляйте временную ссылку другим людям.';
  pairing.append(openWallet,copy,uriField,hint);
  openWallet.addEventListener('click',event=>{
   if(!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
-  else message.textContent='Откройте совместимый Ethereum-кошелёк в системном диалоге. Если он не появился, прямой переход не поддерживается этим устройством.';
+  else message.textContent='Подтвердите подключение в Trust Wallet, затем подпишите одноразовое сообщение.';
  });
  copy.addEventListener('click',async()=>{
   if(pairing.hidden||!uriField.value)return;
@@ -214,7 +214,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(attempt!==current)return;
    const result=await startWalletConnect({
     canvas:qr,signal:current.controller.signal,
-    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href',uri);openWallet.hidden=false;}message.textContent='Откройте приложение кошелька или скопируйте ссылку подключения.';},
+    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=false;}message.textContent='Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.';},
     onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
    void refreshOwnership();
