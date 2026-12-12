@@ -15,6 +15,7 @@ const profileEmail = document.querySelector('#profile-email');
 const sessionWallet = document.querySelector('#session-wallet');
 const financePanel = document.querySelector('#finance-panel');
 let financeGeneration = 0;
+let financePolling = false;
 function clearFinance() {
   financeGeneration++;
   financePanel.hidden = true;
@@ -50,6 +51,13 @@ async function refreshFinance() {
       set('status',lines.length?'Зарегистрированные поступления: '+lines.join(' | ')+'. Полнота сверки источников не подтверждена.':'Рабочий реестр подключён. Зарегистрированных поступлений пока нет; это не означает нулевой баланс.');
     }else if(data.ledger?.status==='unavailable')set('status','Финансовый реестр временно недоступен. Баланс неизвестен.');
     for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
+    // Ownership and payment reconciliation are independent capabilities.
+    const registry = Array.isArray(data.ownership) ? data.ownership : null;
+    for (const network of ['ethereum','ton']) {
+      const verified = registry?.some(row => row.network === network && typeof row.address === 'string' && row.address.length > 0);
+      const proof = registry === null ? 'Реестр владения недоступен' : verified ? 'Владение кошельком подтверждено' : 'Владение кошельком не подтверждено';
+      set(network, proof + (network === 'ton' ? '; ' + (labels[data.channels?.ton] || 'Статус сверки неизвестен') : '; автоматический приём платежей не активирован'));
+    }
     set('notifications',labels[data.notifications] || 'Не проверено');
     const details = data.manualPaynet;
     const manual = document.querySelector('#finance-manual-paynet');
@@ -68,6 +76,13 @@ async function refreshFinance() {
   }
 }
 document.querySelector('#finance-refresh').addEventListener('click',()=>run(refreshFinance));
+async function pollFinance() {
+  if (document.hidden || profile.hidden || financePolling) return;
+  financePolling = true;
+  try { await refreshFinance(); } finally { financePolling = false; }
+}
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void pollFinance(); });
+setInterval(()=>void pollFinance(),15000);
 
 function clearProfile() {
   clearFinance();
