@@ -36,6 +36,12 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
     ['USDT','0xdac17f958d2ee523a2206206994597c13d831ec7',6]
   ];
   let id=0;
+  const delay=()=>new Promise((resolve,reject)=>{
+    if(signal.aborted)return reject(signal.reason);
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},1050);
+    signal.addEventListener('abort',abort,{once:true});
+  });
   async function rpc(method,params) {
     signal.throwIfAborted();
     if (!await reserve()) throw Error('Quota unavailable');
