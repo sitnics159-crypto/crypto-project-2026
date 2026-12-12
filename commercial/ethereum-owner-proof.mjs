@@ -57,13 +57,15 @@ export function ethereumProofMessage({origin,address,nonce,issuedAt}){
 export function verifyEthereumOwnerProof(address,message,signature){
  try{return /^0x[0-9a-fA-F]{40}$/.test(address)&&recoverAddress(message,signature)===address.toLowerCase();}catch{return false;}
 }
-export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128,expectedAddress=null}={}){
+export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128,expectedAddress=null,expectedAddresses=null}={}){
  if(origin!=='https://crypto-project-2026.onrender.com'||!Number.isSafeInteger(limit)||limit<1||limit>1024||(expectedAddress!==null&&(typeof expectedAddress!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(expectedAddress))))throw Error('Invalid challenge configuration');
+ if(expectedAddresses!==null&&(!Array.isArray(expectedAddresses)||expectedAddresses.length<1||expectedAddresses.length>16||expectedAddresses.some(a=>typeof a!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(a))))throw Error('Invalid address allowlist');
+ const allowed=expectedAddresses===null?null:new Set(expectedAddresses.map(a=>a.toLowerCase()));
  const pending=new Map();
  const prune=now=>{for(const [id,c] of pending)if(now<c.issuedAt||now-c.issuedAt>300)pending.delete(id);};
  return {
   issue(sessionId,address){
-   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||(expectedAddress&&address.toLowerCase()!==expectedAddress.toLowerCase()))throw Error('Invalid session or address');
+   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||(expectedAddress&&address.toLowerCase()!==expectedAddress.toLowerCase())||(allowed&&!allowed.has(address.toLowerCase())))throw Error('Invalid session or address');
    const now=clock();prune(now);if(pending.size>=limit&&!pending.has(sessionId))throw Error('Challenge capacity');
    const nonce=randomBytes(32).toString('hex'),message=ethereumProofMessage({origin,address,nonce,issuedAt:now});
    pending.set(sessionId,{address:address.toLowerCase(),nonce,message,issuedAt:now});
