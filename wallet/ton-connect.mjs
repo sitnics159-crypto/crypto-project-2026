@@ -108,7 +108,8 @@ async function start() {
     });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Keeper на компьютере';
+    button.textContent = 'Подключить Tonkeeper';
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     button.addEventListener('click', async () => {
       button.disabled = true;
       mount.querySelector('a')?.remove();
@@ -127,16 +128,17 @@ async function start() {
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
         );
-        if (desktop) {
+        if (desktop && !mobile) {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
         } else {
-          const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com/pro/ton-connect', bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
+          const path = mobile ? '/ton-connect' : '/pro/ton-connect';
+          const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
           const url = new URL(link);
-          if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== '/pro/ton-connect' || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
+          if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
-          handoff.href = 'tonkeeper-pro-tc://' + url.search;
-          handoff.textContent = 'Открыть Keeper на компьютере и подписать запрос';
+          handoff.href = mobile ? url.href : 'tonkeeper-pro-tc://' + url.search;
+          handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
           report('Нажмите ссылку для открытия Keeper. Подтвердите только подпись, без перевода.');
         }
