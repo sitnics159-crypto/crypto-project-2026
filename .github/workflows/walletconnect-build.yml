@@ -1,0 +1,35 @@
+name: WalletConnect build validation
+on:
+  push:
+    branches: [p0/walletconnect-sign-only]
+  pull_request:
+    paths:
+      - 'wallet/**'
+      - 'package*.json'
+      - 'server/neon-account.mjs'
+      - '.github/workflows/walletconnect-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Resolve lockfile with npm
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Preserve generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: walletconnect-package-lock
+          path: package-lock.json
+          retention-days: 3
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:account
+      - run: node --check dist/walletconnect-bundle.mjs
+      - run: node --check wallet/walletconnect-owner.mjs
+      - run: node --check wallet/preview-ui.mjs
+      - run: node --check server/neon-account.mjs
