@@ -147,16 +147,26 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  external.type='button';external.textContent='Подключить через WalletConnect';
  const qr=document.createElement('canvas');qr.hidden=true;
  qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
- button.before(external,qr);
+ const pairing=document.createElement('div');pairing.hidden=true;
+ const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
+ const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
+ const hint=document.createElement('p');hint.textContent='Откройте WalletConnect в вашем Ethereum-кошельке и вставьте ссылку, если кошелёк поддерживает ручной ввод. Не отправляйте ссылку в чат или другим людям.';
+ pairing.append(copy,uriField,hint);
+ copy.addEventListener('click',async()=>{
+  if(pairing.hidden||!uriField.value)return;
+  try{await navigator.clipboard.writeText(uriField.value);message.textContent='Ссылка скопирована. Вставьте её в ваш кошелёк.';}
+  catch{uriField.focus();uriField.select();message.textContent='Скопируйте выделенную ссылку вручную.';}
+ });
+ button.before(external,pairing,qr);
  external.addEventListener('click',async()=>{
   if(button.disabled||external.disabled)return;
   button.disabled=true;external.disabled=true;choices.replaceChildren();
-  const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;};
+  const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';};
   try{
    message.textContent='Подготовка WalletConnect…';
    const {startWalletConnect}=await import('/account/wallet/walletconnect-bundle.mjs');
    const result=await startWalletConnect({
-    canvas:qr,onUri:()=>{qr.hidden=false;message.textContent='Отсканируйте QR-код в Ethereum-кошельке (не MetaMask).';},
+    canvas:qr,onUri:(uri)=>{if(typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;message.textContent='Скопируйте ссылку подключения в Ethereum-кошелёк. Камера не нужна при поддержке ручного ввода.';},
     onPaired:()=>{clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
    message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
@@ -177,7 +187,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
   try{
    const wallets=await discoverEthereumWallets();
-   if(!wallets.length){message.textContent='Совместимый кошелёк не найден. Откройте защищённую страницу в браузере с установленным Ethereum-кошельком (не MetaMask). WalletConnect пока не подключён.';return;}
+   if(!wallets.length){message.textContent='Совместимый кошелёк не найден. Откройте защищённую страницу в браузере с установленным Ethereum-кошельком (не MetaMask). Используйте WalletConnect с ручным вводом ссылки.';return;}
    message.textContent='Выберите кошелёк, содержащий указанный адрес проекта.';
    for(const wallet of wallets){
     const option=document.createElement('button');option.type='button';option.textContent=wallet.name;
