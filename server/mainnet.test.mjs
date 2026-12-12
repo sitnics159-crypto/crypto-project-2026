@@ -139,7 +139,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
    else if(p.method==='eth_blockNumber')result='0x123456';
    else if(p.method==='eth_getLogs'){
     const incoming=p.params[0].topics[2]===addressTopic;
-    result=p.params[0].address===token&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x1312d0',transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
+    result=p.params[0].address===token&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x'+'1312d0'.padStart(64,'0'),transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
    }else throw new Error('Unexpected RPC method');
    return Response.json({jsonrpc:'2.0',id:p.id,result});
   }});
