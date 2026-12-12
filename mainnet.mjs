@@ -38,7 +38,9 @@ async function page(s){
  if(state!==s)return;
  if(!Array.isArray(data.items)||data.items.some(t=>!t||typeof t!=='object'||Array.isArray(t)))throw Error('Incomplete transfers');
  const next=cursor(data.next_page_params);
- s.source=data.source==='ethereum-rpc'?'Ethereum JSON-RPC (PublicNode)':'Blockscout';\n s.incomplete=data.incomplete===true;\n s.coverage=typeof data.coverage==='string'?data.coverage:null;
+ s.source=data.source==='ethereum-rpc'?'Ethereum JSON-RPC (PublicNode)':'Blockscout';
+ s.incomplete=data.incomplete===true;
+ s.coverage=typeof data.coverage==='string'?data.coverage:null;
  if(next&&(next===p||s.seenPages.has(next)))throw Error('Repeated pagination cursor');
  const transferKey=t=>{
   const h=t.transaction_hash,i=t.log_index;
