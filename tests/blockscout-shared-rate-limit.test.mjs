@@ -55,7 +55,7 @@ test('both networks cancel unused provider error bodies and recover', async () =
   for (const factory of [createBlockscoutHandler, createMainnetHandler]) {
     let cancelled = 0;
     let status = 404, time=1000;
-    const handler = factory({ now:()=>time, enabled: true, apiKey: 'test-key', reserveStart: () => true, fetchUpstream: async () => status === 200 ? Response.json({ ok: true }) : new Response(new ReadableStream({ cancel() { cancelled++; } }), { status, headers: { 'retry-after': '3' } }) });
+    const handler = factory({ now:()=>time, enabled: true, apiKey: 'test-key', reserveStart: () => true, fetchRpc: async () => { throw new Error('RPC unavailable'); }, fetchUpstream: async () => status === 200 ? Response.json({ ok: true }) : new Response(new ReadableStream({ cancel() { cancelled++; } }), { status, headers: { 'retry-after': '3' } }) });
     for (const code of [404, 429, 500]) {
       status = code;
       const response = await handler(new Request('http://localhost/addresses/0x' + 'a'.repeat(40)));
