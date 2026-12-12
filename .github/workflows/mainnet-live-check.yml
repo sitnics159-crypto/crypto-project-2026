@@ -23,7 +23,7 @@ jobs:
           node --input-type=module <<'JS'
           import assert from 'node:assert/strict';
           const base='https://crypto-project-2026.onrender.com';
-          const address='0x000000000000000000000000000000000000dEaD';
+          const addresses={mainnet:'0x28C6c06298d514Db089934071355E5743bf21d60',sepolia:'0xd482cCc8EC97e9cA7a365F2403bf7f228aD149A0'};
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
           async function get(path) {
             for (let attempt = 0; attempt < 6; attempt++) {
@@ -48,6 +48,7 @@ jobs:
           assert.equal((await get('/healthz')).status,'ok');
           for(const network of ['mainnet','sepolia']){
             const prefix='/api/'+network;
+            const address=addresses[network];
             const a=await get(prefix+'/addresses/'+address);
             assert.equal(a.hash.toLowerCase(),address.toLowerCase());
             assert.match(a.coin_balance,/^\d+$/);
