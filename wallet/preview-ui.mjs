@@ -164,8 +164,9 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  button.after(choices);
  message.setAttribute('aria-live','polite');
  button.textContent='Выбрать Ethereum-кошелёк';
- const external=document.createElement('button');
- external.type='button';external.textContent='Начать цифровую подпись Ethereum (Trust Wallet)';
+ const external=byId('signature-start');
+ external.disabled=false;
+ message.textContent='Владение не подтверждено. Начните цифровую подпись.';
  const qr=document.createElement('canvas');qr.hidden=true;
  qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
  const pairing=document.createElement('div');pairing.hidden=true;
