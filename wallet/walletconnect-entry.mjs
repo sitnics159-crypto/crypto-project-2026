@@ -12,9 +12,9 @@ export async function startWalletConnect({canvas,onUri,onPaired}){
    if(!active)return;
    canvas.width=temporary.width;canvas.height=temporary.height;
    canvas.getContext('2d').drawImage(temporary,0,0);
-   onUri?.();
+
   }).catch(()=>{if(active)canvas.hidden=true;});
  };
- try{return await connectExternalOwner({UniversalProvider,projectId,renderQr,onPaired:()=>{active=false;onPaired?.();}});}
+ try{return await connectExternalOwner({UniversalProvider,projectId,renderQr,onUri,onPaired:()=>{active=false;onPaired?.();}});}
  finally{active=false;}
 }
