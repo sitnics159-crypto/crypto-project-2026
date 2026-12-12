@@ -104,7 +104,7 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
   const latest=await rpc('eth_blockNumber',[]);
   if(typeof latest!=='string'||!/^0x[0-9a-f]{1,16}$/i.test(latest))throw Error('Invalid block');
-  const latestNumber=BigInt(latest),fromNumber=latestNumber>20000n?latestNumber-20000n:0n;
+  const latestNumber=BigInt(latest),fromNumber=latestNumber>9000n?latestNumber-9000n:0n;
   const fromBlock='0x'+fromNumber.toString(16),toBlock='0x'+latestNumber.toString(16);
   const items=[],seen=new Set();
   for(const [symbol,contract,decimals] of contracts){
@@ -142,7 +142,7 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   }
   signal.throwIfAborted();
   items.sort((a,b)=>b.block_number-a.block_number||b.log_index-a.log_index);
-  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:'curated-contracts-recent-20000-blocks',from_block:fromNumber.toString(),block:latestNumber.toString()};
+  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:'curated-contracts-recent-9000-blocks',from_block:fromNumber.toString(),block:latestNumber.toString()};
 }
 
 export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = fetch, now = Date.now, reserveStart, fetchRpc = fetchUpstream } = {}) {
