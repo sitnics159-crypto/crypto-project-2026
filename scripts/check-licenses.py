@@ -7,7 +7,7 @@ import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-ALLOWED = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "0BSD"}
+ALLOWED = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "0BSD", "BlueOak-1.0.0", "BSD-2-Clause", "(Apache-2.0 AND MIT)"}
 DOCS = ("docs/LICENSING_PLAN.md", "THIRD_PARTY_NOTICES.md", "docs/AI_PROVENANCE.md")
 
 

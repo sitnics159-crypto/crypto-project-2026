@@ -143,6 +143,27 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  button.after(choices);
  message.setAttribute('aria-live','polite');
  button.textContent='Выбрать Ethereum-кошелёк';
+ const external=document.createElement('button');
+ external.type='button';external.textContent='Подключить через WalletConnect';
+ const qr=document.createElement('canvas');qr.hidden=true;
+ qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
+ button.before(external,qr);
+ external.addEventListener('click',async()=>{
+  if(button.disabled||external.disabled)return;
+  button.disabled=true;external.disabled=true;choices.replaceChildren();
+  const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;};
+  try{
+   message.textContent='Подготовка WalletConnect…';
+   const {startWalletConnect}=await import('/account/wallet/walletconnect-bundle.mjs');
+   const result=await startWalletConnect({
+    canvas:qr,onUri:()=>{qr.hidden=false;message.textContent='Отсканируйте QR-код в Ethereum-кошельке (не MetaMask).';},
+    onPaired:()=>{clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
+   });
+   message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
+  }catch{message.textContent='WalletConnect: подключение или подтверждение не выполнено. Повторите попытку.';}
+  finally{clearQr();button.disabled=false;external.disabled=false;}
+ });
+
  async function sign(wallet){
   button.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
   try{
