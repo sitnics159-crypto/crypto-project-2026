@@ -16,10 +16,6 @@ on:
         type: boolean
         default: false
 
-concurrency:
-  group: production-live-api-checks
-  queue: max
-
 permissions:
   contents: read
 
