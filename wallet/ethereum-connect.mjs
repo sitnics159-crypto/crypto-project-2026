@@ -6,17 +6,29 @@ async function post(path,body,fetcher=fetch){
  if(!response.ok||!data)throw Error(data?.error||'wallet_request_failed');
  return data;
 }
-export async function discoverEthereumProvider(target=globalThis){
- const providers=new Set();
- const listener=event=>{const p=event.detail?.provider;if(event.detail?.info?.rdns!=='io.metamask'&&p?.isMetaMask!==true&&typeof p?.request==='function')providers.add(p);};
+export async function discoverEthereumWallets(target=globalThis){
+ const wallets=new Map(), blocked=new Set();
+ const listener=event=>{
+  const p=event.detail?.provider, info=event.detail?.info;
+  if(!p||typeof p.request!=='function')return;
+  if(info?.rdns==='io.metamask'||p.isMetaMask===true){blocked.add(p);wallets.delete(p);return;}
+  if(!blocked.has(p))wallets.set(p,{provider:p,name:typeof info?.name==='string'?info.name.slice(0,80):'Ethereum wallet'});
+ };
  target.addEventListener?.('eip6963:announceProvider',listener);
  try{
   if(typeof target.dispatchEvent==='function')target.dispatchEvent(new Event('eip6963:requestProvider'));
   await new Promise(resolve=>setTimeout(resolve,300));
  }finally{target.removeEventListener?.('eip6963:announceProvider',listener);}
- if(providers.size===1)return [...providers][0];
- if(providers.size>1)throw Error('Multiple Ethereum providers detected; select one wallet in the browser');
- return target.ethereum?.isMetaMask === true ? undefined : target.ethereum;
+ if(wallets.size===0){
+  const p=target.ethereum;
+  if(p&&typeof p.request==='function'&&p.isMetaMask!==true&&!blocked.has(p))wallets.set(p,{provider:p,name:'Ethereum wallet (browser)'});
+ }
+ return [...wallets.values()];
+}
+export async function discoverEthereumProvider(target=globalThis){
+ const wallets=await discoverEthereumWallets(target);
+ if(wallets.length>1)throw Error('Multiple Ethereum providers detected; select one wallet in the browser');
+ return wallets[0]?.provider;
 }
 export async function connectEthereumOwner({provider,fetcher=fetch}={}){
  provider=provider??await discoverEthereumProvider();
