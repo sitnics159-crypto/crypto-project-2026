@@ -108,7 +108,7 @@ async function start() {
     });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Tonkeeper';
+    button.textContent = 'Подключить Keeper на компьютере';
     button.addEventListener('click', async () => {
       button.disabled = true;
       try {
@@ -119,7 +119,19 @@ async function start() {
         const payload = await issueChallenge();
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
-        await ui.openSingleWalletModal('tonkeeper');
+        const wallets = await ui.getWallets();
+        const desktop = wallets.find(wallet =>
+          wallet.appName === 'tonkeeper' &&
+          wallet.injected === true &&
+          typeof wallet.jsBridgeKey === 'string' &&
+          wallet.jsBridgeKey.length > 0
+        );
+        if (desktop) {
+          report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
+          await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
+        } else {
+          report('Keeper не предоставил браузеру прямой TON Connect bridge. Для подключения без QR требуется совместимый браузерный Keeper или поддерживаемая интеграция настольного приложения.');
+        }
       } catch {
         report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
         ui.setConnectRequestParameters(null);
