@@ -34,7 +34,7 @@ async function issueChallenge() {
 }
 async function verifyProof(wallet) {
   if (verifying || !wallet) return;
-  if (wallet.device?.appName !== 'tonkeeper') {
+  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
     report('Для подтверждения используйте только Tonkeeper.');
     return;
   }
@@ -111,6 +111,7 @@ async function start() {
     button.textContent = 'Подключить Keeper на компьютере';
     button.addEventListener('click', async () => {
       button.disabled = true;
+      mount.querySelector('a')?.remove();
       try {
         await ui.connectionRestored;
         if (ui.connected) await ui.disconnect();
@@ -121,7 +122,7 @@ async function start() {
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
         const wallets = await ui.getWallets();
         const desktop = wallets.find(wallet =>
-          wallet.appName === 'tonkeeper' &&
+          ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
           wallet.injected === true &&
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
@@ -130,7 +131,14 @@ async function start() {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
         } else {
-          report('Keeper не предоставил браузеру прямой TON Connect bridge. Для подключения без QR требуется совместимый браузерный Keeper или поддерживаемая интеграция настольного приложения.');
+          const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com/pro/ton-connect', bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
+          const url = new URL(link);
+          if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== '/pro/ton-connect' || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
+          const handoff = document.createElement('a');
+          handoff.href = 'tonkeeper-pro-tc://' + url.search;
+          handoff.textContent = 'Открыть Keeper на компьютере и подписать запрос';
+          mount.append(handoff);
+          report('Нажмите ссылку для открытия Keeper. Подтвердите только подпись, без перевода.');
         }
       } catch {
         report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
