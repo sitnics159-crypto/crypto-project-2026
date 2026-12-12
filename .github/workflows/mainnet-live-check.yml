@@ -1,7 +1,7 @@
 name: Mainnet live read-only check
 on:
   push:
-    branches: [feature/mainnet-interface]
+    branches: [main, feature/mainnet-interface]
   workflow_dispatch:
 concurrency:
   group: production-live-api-checks
@@ -26,11 +26,11 @@ jobs:
           const address='0x000000000000000000000000000000000000dEaD';
           const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
           async function get(path) {
-            for (let attempt = 0; attempt < 3; attempt++) {
+            for (let attempt = 0; attempt < 6; attempt++) {
               await sleep(1100);
               const r = await fetch(base + path, {signal: AbortSignal.timeout(90000)});
               const retryable = [429, 502, 503, 504].includes(r.status) || (r.status === 404 && /^\/api\/(mainnet|sepolia)\/transactions\//.test(path));
-              if (!retryable || attempt === 2) {
+              if (!retryable || attempt === 5) {
                 assert.equal(r.status, 200, path);
                 return r.json();
               }
@@ -43,6 +43,8 @@ jobs:
               await sleep(Math.max(3000 * 2 ** attempt, delay));
             }
           }
+          // Allow Render's automatic main-branch deployment to become live before probing production.
+          await sleep(45000);
           assert.equal((await get('/healthz')).status,'ok');
           for(const network of ['mainnet','sepolia']){
             const prefix='/api/'+network;
