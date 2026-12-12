@@ -30,7 +30,7 @@ async function refreshFinance() {
     const data = await response.json();
     if (generation !== financeGeneration) return;
     if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
-    const labels = {recipient_not_verified:'Адрес получения не подтверждён',reconciliation_not_connected:'Сверка не подключена',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Личная карта Paynet — ручные переводы; шлюз не подключён'};
+    const labels = {recipient_not_verified:'Владение адресом получения ещё не подтверждено сервером',reconciliation_not_connected:'Автоматическая сверка поступлений USDT TON не активирована',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Paynet: реквизиты для ручных переводов; автоматическое зачисление и платёжный шлюз не активированы'};
     const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
     set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
     set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
