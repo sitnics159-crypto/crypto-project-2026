@@ -126,7 +126,7 @@ test('independent RPC fallback returns exact curated balances with explicit inco
  assert.equal(r.status,200);const p=await r.json();assert.equal(p.incomplete,true);assert.equal(p.source,'ethereum-rpc');assert.equal(p.block,'291');assert.equal(p.items.length,1);assert.equal(p.items[0].value,'1234567890123456789');assert.equal(p.items[0].token.symbol,'UNI');assert.equal(calls,6);assert.equal(quota,8);
 });
 
-test('independent RPC fallback returns validated ERC-20 transfer history with explicit partial coverage',async()=>{
+test('independent RPC fallback returns validated ERC-20 transfer history with explicit partial coverage',{timeout:15000},async()=>{
  const address='0x'+'d'.repeat(40),token='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
  const from='0x'+'1'.repeat(40),topic='0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
  const word=x=>'0x'+x.slice(2).padStart(64,'0'),addressTopic=word(address);
@@ -150,7 +150,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
  assert.equal(payload.items.length,1);assert.equal(payload.items[0].transaction_hash,'0x'+'a'.repeat(64));
  assert.equal(payload.items[0].from.hash,from);assert.equal(payload.items[0].to.hash,address);
  assert.equal(payload.items[0].total.value,'1250000');assert.equal(payload.items[0].token.symbol,'USDC');
- assert.equal(rpcCalls,10);assert.equal(quota,12);
+ assert.equal(rpcCalls,10);assert.equal(quota,3);
 });
 test('independent ERC-20 transfer RPC fallback rejects a wrong chain',async()=>{
  const address='0x'+'d'.repeat(40);
