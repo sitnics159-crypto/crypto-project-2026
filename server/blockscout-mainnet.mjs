@@ -145,6 +145,41 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:'curated-contracts-recent-9000-blocks',from_block:fromNumber.toString(),block:latestNumber.toString()};
 }
 
+// Latest-state ETH balance fallback for an address when both the Blockscout gateway
+// and its direct host are unavailable. This is read-only and never requests archive state.
+async function rpcAddressPage(address, fetchRpc, signal, reserve) {
+  const endpoint=new URL('https://ethereum-rpc.publicnode.com');
+  let id=0;
+  const delay=ms=>new Promise((resolve,reject)=>{
+    if(signal.aborted)return reject(signal.reason);
+    const abort=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},ms);
+    signal.addEventListener('abort',abort,{once:true});
+  });
+  // Let the failed indexer attempt leave the shared per-network request window.
+  await delay(1100);
+  if(!await reserve())throw Error('Quota unavailable');
+  async function rpc(method,params) {
+    signal.throwIfAborted();
+    if(id>0)await delay(550);
+    const requestId=++id;
+    const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
+    if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
+    const payload=await readBoundedJson(response);
+    if(payload?.jsonrpc!=='2.0'||payload.id!==requestId||payload.error)throw Error('Invalid RPC response');
+    return payload.result;
+  }
+  if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
+  const block=await rpc('eth_blockNumber',[]);
+  if(typeof block!=='string'||!/^0x[0-9a-f]{1,16}$/i.test(block))throw Error('Invalid block');
+  const balance=await rpc('eth_getBalance',[address,'latest']);
+  if(typeof balance!=='string'||!/^0x[0-9a-f]{1,64}$/i.test(balance))throw Error('Invalid balance');
+  signal.throwIfAborted();
+  const blockNumber=BigInt(block);
+  if(blockNumber>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Unsafe block number');
+  return {hash:address,coin_balance:BigInt(balance).toString(),block_number_balance_updated_at:Number(blockNumber),source:'ethereum-rpc',incomplete:true};
+}
+
 export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = fetch, now = Date.now, reserveStart, fetchRpc = fetchUpstream } = {}) {
   let recentRequests = [];
 
@@ -183,6 +218,23 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     }
     if (tokenPage) upstream.searchParams.set('type', 'ERC-20');
     upstream.searchParams.set('apikey', apiKey);
+    const addressMatch=input.pathname.match(/^\/addresses\/(0x[0-9a-f]{40})$/i);
+    const rpcAddressFallback=async()=>{
+      if(!addressMatch||request.signal.aborted)return null;
+      const reserve=async()=>{
+        if(reserveStart)return await reserveStart();
+        const time=now();
+        recentRequests=recentRequests.filter(started=>time-started<1000);
+        if(recentRequests.length>=2)return false;
+        recentRequests.push(time);return true;
+      };
+      try{
+        const signal=AbortSignal.any([request.signal,AbortSignal.timeout(10000)]);
+        const payload=await rpcAddressPage(addressMatch[1],fetchRpc,signal,reserve);
+        try{console.info(JSON.stringify({event:'mainnet_address_fallback_success',source:'ethereum-rpc'}));}catch{}
+        return Response.json(payload,{headers:{'cache-control':'no-store'}});
+      }catch{return null;}
+    };
 
     // Token balances and transfers may use a second fixed, credential-free endpoint.
     // Each attempt consumes the same shared quota as an ordinary request.
@@ -298,6 +350,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
       if (!response.ok) {
         // Numeric upstream status only; never expose provider URLs, keys or payloads.
         try { console.warn(JSON.stringify({ event: 'mainnet_provider_status', status: response.status, operation: input.pathname.endsWith('/token-transfers') ? 'token_transfers' : input.pathname.startsWith('/transactions/') ? 'transaction' : 'address' })); } catch {}
+        if(response.status>=500){const fallback=await rpcAddressFallback();if(fallback)return fallback;}
         return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
       }
       const payload = await readBoundedJson(response);
@@ -306,6 +359,8 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
       }
       return Response.json(payload, { headers: { 'cache-control': 'no-store' } });
     } catch {
+      const fallback=await rpcAddressFallback();
+      if(fallback)return fallback;
       const reason = signal.aborted && signal.reason === deadline.reason && deadline.aborted
         ? 'PROVIDER_TIMEOUT' : request.signal.aborted ? 'REQUEST_CANCELLED' : 'PROVIDER_RESPONSE_UNAVAILABLE';
       return diagnosticFailure(reason, 502, 'Provider response unavailable');

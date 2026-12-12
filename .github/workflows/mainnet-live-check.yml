@@ -35,7 +35,7 @@ jobs:
                 return r.json();
               }
               const header = r.headers.get('retry-after');
-              const delay = header === null ? 3000 * 2 ** attempt :
+              const delay = header === null ? Math.min(30000, 3000 * 2 ** attempt) :
                 /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
               await r.body?.cancel();
               assert.ok(Number.isFinite(delay) && delay <= 30000, 'Retry-After invalid or exceeds test budget');
