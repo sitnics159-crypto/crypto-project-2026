@@ -302,8 +302,10 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
         } catch(error) {
           const raw=error instanceof Error?error.message:'';
-          const reason=/^(?:Quota unavailable|RPC_HTTP_\d{3}|RPC_ERROR_-?\d+|RPC_ERROR|Invalid RPC response|Wrong chain|Invalid block|Invalid log page|Invalid transfer log|Unmatched transfer log|Out-of-range transfer log)$/.test(raw)?raw:'RPC_REQUEST_FAILED';
-          try{console.warn(JSON.stringify({event:'mainnet_rpc_transfer_fallback_failure',reason}));}catch{}
+          const reason=/^(?:Quota unavailable|RPC_HTTP_\d{3}|RPC_ERROR_-?\d+|RPC_ERROR|Invalid RPC response|Wrong chain|Invalid block|Invalid log page|Invalid transfer log|Unmatched transfer log|Out-of-range transfer log|Response too large|Missing response body)$/.test(raw)?raw:'RPC_REQUEST_FAILED';
+          const errorName=error instanceof Error?error.name:'Unknown';
+          const causeCode=typeof error?.cause?.code==='string'?error.cause.code:undefined;
+          try{console.warn(JSON.stringify({event:'mainnet_rpc_transfer_fallback_failure',reason,error_name:errorName,cause_code:causeCode}));}catch{}
         }
       }
       return diagnosticFailure('PROVIDER_RESPONSE_UNAVAILABLE', 502, 'Provider response unavailable');
