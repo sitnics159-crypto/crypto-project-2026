@@ -397,6 +397,19 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     assets.set('/account/wallet/'+(htmlFile?'':file), {body,headers:{...privateHeaders,'content-type':htmlFile?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8',...(htmlFile?{'content-security-policy':"default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://crypto-project-2026.onrender.com https://node.shadownet.etherlink.com https://tonapi.io https://toncenter.com https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}:{})}});
   }
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+  // WalletConnect is optional; a missing bundle must not disable the account.
+  const wcProjectId = (env.WALLETCONNECT_PROJECT_ID || '').trim();
+  if (isProductionOrigin && /^[a-f0-9]{32}$/i.test(wcProjectId)) {
+    try {
+      const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
+      const doc = assets.get('/account/wallet/');
+      doc.body = doc.body.replace('<html lang="ru">', '<html lang="ru" data-walletconnect-project-id="'+wcProjectId+'">');
+      const extra = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
+      doc.headers['content-security-policy'] = doc.headers['content-security-policy'].replace('; form-action', extra+'; form-action');
+      doc.body = doc.body.replace('; base-uri', extra+'; base-uri');
+      assets.set('/account/wallet/walletconnect-bundle.mjs', {body:bundle,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+    } catch { console.warn('WalletConnect bundle unavailable'); }
+  }
   // Versioned public assets share the same explicit allowlist; protected HTML stays unaliased.
   const walletVersion = 'ton-v4';
   for (const [key, asset] of [...assets]) {
