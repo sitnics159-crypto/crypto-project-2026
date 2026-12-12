@@ -16,6 +16,19 @@ BEGIN
  END;
  IF NOT rejected THEN RAISE EXCEPTION 'Unverified receipt accepted'; END IF;
  INSERT INTO commercial_receipts.eth_credits VALUES(k,100);
+ rejected:=false;
+ BEGIN
+ PERFORM commercial.activate_live_invoice(i,k,ref,'0x'||repeat('c',40),t);
+ EXCEPTION WHEN raise_exception THEN rejected:=true;
+ END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Wrong recipient accepted'; END IF;
+ rejected:=false;
+ BEGIN
+ PERFORM commercial.activate_live_invoice(i,k,ref,'0x'||repeat('b',40),t-interval '1 day');
+ EXCEPTION WHEN raise_exception THEN rejected:=true;
+ END;
+ IF NOT rejected THEN RAISE EXCEPTION 'Out of window payment accepted'; END IF;
+ IF EXISTS(SELECT 1 FROM commercial.subscriptions WHERE user_id=u) THEN RAISE EXCEPTION 'Rejected payment activated subscription'; END IF;
  s:=commercial.activate_live_invoice(i,k,ref,'0x'||repeat('b',40),t);
  again:=commercial.activate_live_invoice(i,k,ref,'0x'||repeat('b',40),t);
  IF s IS DISTINCT FROM again OR (SELECT status FROM commercial.invoices WHERE id=i)<>'paid'
