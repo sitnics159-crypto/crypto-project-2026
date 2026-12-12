@@ -218,7 +218,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
     }
     if (tokenPage) upstream.searchParams.set('type', 'ERC-20');
     upstream.searchParams.set('apikey', apiKey);
-    const addressMatch=input.pathname.match(/^\\/addresses\\/(0x[0-9a-f]{40})$/i);
+    const addressMatch=input.pathname.match(/^\/addresses\/(0x[0-9a-f]{40})$/i);
     const rpcAddressFallback=async()=>{
       if(!addressMatch||request.signal.aborted)return null;
       const reserve=async()=>{
