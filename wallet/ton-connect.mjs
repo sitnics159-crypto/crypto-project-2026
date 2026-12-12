@@ -34,7 +34,7 @@ async function issueChallenge() {
 }
 async function verifyProof(wallet) {
   if (verifying || !wallet) return;
-  if (wallet.device?.appName !== 'tonkeeper') {
+  if (!['tonkeeper', 'tonkeeper-pro'].includes(wallet.device?.appName)) {
     report('Для подтверждения используйте только Tonkeeper.');
     return;
   }
@@ -119,19 +119,19 @@ async function start() {
         const payload = await issueChallenge();
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
-        const wallets = await ui.getWallets();
-        const desktop = wallets.find(wallet =>
-          wallet.appName === 'tonkeeper' &&
-          wallet.injected === true &&
-          typeof wallet.jsBridgeKey === 'string' &&
-          wallet.jsBridgeKey.length > 0
-        );
-        if (desktop) {
-          report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
-          await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
-        } else {
-          report('Keeper не предоставил браузеру прямой TON Connect bridge. Для подключения без QR требуется совместимый браузерный Keeper или поддерживаемая интеграция настольного приложения.');
-        }
+        const link = ui.connector.connect({
+          universalLink: 'https://app.tonkeeper.com/pro/ton-connect',
+          bridgeUrl: 'https://bridge.tonapi.io/bridge'
+        }, { tonProof: payload });
+        const url = new URL(link);
+        if (url.origin !== 'https://app.tonkeeper.com' || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid handoff');
+        const handoff = document.createElement('a');
+        handoff.href = 'tonkeeper-pro-tc://' + url.search;
+        handoff.textContent = 'Открыть установленный Keeper и подтвердить подпись';
+        mount.querySelector('a')?.remove();
+        mount.append(handoff);
+        report('Нажмите ссылку открытия Keeper. Разрешите Windows открыть приложение. Только подпись, без перевода.');
+
       } catch {
         report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
         ui.setConnectRequestParameters(null);
