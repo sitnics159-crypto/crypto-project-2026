@@ -2,7 +2,7 @@ import {readBoundedJson} from '../server/bounded-json.mjs';
 import {normalizeReceipt} from './dual-channel-receipts.mjs';
 import {checkEthereumEvidence} from './dual-channel-verification.mjs';
 // Fixed HTTPS endpoint, no signing or transaction submission.
-export async function verifyMainnetReceipt(input,expectedRecipient,{fetcher=fetch}={}){
+export async function readVerifiedMainnetReceipt(input,expectedRecipient,{fetcher=fetch}={}){
  try{
   if(normalizeReceipt(input).channel!=='ethereum')return false;
   let id=0;
@@ -21,6 +21,14 @@ export async function verifyMainnetReceipt(input,expectedRecipient,{fetcher=fetc
   const finalizedBlock=await rpc('eth_getBlockByNumber',['finalized',false]);
   if(!/^0x[0-9a-f]+$/i.test(receipt.blockNumber??''))return false;
   const canonicalBlock=await rpc('eth_getBlockByNumber',[receipt.blockNumber,false]);
-  return checkEthereumEvidence(input,{chainId,transaction,receipt,finalizedBlock,canonicalBlock},expectedRecipient);
+  if(!checkEthereumEvidence(input,{chainId,transaction,receipt,finalizedBlock,canonicalBlock},expectedRecipient))return false;
+  if(!/^0x(?:0|[1-9a-f][0-9a-f]*)$/i.test(canonicalBlock.timestamp??''))return false;
+  const paidAtMs=Number(BigInt(canonicalBlock.timestamp)*1000n);
+  if(!Number.isSafeInteger(paidAtMs)||paidAtMs<=0||paidAtMs>Date.now())return false;
+  return Object.freeze({reference:input.reference.toLowerCase(),recipient:expectedRecipient.toLowerCase(),amount:input.amount,paidAt:new Date(paidAtMs).toISOString()});
  }catch{return false;}
+}
+
+export async function verifyMainnetReceipt(input,expectedRecipient,options={}){
+ return Boolean(await readVerifiedMainnetReceipt(input,expectedRecipient,options));
 }
