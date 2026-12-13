@@ -134,7 +134,8 @@ async function start() {
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
         );
-        if (desktop && !mobile && button.dataset.forceDesktop !== 'true') {
+        const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
+        if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           const fallback = document.createElement('button');
           fallback.type = 'button';
@@ -142,7 +143,7 @@ async function start() {
           fallback.addEventListener('click', () => { fallback.remove(); button.dataset.forceDesktop = 'true'; button.click(); });
           mount.append(fallback);
           button.disabled = false;
-          ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
+          ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload });
         } else {
           const path = mobile ? '/ton-connect' : '/pro/ton-connect';
           const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
@@ -152,6 +153,7 @@ async function start() {
           handoff.href = mobile ? url.href : 'tonkeeper-pro-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
+          if (!mobile) handoff.click();
           if (!mobile) {
             const web = document.createElement('a');
             web.href = url.href;
@@ -160,7 +162,7 @@ async function start() {
             web.textContent = 'Открыть официальный Tonkeeper Pro через HTTPS';
             mount.append(web);
           }
-          report('Нажмите ссылку для открытия Keeper. Подтвердите только подпись, без перевода.');
+          report('Запрос передан настольному Keeper. Если браузер заблокировал запуск, используйте прямую ссылку выше. Не открывайте новый QR-код.');
         }
       } catch (error) {
         const code = ['RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
