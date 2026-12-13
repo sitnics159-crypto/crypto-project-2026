@@ -145,24 +145,24 @@ async function start() {
           button.disabled = false;
           ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload });
         } else {
-          const path = mobile ? '/ton-connect' : '/pro/ton-connect';
+          const path = '/ton-connect';
           const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
-          handoff.href = mobile ? url.href : 'tonkeeper-pro-tc://' + url.search;
+          handoff.href = 'tonkeeper-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
-          if (!mobile) handoff.click();
+          
           if (!mobile) {
             const web = document.createElement('a');
-            web.href = url.href;
+            web.href = 'tonkeeper-pro-tc://' + url.search;
             web.target = '_blank';
             web.rel = 'noopener noreferrer';
-            web.textContent = 'Открыть официальный Tonkeeper Pro через HTTPS';
+            web.textContent = 'Открыть Tonkeeper Pro (если установлен Pro)';
             mount.append(web);
           }
-          report('Запрос передан настольному Keeper. Если браузер заблокировал запуск, используйте прямую ссылку выше. Не открывайте новый QR-код.');
+          report('Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
         }
       } catch (error) {
         const code = ['RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
