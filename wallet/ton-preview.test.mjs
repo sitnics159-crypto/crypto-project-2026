@@ -12,3 +12,12 @@ test('provider balance representations preserve exact amounts and identity',()=>
  assert.throws(()=>parseTonAccount({address:TON_OWNER,status:'active',balance:Number.MAX_SAFE_INTEGER+1}));
  assert.equal(parseToken({jetton:{address:USDT_MASTER,decimals:6},wallet_address:{address:TON_OWNER},balance:1234567}),'1.234567');
 });
+
+test('successful empty filtered jetton index is zero, not a transport failure',async()=>{
+ const result=await readTonPreview({fetcher:async url=>{
+ if(url.includes('/jettons/'))return new Response('',{status:404});
+ if(url.includes('/jetton/wallets?'))return Response.json({jetton_wallets:[]});
+ if(url.includes('/jetton/transfers?'))return Response.json({jetton_transfers:[]});
+ return Response.json({address:TON_OWNER,status:'active',balance:'0'});
+ }});assert.deepEqual(result,{ton:'0',usdt:'0',incoming:[]});
+});
