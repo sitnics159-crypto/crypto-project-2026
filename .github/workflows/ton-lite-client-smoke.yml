@@ -1,0 +1,193 @@
+name: TON lite-client isolated smoke
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ton-lite-client-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download and verify official release asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --max-time 30 https://api.github.com/repos/ton-blockchain/ton/releases/tags/v2026.11 -o release.json
+          digest=$(jq -er '.assets[] | select(.name=="lite-client-linux-x86_64") | .digest | select(test("^sha256:[a-f0-9]{64}$")) | sub("^sha256:";"")' release.json)
+          curl --fail --silent --show-error --location --max-time 60 https://github.com/ton-blockchain/ton/releases/download/v2026.11/lite-client-linux-x86_64 -o lite-client
+          printf '%s  lite-client\n' "$digest" | sha256sum --check
+          chmod 700 lite-client
+          curl --fail --silent --show-error --location --max-time 30 https://ton.org/global.config.json -o global.json
+          jq -e '.liteservers | length > 0' global.json
+      - name: Read public masterchain block
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          connected=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > probe.json
+            if timeout 25 ./lite-client -C probe.json -c last > lite.log 2>&1 && grep -Ei 'latest masterchain block known to server is.*\(-1,' lite.log; then
+              connected=1
+              cp probe.json connected.json
+              break
+            fi
+            cat lite.log
+          done
+          test "$connected" = 1
+          echo 'Read-only connectivity only; not proof of transaction finality.'
+      - name: Inspect proof verification command support
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          supported=0
+          for n in 0 1 2 3 4 5; do
+            jq --argjson n "$n" '.liteservers |= [.[ $n ]]' global.json > help.json
+            if timeout 25 ./lite-client -C help.json -c help > proof-help.log 2>&1 && grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log; then
+              supported=1
+              break
+            fi
+            cat proof-help.log
+          done
+          test "$supported" = 1
+          cat proof-help.log
+          grep -Ei 'blkproof|blockproof|proofchain|checkproof' proof-help.log
+          echo 'Proof command discovery only; no transaction finality asserted.'
+      - name: Cross-check TON mainnet configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --max-time 30 https://raw.githubusercontent.com/ton-blockchain/ton-blockchain.github.io/main/global.config.json -o mirror.json
+          curl --fail --silent --show-error --max-time 30 https://ton-blockchain.github.io/testnet-global.config.json -o testnet.json
+          for f in global.json mirror.json; do
+            jq -e '.validator.zero_state | .workchain == -1 and .seqno == 0 and .root_hash == "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk=" and .file_hash == "XplPz01CXAps5qeSWUtxcyBfdAo5zVb1N979KLSKD24="' "$f"
+            jq -S '.validator | {zero_state,init_block,hardforks}' "$f" > "$f.anchor"
+          done
+          diff -u global.json.anchor mirror.json.anchor
+          jq -e '.validator.init_block | .seqno == 46894135 and .root_hash == "MEjmmhLPlG68mbTPnKYcP/Sz/MiMQBV2OsASBOzBv58=" and .file_hash == "u9rAtFQ+kUFEnOs3w8Y7punMTiyQTXf1bRfkSs8dG+0="' global.json
+          jq -e '.validator.zero_state.root_hash != "F6OpKZKqvqeFp6CQmFomXNMfMj2EnaUSOXN+Mh+wVWk="' testnet.json
+          echo 'Mainnet genesis and published checkpoint agree across official distribution channels; testnet differs.'
+          cat global.json.anchor
+      - name: Verify masterchain proof from configured checkpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          checkpoint=$(jq -er '.validator.init_block | select(.workchain == -1 and .seqno > 0) | [.workchain,.seqno,.root_hash,.file_hash] | @tsv' global.json)
+          IFS=$'\t' read -r wc seq root file <<< "$checkpoint"
+          roothex=$(printf '%s' "$root" | base64 -d | xxd -p -c 256)
+          filehex=$(printf '%s' "$file" | base64 -d | xxd -p -c 256)
+          [[ "$roothex" =~ ^[a-f0-9]{64}$ && "$filehex" =~ ^[a-f0-9]{64}$ ]]
+          from="(-1,8000000000000000,$seq):$roothex:$filehex"
+          verified=0
+          for attempt in 1 2 3 4 5 6; do
+            jq --argjson n "$attempt" '.liteservers |= [.[($n - 1)]]' global.json > attempt.json
+            echo "Testing explicit liteserver index $((attempt - 1))"
+            rc=0
+            if timeout 65 ./lite-client -C attempt.json -c "blkproofchain $from" > chain.log 2>&1; then
+              if grep -Eq 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log && ! grep -Eiq 'invalid proof|proof.*(failed|error)' chain.log; then
+                verified=1
+                break
+              fi
+            else
+              rc=$?
+            fi
+            cat chain.log
+            if grep -Eiq 'invalid proof|proof.*(verification failed|signature.*invalid)' chain.log; then exit 1; fi
+            if [[ "$rc" != 124 ]]; then
+              grep -Eiq 'Error : 651.*not found|Connection refused|Error : 653|timeout|timed out' chain.log || exit 1
+            fi
+          done
+          test "$verified" = 1
+          cat chain.log
+          grep -E 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log
+          if grep -Ei 'invalid proof|proof.*(failed|error)' chain.log; then exit 1; fi
+          echo 'Checkpoint-based proof probe only; transaction inclusion and independent checkpoint trust pending.'
+
+      - name: Verify transaction inclusion in proven masterchain block
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          block=$(grep -Eo 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log | tail -1 | sed 's/^valid complete proof chain: last block is //')
+          timeout 45 ./lite-client -C attempt.json -c "listblocktrans $block 16" > transactions.log 2>&1
+          cat transactions.log
+          candidate=$(grep -Eo 'account [A-Fa-f0-9]{64} lt [0-9]+ hash [A-Fa-f0-9]{64}' transactions.log | head -1)
+          read -r _ account _ lt _ hash <<< "$candidate"
+          timeout 45 ./lite-client -C attempt.json -c "dumptrans $block -1:$account $lt" > inclusion.log 2>&1
+          cat inclusion.log
+          grep -F 'transaction is ' inclusion.log
+          if grep -Eiq 'error|invalid proof|hash mismatch|transaction not found' inclusion.log; then exit 1; fi
+          echo 'Masterchain transaction inclusion probe only; shard and USDT payment semantics and corrupted-proof rejection remain pending.'
+
+      - name: Verify USDT master account state and shard linkage
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          block=$(grep -Eo 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log | tail -1 | sed 's/^valid complete proof chain: last block is //')
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          timeout 45 ./lite-client -C attempt.json -c "getaccount $account $block" > account-proof.log 2>&1
+          cat account-proof.log
+          grep -Ei 'got account state for 0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe with respect to blocks .* and \(0,[a-f0-9]+,[0-9]+\)' account-proof.log
+          grep -F 'account state is (account' account-proof.log
+          grep -E 'last transaction lt = [1-9][0-9]* hash = [A-Fa-f0-9]{64}' account-proof.log
+          if grep -Eiq 'error|invalid proof|account state is empty' account-proof.log; then exit 1; fi
+          echo 'AccountState::validate checks shard and account proofs against the explicit masterchain reference. Historical payment inclusion and corrupted proof rejection remain pending.'
+
+      - name: Verify authenticated transaction history
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          read -r lt hash <<< "$(sed -nE 's/^last transaction lt = ([0-9]+) hash = ([A-Fa-f0-9]{64})$/\1 \2/p' account-proof.log | head -1)"
+          [[ "$lt" =~ ^[1-9][0-9]*$ && "$hash" =~ ^[A-Fa-f0-9]{64}$ ]]
+          timeout 45 ./lite-client -C attempt.json -c "lasttrans $account $lt $hash 1" > history-positive.log 2>&1
+          cat history-positive.log
+          grep -E 'transaction #0 from block \(0,' history-positive.log
+          if grep -Eiq 'error|hash mismatch' history-positive.log; then exit 1; fi
+          echo 'Authenticated history lookup passed.'
+      - name: Build isolated official validator with local negative test
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v2026.11 --recurse-submodules --shallow-submodules https://github.com/ton-blockchain/ton.git "$RUNNER_TEMP/ton-source"
+          cd "$RUNNER_TEMP/ton-source"
+          python3 "$GITHUB_WORKSPACE/commercial/ton-local-negative-instrument.py"
+          clang++ --version
+          cmake -S . -B build -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_BUILD_TYPE=Release -DTON_USE_ROCKSDB=OFF -DTON_USE_ABSEIL=OFF -DUSE_QUIC=OFF
+          cmake --build build --target lite-client --parallel 2
+      - name: Reject altered hash inside official local validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          read -r lt hash <<< "$(sed -nE 's/^last transaction lt = ([0-9]+) hash = ([A-Fa-f0-9]{64})$/\1 \2/p' account-proof.log | head -1)"
+          timeout 60 ./ton-source/build/lite-client/lite-client -C attempt.json -c "lasttrans $account $lt $hash 1" > local-validator.log 2>&1
+          cat local-validator.log
+          grep -F 'LOCAL_TRANSACTION_HASH_REJECTION_CONFIRMED' local-validator.log
+          grep -E 'transaction #0 from block \(0,' local-validator.log
+
+      - name: Reject corrupted shard and account proof containers locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          block=$(grep -Eo 'valid complete proof chain: last block is \(-1,8000000000000000,[0-9]+\):[A-Fa-f0-9]{64}:[A-Fa-f0-9]{64}' chain.log | tail -1 | sed 's/^valid complete proof chain: last block is //')
+          account=0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe
+          timeout 60 ./ton-source/build/lite-client/lite-client -C attempt.json -c "getaccount $account $block" > local-proof.log 2>&1
+          cat local-proof.log
+          grep -F 'LOCAL_CORRUPTED_SHARD_BOC_REJECTED' local-proof.log
+          grep -F 'LOCAL_CORRUPTED_ACCOUNT_BOC_REJECTED' local-proof.log
+          grep -F 'account state is (account' local-proof.log
+          grep -E 'last transaction lt = [1-9][0-9]* hash = [A-Fa-f0-9]{64}' local-proof.log

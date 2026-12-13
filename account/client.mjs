@@ -1,0 +1,378 @@
+import { createAuthClient } from '@neon/auth';
+
+const auth = createAuthClient(location.origin + '/api/auth');
+const google = document.querySelector('#google-signin');
+const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
+const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
+const credentials = document.querySelector('#credentials');
+const verification = document.querySelector('#verification');
+const signup = document.querySelector('#signup');
+const signout = document.querySelector('#signout');
+const status = document.querySelector('#status');
+const profile = document.querySelector('#account-profile');
+const profileName = document.querySelector('#profile-name');
+const profileEmail = document.querySelector('#profile-email');
+const sessionWallet = document.querySelector('#session-wallet');
+const financePanel = document.querySelector('#finance-panel');
+let financeGeneration = 0;
+let financePolling = false;
+function clearFinance() {
+  financeGeneration++;
+  financePanel.hidden = true;
+  document.querySelector('#finance-manual-paynet').hidden = true;
+  document.querySelector('#finance-bank-details').textContent = '';
+  for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications']) document.querySelector('#finance-'+id).textContent = '';
+}
+async function refreshFinance() {
+  const generation = ++financeGeneration;
+  try {
+    const response = await fetch('/api/account/finance',{cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw Error();
+    const data = await response.json();
+    if (generation !== financeGeneration) return;
+    if (data.mode !== 'read_only' || data.coverage !== 'unverified' || data.revenue !== null || data.investments !== null) throw Error();
+    const labels = {recipient_not_verified:'Владение адресом получения ещё не подтверждено сервером',reconciliation_not_connected:'Автоматическая сверка поступлений USDT TON не активирована',not_connected:'Не подключено',not_verified:'Доставка не подтверждена',manual_transfer_only:'Личный Paynet: ручные переводы по реквизитам; сверка по выписке; коммерческий шлюз на паузе'};
+    const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
+    set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
+    set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
+    if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=24){
+      const sums=new Map();const personal=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
+      const purposes={revenue:'Выручка',investment:'Инвестиции',sponsorship:'Спонсорские средства',unclassified:'Назначение не установлено'};
+      for(const row of data.ledger.totals){
+        if(!Object.hasOwn(purposes,row.purpose)||!Object.hasOwn(units,row.currency)||row.decimals!==units[row.currency]||typeof row.amountAtomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(row.amountAtomic))throw Error();
+        if(row.channel==='paynet_bank'){personal.set(row.currency,(personal.get(row.currency)||0n)+BigInt(row.amountAtomic));continue;}
+        const key=row.purpose+':'+row.currency;sums.set(key,(sums.get(key)||0n)+BigInt(row.amountAtomic));
+      }
+      const lines=[];
+      if(personal.size)lines.push('Личный Paynet (отдельный учёт): '+Array.from(personal,([currency,n])=>{const raw=n.toString().padStart(3,'0');return raw.slice(0,-2)+'.'+raw.slice(-2)+' '+currency;}).join('; '));
+      for(const [purpose,label] of Object.entries(purposes)){
+        const entries=[];
+        for(const [key,n] of sums){const [p,currency]=key.split(':');if(p!==purpose)continue;const d=units[currency],raw=n.toString().padStart(d+1,'0');entries.push(raw.slice(0,-d)+'.'+raw.slice(-d)+' '+currency);}
+        if(entries.length){lines.push(label+': '+entries.join('; '));if(purpose==='revenue'||purpose==='investment')set(purpose==='revenue'?'revenue':'investments',entries.join('; '));}
+      }
+      set('status',lines.length?'Зарегистрированные поступления: '+lines.join(' | ')+'. Полнота сверки источников не подтверждена.':'Рабочий реестр подключён. Зарегистрированных поступлений пока нет; это не означает нулевой баланс.');
+    }else if(data.ledger?.status==='unavailable')set('status','Финансовый реестр временно недоступен. Баланс неизвестен.');
+    for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
+    // Ownership and payment reconciliation are independent capabilities.
+    const registry = Array.isArray(data.ownership) ? data.ownership : null;
+    for (const network of ['ethereum','ton']) {
+      const verified = registry?.some(row => row.network === network && typeof row.address === 'string' && row.address.length > 0);
+      const proof = registry === null ? 'Реестр владения недоступен' : verified ? 'Владение кошельком подтверждено' : 'Владение кошельком не подтверждено';
+      set(network, proof + (network === 'ton' ? '; ' + (labels[data.channels?.ton] || 'Статус сверки неизвестен') : '; автоматический приём платежей не активирован'));
+    }
+    set('notifications',labels[data.notifications] || 'Не проверено');
+    const details = data.manualPaynet;
+    const manual = document.querySelector('#finance-manual-paynet');
+    const bank = document.querySelector('#finance-bank-details');
+    manual.hidden = true;
+    bank.textContent = '';
+    if (details && typeof details.last4 === 'string' && /^[0-9]{4}$/.test(details.last4) &&
+        ['wallet','beneficiary','mdlIban','mdlBic','eurIban','eurBic'].every(key => typeof details[key] === 'string' && details[key].length <= 100)) {
+      bank.textContent = 'Карта •••• '+details.last4+'; Paynet: '+details.wallet+'; Получатель: '+details.beneficiary+
+        '; MDL IBAN: '+details.mdlIban+'; BIC: '+details.mdlBic+'; EUR IBAN: '+details.eurIban+'; BIC: '+details.eurBic+'.';
+      manual.hidden = false;
+    }
+    financePanel.hidden=false;
+  } catch {
+    if (generation === financeGeneration) clearFinance();
+  }
+}
+document.querySelector('#finance-refresh').addEventListener('click',()=>run(refreshFinance));
+async function pollFinance() {
+  if (document.hidden || profile.hidden || financePolling) return;
+  financePolling = true;
+  try { await refreshFinance(); } finally { financePolling = false; }
+}
+document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void pollFinance(); });
+setInterval(()=>void pollFinance(),15000);
+
+function clearProfile() {
+  clearFinance();
+  sessionWallet.hidden = true;
+  profile.hidden = true;
+  profileName.textContent = '';
+  profileEmail.textContent = '';
+}
+function showProfile(user) {
+  clearProfile();
+  if (user?.emailVerified !== true || typeof user.email !== 'string' || !user.email || user.email.length > 254) return;
+  const name = typeof user.name === 'string' ? user.name.trim().slice(0, 120) : '';
+  profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
+  profileEmail.textContent = user.email;
+  profile.hidden = false;
+  sessionWallet.hidden = !googleOnly;
+}
+const recoveryEmail = document.querySelector('#recovery-email');
+const recoveryPassword = document.querySelector('#recovery-password');
+const backToSignIn = document.querySelector('#back-to-signin');
+const checkout = document.querySelector('#test-checkout');
+const refreshPlan = document.querySelector('#refresh-plan');
+const paymentMode = document.querySelector('#payment-mode');
+const entitlements = document.querySelector('#entitlements');
+const entitlementStatus = document.querySelector('#entitlements-status');
+const featureNodes = {
+  advancedAnalytics: document.querySelector('#feature-analytics'),
+  professionalPdf: document.querySelector('#feature-pdf'),
+  corporateReports: document.querySelector('#feature-corporate')
+};
+function clearEntitlements() {
+  entitlements.hidden = true;
+  entitlementStatus.hidden = true;
+  entitlementStatus.textContent = '';
+  for (const node of Object.values(featureNodes)) node.textContent = '';
+}
+async function refreshEntitlements() {
+  clearEntitlements();
+  try {
+    const response = await fetch('/api/account/entitlements', {cache:'no-store', signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (data?.mode !== 'preview' || data.paidFeaturesEnabled !== false ||
+        !data.features || Object.keys(data.features).length !== 3 ||
+        !Object.keys(featureNodes).every(key => Object.hasOwn(data.features,key) && typeof data.features[key] === 'boolean')) throw new Error();
+    for (const [key,node] of Object.entries(featureNodes)) {
+      node.textContent = data.features[key] ? 'Предусмотрено тарифом' : 'Не предусмотрено тарифом';
+    }
+    entitlements.hidden = false;
+  } catch {
+    clearEntitlements();
+    entitlementStatus.textContent = 'Не удалось проверить возможности тарифа. Обновите тариф.';
+    entitlementStatus.hidden = false;
+  }
+}
+let email = '';
+let recoveryAddress = '';
+let recoveryTimer;
+let recoveryPending = false;
+function cancelRecoveryRetry() {
+  clearTimeout(recoveryTimer);
+  recoveryPending = false;
+}
+
+function closeRecovery() {
+  recoveryEmail.reset();
+  recoveryEmail.elements.email.readOnly = false;
+  recoveryPassword.reset();
+  recoveryAddress = '';
+  recoveryEmail.hidden = true;
+  recoveryPassword.hidden = true;
+  backToSignIn.hidden = true;
+}
+
+async function refresh({autoRetry = true} = {}) {
+  clearProfile();
+  cancelRecoveryRetry();
+  clearEntitlements();
+  checkout.hidden = true;
+  refreshPlan.hidden = true;
+  paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
+  status.textContent = 'Проверяем актуальную подписку…';
+  try {
+  const session = await auth.getSession();
+  if (session.error) throw new Error();
+  closeRecovery();
+  email = session.data?.user?.email ?? '';
+  credentials.hidden = googleOnly || Boolean(email);
+  google.hidden = !googleOnly || Boolean(email);
+  signout.hidden = !email;
+  verification.hidden = true;
+  if (!email) {
+    status.textContent = 'Войдите или создайте аккаунт.';
+    return;
+  }
+  if (identityOnly) {
+    if (session.data?.user?.banned === true || session.data?.user?.emailVerified !== true || typeof session.data?.user?.id !== 'string' || session.data.session?.userId !== session.data.user.id) {
+      status.textContent = 'Подтверждённая сессия недоступна.';
+      return;
+    }
+    showProfile(session.data.user);
+    await refreshFinance();
+    status.textContent = 'Вход выполнен. Коммерческие функции временно недоступны.';
+    paymentMode.textContent = 'Режим просмотра. Подписки и оплата отключены.';
+    return;
+  }
+  const response = await fetch('/api/account/subscription', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const result = await response.json();
+  if (response.status === 401) {
+    email = '';
+    credentials.hidden = googleOnly;
+    google.hidden = !googleOnly;
+    signout.hidden = true;
+    status.textContent = 'Сессия завершена. Войдите или создайте аккаунт.';
+    return;
+  }
+  if (response.status === 403 && result.error === 'verify_email') {
+    verification.hidden = false;
+    status.textContent = 'Подтвердите электронную почту, чтобы увидеть подписку.';
+    return;
+  }
+  if (!response.ok) throw new Error();
+  const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
+  if (!Object.hasOwn(names, result.plan)) throw new Error();
+  showProfile(session.data.user);
+  await refreshFinance();
+  await refreshEntitlements();
+  status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
+  refreshPlan.hidden = false;
+  if (result.plan === 'free' && result.testCheckout === true) {
+    checkout.hidden = false;
+    paymentMode.textContent = 'Stripe Sandbox: только тестовая оплата, без реальных списаний.';
+  }
+  if (result.plan === 'free' && new URLSearchParams(location.search).get('checkout') === 'success') {
+    status.textContent += '. Подтверждение оплаты ещё не получено. Обновите тариф.';
+  }
+  } catch {
+    clearEntitlements();
+    checkout.hidden = true;
+    refreshPlan.hidden = false;
+    status.textContent = 'Подписка временно недоступна. Обновите тариф.';
+    recoveryPending = true;
+    // At most one automatic read retry per refresh; never retry a payment.
+    if (autoRetry) recoveryTimer = setTimeout(() => {
+      if (recoveryPending) run(() => refresh({autoRetry:false}));
+    }, 5000);
+  }
+}
+
+function run(operation) {
+  const buttons = [...document.querySelectorAll('button')];
+  if (buttons.some(button => button.disabled)) return;
+  buttons.forEach(button => { button.disabled = true; });
+  operation().catch(() => { status.textContent = 'Не удалось выполнить запрос. Проверьте данные и повторите.'; })
+    .finally(() => { buttons.forEach(button => { button.disabled = false; }); });
+}
+
+google.addEventListener('click', () => run(async () => {
+  const result = await auth.signIn.social({ provider: 'google', callbackURL: location.origin + '/account' });
+  if (result.error) throw new Error();
+}));
+credentials.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = credentials.elements.email.value.trim();
+    const result = await auth.signIn.email({
+      email: address, password: credentials.elements.password.value
+    });
+    if (result.error?.code === 'EMAIL_NOT_VERIFIED') {
+      credentials.elements.password.value = '';
+      email = address;
+      verification.hidden = false;
+      status.textContent = 'Подтвердите электронную почту, чтобы войти.';
+      return;
+    }
+    if (result.error) throw new Error();
+    credentials.reset();
+    await refresh();
+  });
+});
+signup.addEventListener('click', () => {
+  if (!credentials.reportValidity()) return;
+  run(async () => {
+    const address = credentials.elements.email.value.trim();
+    const result = await auth.signUp.email({ email: address, password: credentials.elements.password.value, name: address.split('@')[0] });
+    credentials.reset();
+    if (result.error) throw new Error();
+    await refresh();
+    if (!email) {
+      email = address;
+      verification.hidden = false;
+      status.textContent = 'Для завершения регистрации подтвердите электронную почту.';
+    }
+  });
+});
+signout.addEventListener('click', () => run(async () => {
+  clearProfile();
+  cancelRecoveryRetry();
+  clearEntitlements();
+  checkout.hidden = true;
+  refreshPlan.hidden = true;
+  paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
+  const result = await auth.signOut();
+  if (result.error) throw new Error();
+  await refresh();
+}));
+document.querySelector('#send-code').addEventListener('click', () => run(async () => {
+  const result = await auth.emailOtp.sendVerificationOtp({ email, type: 'email-verification' });
+  if (result.error) throw new Error();
+  status.textContent = 'Код отправлен.';
+}));
+verification.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const result = await auth.emailOtp.verifyEmail({ email, otp: verification.elements.code.value });
+    verification.reset();
+    if (result.error) throw new Error();
+    await refresh();
+  });
+});
+
+document.querySelector('#recover').addEventListener('click', () => {
+  recoveryEmail.elements.email.value = credentials.elements.email.value;
+  credentials.elements.password.value = '';
+  credentials.hidden = true;
+  verification.hidden = true;
+  recoveryEmail.hidden = false;
+  backToSignIn.hidden = false;
+  status.textContent = 'Введите почту аккаунта для восстановления пароля.';
+  recoveryEmail.elements.email.focus();
+});
+backToSignIn.addEventListener('click', () => {
+  closeRecovery();
+  credentials.hidden = false;
+  status.textContent = 'Войдите или создайте аккаунт.';
+  credentials.elements.email.focus();
+});
+recoveryEmail.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryEmail.elements.email.value.trim();
+    const result = await auth.emailOtp.requestPasswordReset({ email: address });
+    if (result.error) throw new Error();
+    recoveryAddress = address;
+    recoveryEmail.elements.email.readOnly = true;
+    recoveryPassword.hidden = false;
+    status.textContent = 'Если аккаунт существует, на его почту отправлен код.';
+    recoveryPassword.elements.code.focus();
+  });
+});
+recoveryPassword.addEventListener('submit', event => {
+  event.preventDefault();
+  run(async () => {
+    const address = recoveryAddress;
+    if (!address) throw new Error();
+    const { code, password } = recoveryPassword.elements;
+    try {
+      const result = await auth.emailOtp.resetPassword({ email: address, otp: code.value, password: password.value });
+      if (result.error) throw new Error();
+    } catch {
+      status.textContent = 'Не удалось изменить пароль. Проверьте код или запросите новый.';
+      code.focus();
+      return;
+    } finally {
+      recoveryPassword.reset();
+    }
+    closeRecovery();
+    credentials.reset();
+    credentials.elements.email.value = address;
+    credentials.hidden = false;
+    status.textContent = 'Пароль изменён. Войдите с новым паролем.';
+    credentials.elements.password.focus();
+  });
+});
+checkout.addEventListener('click', () => run(async () => {
+  if (checkout.hidden) return;
+  const response = await fetch('/api/account/test-checkout', {
+    method: 'POST', headers: {'content-type':'application/json'},
+    credentials:'same-origin', cache:'no-store', body:JSON.stringify({plan:'pro'})
+  });
+  if (!response.ok) throw new Error();
+  const result = await response.json();
+  const url = new URL(result.url);
+  if (result.mode !== 'test' || url.origin !== 'https://checkout.stripe.com' || url.username || url.password) throw new Error();
+  location.assign(url.href);
+}));
+refreshPlan.addEventListener('click', () => run(refresh));
+window.addEventListener('online', () => {
+  if (recoveryPending) run(() => refresh({autoRetry:false}));
+});
+run(refresh);

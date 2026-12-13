@@ -122,6 +122,28 @@ const path = require('node:path');
       throw new Error('Visible language-toggle keyboard focus regression: ' + JSON.stringify(localeFocus));
     }
     await page.keyboard.press('Tab');
+    const networkFocus = await page.evaluate(() => ({
+      id: document.activeElement?.id || '',
+      outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+      outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+    }));
+    if (networkFocus.id !== 'network-mainnet' ||
+        networkFocus.outlineStyle === 'none' ||
+        networkFocus.outlineWidth === '0px') {
+      throw new Error('Visible network-switch keyboard focus regression: ' + JSON.stringify(networkFocus));
+    }
+    for (const id of ['network-etherlink','network-market']) {
+      await page.keyboard.press('Tab');
+      const focus = await page.evaluate(() => ({
+        id: document.activeElement?.id || '',
+        outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+        outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+      }));
+      if (focus.id !== id || focus.outlineStyle === 'none' || focus.outlineWidth === '0px') {
+        throw new Error('Visible additional navigation keyboard focus regression: ' + JSON.stringify(focus));
+      }
+    }
+    await page.keyboard.press('Tab');
     const keyboardFocus = await page.evaluate(() => ({
       id: document.activeElement?.id || '',
       outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
@@ -277,7 +299,7 @@ const path = require('node:path');
       const makePayload = (address, kind, isPage) => {
         if (kind === 'info') return { hash: address, coin_balance: '0', is_contract: false };
         if (kind === 'transactions') return {
-          items: [{ hash: address + (isPage ? '-late-tx' : '-first-tx'), value: '0', block_number: 1 }],
+          items: [{ hash: address + (isPage ? '2' : '1').repeat(24), value: '0', block_number: 1 }],
           next_page_params: isPage ? null : { block_number: 123, index: 0 }
         };
         return {
@@ -338,7 +360,7 @@ const path = require('node:path');
         await waitFor(() => counts.initialACompleted === 3);
         const staleInitialIgnored =
           document.querySelector('#a-hash').textContent.toLowerCase() === addressB &&
-          addressTxItems.length === 1 && addressTxItems[0].hash === addressB + '-first-tx' &&
+          addressTxItems.length === 1 && addressTxItems[0].hash === addressB + '1'.repeat(24) &&
           tokenTransferAddress === addressB && tokenTransferItems.length === 1 &&
           tokenTransferItems[0].transaction_hash === addressB + '-first-token' &&
           !addressButton.disabled && addressLoading.hidden;
@@ -364,7 +386,7 @@ const path = require('node:path');
         await waitFor(() => counts.pageBTxCompleted === 1 && counts.pageBTokenCompleted === 1);
         const stalePagesIgnored =
           document.querySelector('#a-hash').textContent.toLowerCase() === addressC &&
-          addressTxItems.length === 1 && addressTxItems[0].hash === addressC + '-first-tx' &&
+          addressTxItems.length === 1 && addressTxItems[0].hash === addressC + '1'.repeat(24) &&
           tokenTransferAddress === addressC && tokenTransferItems.length === 1 &&
           tokenTransferItems[0].transaction_hash === addressC + '-first-token' &&
           !addressTxLoading && !tokenTransferLoading &&
@@ -604,7 +626,7 @@ const path = require('node:path');
             const target = String(url);
             if (target.endsWith('/transactions') && failingEndpoint === 'transactions') return makeResponse(503, {});
             if (target.includes('/token-transfers') && failingEndpoint === 'token-transfers') return makeResponse(429, {});
-            if (target.endsWith('/transactions')) return makeResponse(200, { items: [{ hash: address + '-tx' }], next_page_params: null });
+            if (target.endsWith('/transactions')) return makeResponse(200, { items: [{ hash: address + '3'.repeat(24) }], next_page_params: null });
             if (target.includes('/token-transfers')) return makeResponse(200, { items: [{ transaction_hash: address + '-token', token_type: 'ERC-20' }], next_page_params: null });
             return makeResponse(200, { hash: address, coin_balance: '0', is_contract: false });
           };

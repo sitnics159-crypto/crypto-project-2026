@@ -17,7 +17,7 @@ permissions:
 jobs:
   offline-tests:
     name: offline-tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: 22
       - name: Run Blockscout server unit tests
-        run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs
+        run: node --test tests/blockscout-sepolia.test.mjs tests/blockscout-shared-rate-limit.test.mjs tests/render-client-identity.test.mjs
+      - name: Verify API diagnostic reason codes and privacy
+        run: node --test tests/api-diagnostic-reasons.test.mjs
       - name: Run Chainstack Sepolia RPC unit tests
         run: node --test tests/chainstack-sepolia.test.mjs tests/chainstack-probe.test.mjs tests/chainstack-startup.test.mjs
       - name: Run Insight Report unit tests
@@ -41,7 +43,14 @@ jobs:
       - name: Install pinned Playwright
         run: |
           npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
+          npx playwright install chromium
+          # Hosted Ubuntu runners normally already have the Chromium libraries.
+          # Install OS dependencies only if the actual browser launch fails.
+          if ! node --input-type=module -e "import { chromium } from 'playwright'; const b = await chromium.launch(); await b.close();"; then
+            sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 update
+            npx playwright install-deps chromium
+            node --input-type=module -e "import { chromium } from 'playwright'; const b = await chromium.launch(); await b.close();"
+          fi
       - name: Start local preview server
         run: |
           python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/preview-server.log 2>&1 &
@@ -54,7 +63,11 @@ jobs:
       - name: Run deterministic tests without external network
         run: |
           node --test tests/blockscout-pro-probe.test.mjs
+          node --test tests/build-without-kraken.test.mjs tests/public-pricing.test.mjs
           node tests/financial-validation.mjs
           node tests/blockscout-sepolia-browser.mjs
           node tests/offline-regression.cjs
           node tests/accessibility-regression.cjs
+          npm run build:account
+          node tests/account-browser-lifecycle.mjs
+          node --test commercial/account-readiness.test.mjs

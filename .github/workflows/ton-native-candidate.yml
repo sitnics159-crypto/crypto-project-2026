@@ -1,0 +1,19 @@
+name: Native TON candidate tests
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-native-candidate*'
+      - '.github/workflows/ton-native-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-native-candidate.test.mjs
+
+      - run: node commercial/ton-native-candidate.live.mjs

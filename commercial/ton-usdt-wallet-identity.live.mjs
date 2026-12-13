@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readBoundedJson} from '../server/bounded-json.mjs';
+import {USDT_MASTER} from './ton-index-screening.mjs';
+import {checkUsdtWalletIdentity} from './ton-usdt-wallet-identity.mjs';
+const url=new URL('https://toncenter.com/api/v3/jetton/wallets');
+url.search=new URLSearchParams({jetton_address:USDT_MASTER,limit:'20'});
+const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+assert.ok(response.ok,'TON Center unavailable');
+const data=await readBoundedJson(response);
+const raw=/^0:[0-9a-f]{64}$/i;
+const w=data.jetton_wallets.find(w=>raw.test(w.owner)&&raw.test(w.address)&&w.jetton?.toLowerCase()===USDT_MASTER&&/^[1-9][0-9]*$/.test(w.balance));
+assert.ok(w,'No eligible public USDT wallet');
+const owner=w.owner.toLowerCase(),wallet=w.address.toLowerCase();
+assert.equal(await checkUsdtWalletIdentity(owner,wallet),true,'TonAPI identity mismatch');
+await new Promise(r=>setTimeout(r,1500));
+assert.equal(await checkUsdtWalletIdentity(owner,'0:'+'0'.repeat(64)),false);
+console.log('Public USDT wallet identity matched across both sources; incorrect wallet rejected; no funds moved.');

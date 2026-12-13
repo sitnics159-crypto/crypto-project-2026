@@ -1,0 +1,29 @@
+name: CSP digest verification
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  digest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Calculate and verify inline script digest
+        run: |
+          node --input-type=module <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {createHash} from 'node:crypto';
+          const html = readFileSync('index.html', 'utf8');
+          const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+          if (scripts.length !== 1) throw Error('Expected exactly one inline script');
+          const digest = 'sha256-' + createHash('sha256').update(scripts[0][1], 'utf8').digest('base64');
+          console.log(digest);
+          if (!html.includes("'" + digest + "'")) throw Error('CSP digest mismatch');
+          NODE

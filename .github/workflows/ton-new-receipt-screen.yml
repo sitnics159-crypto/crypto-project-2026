@@ -1,0 +1,19 @@
+name: TON new receipt screening
+on:
+  pull_request:
+    paths:
+      - 'commercial/ton-new-receipt-screen*'
+      - '.github/workflows/ton-new-receipt-screen.yml'
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test commercial/ton-new-receipt-screen.test.mjs
+      - run: node commercial/ton-new-receipt-screen.live.mjs

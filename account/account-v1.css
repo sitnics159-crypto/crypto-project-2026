@@ -1,0 +1,27 @@
+:root{color-scheme:light;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#20384b;background:#e7eef5;line-height:1.55}
+*{box-sizing:border-box}
+body{margin:0;min-width:0}
+main{max-width:960px;margin:auto;padding:clamp(16px,4vw,40px)}
+h1{font-size:clamp(1.45rem,4vw,2.15rem);line-height:1.2;color:#fff;background:#36566e;border-radius:16px;padding:22px;margin:0 0 20px;letter-spacing:-.025em}
+h2{font-size:clamp(1.15rem,3vw,1.5rem);color:#244b69;margin:0 0 12px;line-height:1.3}
+section,form{background:#f7faff;border:1px solid #b9cbdc;border-radius:16px;padding:clamp(16px,3vw,25px);margin:0 0 16px;box-shadow:0 3px 12px #2847600c}
+[hidden]{display:none!important}
+p{margin:10px 0;overflow-wrap:anywhere}
+a{color:#175581;text-underline-offset:3px;font-weight:600;overflow-wrap:anywhere}
+#account-profile a{display:inline-block;padding:10px 14px;border:1px solid #a5bfd4;border-radius:9px;background:#e0edf8;text-decoration:none}
+#finance-panel{background:#f1f6fb;border-color:#94afc5}
+#finance-status{background:#dbe8f3;border-left:4px solid #527a9a;padding:12px 14px;border-radius:8px}
+#finance-panel dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+.finance-metric{background:#fff;border:1px solid #b7cadd;border-radius:12px;padding:14px;min-width:0}
+.finance-metric:nth-child(-n+2){background:#dcebf7;border-color:#9dbbd3}
+.finance-metric dt{font-weight:700;color:#365a76;font-size:.9rem;margin:0 0 6px}
+.finance-metric dd{margin:0;font-weight:600;font-size:1.05rem;overflow-wrap:anywhere}
+button{font:inherit;font-weight:650;min-height:44px;border:1px solid #365c7b;border-radius:9px;background:#365c7b;color:#fff;padding:10px 16px;margin:4px 5px 4px 0;cursor:pointer}
+button:hover{background:#294b68}
+button:disabled{opacity:.65;cursor:default}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #1769a5;outline-offset:3px}
+#signout{color:#244b69;background:#e1eaf3;border-color:#8ba7bf}
+#payment-mode,#status,#entitlements-status{background:#dce7f1;border-radius:10px;padding:12px 15px}
+label{display:block;margin:12px 0;font-weight:600}
+input{display:block;width:100%;max-width:440px;padding:10px;font:inherit;border:1px solid #819db5;border-radius:8px;background:#fff;color:#20384b}
+@media(max-width:520px){main{padding:12px}h1{padding:18px}#finance-panel dl{grid-template-columns:1fr;gap:8px}#finance-refresh{width:100%}#account-profile a{display:block}}

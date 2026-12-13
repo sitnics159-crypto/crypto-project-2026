@@ -1,0 +1,457 @@
+import { readFile } from 'node:fs/promises';
+import { accountReadiness } from './account-readiness.mjs';
+import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
+import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
+import { launchAllows } from '../commercial/launch-entitlements.mjs';
+import { readBoundedJson } from './bounded-json.mjs';
+import { createTonSessionChallenge } from '../commercial/ton-session-challenge.mjs';
+import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
+import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-proof.mjs';
+
+import { createTronSessionChallenge } from '../commercial/tron-owner-proof.mjs';
+import { createWalletRegistry } from './wallet-registry.mjs';
+
+const routes = new Map([
+  ['/api/auth/sign-up/email', 'POST'],
+  ['/api/auth/sign-in/email', 'POST'],
+  ['/api/auth/sign-out', 'POST'],
+  ['/api/auth/get-session', 'GET'],
+  ['/api/auth/email-otp/send-verification-otp', 'POST'],
+  ['/api/auth/email-otp/verify-email', 'POST'],
+  ['/api/auth/email-otp/request-password-reset', 'POST'],
+  ['/api/auth/email-otp/reset-password', 'POST']
+]);
+const privateHeaders = {
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer'
+};
+const json = (status, value) => Response.json(value, { status, headers: privateHeaders });
+
+// Optional owner-only transfer instructions. Never store or return full card PAN, PIN or CVV.
+export function parseManualPaynet(raw) {
+  try {
+    if (typeof raw !== 'string' || raw.length > 1024) return null;
+    const data = JSON.parse(raw);
+    const iban = value => {
+      if (typeof value !== 'string' || !/^[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}$/.test(value)) return false;
+      let remainder = 0;
+      for (const c of value.slice(4) + value.slice(0,4)) {
+        for (const digit of /[A-Z]/.test(c) ? String(c.charCodeAt(0)-55) : c) remainder = (remainder*10+Number(digit))%97;
+      }
+      return remainder === 1;
+    };
+    if (!data || Object.keys(data).length !== 7 ||
+        !/^[0-9]{4}$/.test(data.last4) || typeof data.last4 !== 'string' ||
+        !/^[0-9]{6,20}$/.test(data.wallet) || typeof data.wallet !== 'string' ||
+        typeof data.beneficiary !== 'string' || !/^[A-Za-z][A-Za-z .'-]{1,99}$/.test(data.beneficiary) ||
+        !iban(data.mdlIban) || !data.mdlIban.startsWith('MD') ||
+        !iban(data.eurIban) ||
+        typeof data.mdlBic !== 'string' || !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(data.mdlBic) ||
+        typeof data.eurBic !== 'string' || !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(data.eurBic)) return null;
+    const {last4,wallet,beneficiary,mdlIban,mdlBic,eurIban,eurBic}=data;
+    return Object.freeze({last4,wallet,beneficiary,mdlIban,mdlBic,eurIban,eurBic});
+  } catch { return null; }
+}
+
+export function createFinanceReader(db) {
+ return async()=>{
+  const {rows}=await db.query('SELECT channel,currency,decimals,purpose,receipt_count::text,amount_atomic::text FROM owner_finance.totals ORDER BY channel,currency,purpose');
+  if(!Array.isArray(rows)||rows.length>24)throw Error('Invalid finance totals');
+  return rows.map(({channel,currency,decimals,purpose,receipt_count,amount_atomic})=>{
+   if(!((channel==='paynet_bank'&&['EUR','MDL','GBP'].includes(currency)&&decimals===2)||(channel==='ethereum'&&currency==='ETH'&&decimals===18)||(channel==='ton'&&currency==='USDT'&&decimals===6))||!['revenue','investment','sponsorship','unclassified'].includes(purpose)||typeof receipt_count!=='string'||!/^[1-9][0-9]{0,18}$/.test(receipt_count)||typeof amount_atomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(amount_atomic))throw Error('Invalid finance row');
+   return {channel,currency,decimals,purpose,count:receipt_count,amountAtomic:amount_atomic};
+  });
+ };
+}
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null }) {
+  let active = 0;
+  return async function account(request) {
+    const { pathname, search } = new URL(request.url);
+    // Neon OAuth returns to the account page with a one-time verifier.
+    // Exchange it only through the managed provider, with its challenge cookie.
+    const callback = new URL(request.url);
+    if (googleEnabled &&
+        pathname === '/account' && request.method === 'GET' &&
+        callback.searchParams.has('neon_auth_session_verifier')) {
+      const headers = new Headers(privateHeaders);
+      headers.set('location', origin + '/account');
+      const fail = () => {
+        headers.set('location', origin + '/account?auth=retry');
+        return new Response(null, {status:303, headers});
+      };
+      const verifier = callback.searchParams.getAll('neon_auth_session_verifier');
+      const cookies = request.headers.get('cookie') ?? '';
+      if (verifier.length !== 1 || !/^[A-Za-z0-9_-]{1,256}$/.test(verifier[0]) ||
+          !/(?:^|;\s*)__Secure-neon-auth\.session_chall(?:a|e)nge=/.test(cookies) ||
+          (request.headers.get('origin') && request.headers.get('origin') !== origin)) {
+        console.warn('Sandbox OAuth callback: invalid or missing challenge');
+        return fail();
+      }
+      if (active >= 8) return fail();
+      active++;
+      try {
+        const target = new URL(origin + '/api/auth/get-session');
+        target.searchParams.set('neon_auth_session_verifier', verifier[0]);
+        target.searchParams.set('disableCookieCache', 'true');
+        const upstream = await proxy(new Request(target, {
+          headers: {cookie:cookies, origin}, signal:request.signal
+        }), 'get-session');
+        if (!upstream.ok) {
+          console.warn('Sandbox OAuth callback: exchange rejected', upstream.status);
+          return fail();
+        }
+        const data = await readBoundedJson(upstream, 64 * 1024);
+        if (!data?.session || typeof data?.user?.id !== 'string' ||
+            data.session.userId !== data.user.id) return fail();
+        for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
+        console.info('Sandbox OAuth callback: managed session exchanged');
+        return new Response(null, {status:303, headers});
+      } catch {
+        console.warn('Sandbox OAuth callback: exchange unavailable');
+        return fail();
+      } finally { active--; }
+    }
+    const asset = assets.get(pathname);
+    const isWallet = pathname === '/account/wallet/';
+    // Tracking tags are ignored only on the wallet document, never on auth or payment APIs.
+    const trackingKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
+    const walletTracking = isWallet && request.method === 'GET' && [...callback.searchParams].every(([key,value]) => trackingKeys.has(key) && /^[a-zA-Z0-9_. -]{0,128}$/.test(value) && callback.searchParams.getAll(key).length === 1);
+    if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account')) {
+      return new Response(asset.body, { headers: asset.headers });
+    }
+    const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
+    const isSubscription = pathname === '/api/account/subscription';
+    const isCheckout = pathname === '/api/account/test-checkout';
+    const isEntitlements = pathname === '/api/account/entitlements';
+    const isFinance = pathname === '/api/account/finance';
+    const isTonIssue = pathname === '/api/account/ton/challenge';
+    const isTonVerify = pathname === '/api/account/ton/verify';
+    const isTonProof = isTonIssue || isTonVerify;
+    const isTronIssue = pathname === '/api/account/tron/challenge';
+    const isTronVerify = pathname === '/api/account/tron/verify';
+    const isTronProof = isTronIssue || isTronVerify;
+    if (isTronProof && (!tronChallenge || !walletRegistry)) return json(404,{error:'not_found'});
+    const isEthereumIssue = pathname === '/api/account/ethereum/challenge';
+    const isEthereumVerify = pathname === '/api/account/ethereum/verify';
+    const isEthereumProof = isEthereumIssue || isEthereumVerify;
+    if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
+    if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
+    if (identityOnly && isCheckout) return json(404, {error:'not_found'});
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
+      return json(405, { error: 'method_not_allowed' });
+    }
+    // Permit top-level wallet document navigation from external links only.
+    // All API requests retain the original origin and fetch-site checks.
+    const walletNavigation = isWallet && request.method === 'GET' &&
+      request.headers.get('sec-fetch-mode') === 'navigate' &&
+      request.headers.get('sec-fetch-dest') === 'document';
+    // A wallet document is a browser entry point, not an API.
+    // Send unauthenticated users to the fixed same-origin sign-in page.
+    const signInRequired = () => isWallet
+      ? new Response(null, {status:303, headers:{...privateHeaders, location:origin + '/account'}})
+      : json(401, {error:'sign_in_required'});
+    const source = request.headers.get('origin');
+    // External top-level links may reach the account entry page, but never
+    // receive a protected document or bypass the origin check.
+    if (isWallet && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
+        request.headers.get('sec-fetch-dest') === 'document' &&
+        ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
+      return signInRequired();
+    }
+    if ((source && source !== origin) || (request.method === 'POST' && source !== origin) ||
+        (!walletNavigation && ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site')))) {
+      return json(403, { error: 'origin_denied' });
+    }
+    if (active >= 8) return json(503, { error: 'busy' });
+    active++;
+    try {
+      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !isTronProof) {
+        if (googleSignIn) {
+          const input = await readBoundedJson(request.clone(), 4096);
+          if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
+              Object.keys(input).some(key => !['provider','callbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
+        }
+        const upstreamRequest = pathname === '/api/auth/get-session'
+          ? new Request(request.url + '?disableCookieCache=true', request)
+          : request;
+        const upstream = await proxy(upstreamRequest, pathname.slice('/api/auth/'.length));
+        const headers = new Headers(privateHeaders);
+        headers.set('content-type', 'application/json');
+        for (const cookie of upstream.headers.getSetCookie()) headers.append('set-cookie', cookie);
+        const body = upstream.body ? await readBoundedJson(upstream, 64 * 1024) : null;
+        return new Response(body === null ? 'null' : JSON.stringify(body), { status: upstream.status, headers });
+      }
+
+      // The managed service checks the session on every protected request.
+      const sessionRequest = new Request(origin + '/api/auth/get-session?disableCookieCache=true', {
+        headers: { cookie: request.headers.get('cookie') ?? '', origin },
+        signal: request.signal
+      });
+      const sessionResponse = await proxy(sessionRequest, 'get-session');
+      if ([401, 403].includes(sessionResponse.status)) return signInRequired();
+      if (!sessionResponse.ok) return json(503, { error: 'unavailable' });
+      const data = await readBoundedJson(sessionResponse, 64 * 1024);
+      const user = data?.user;
+      if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
+          data.session.userId !== user.id) return signInRequired();
+      if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (isTonProof) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        const input=await readBoundedJson(request,8192);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isTonIssue) {
+          if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
+          return json(200,tonChallenge.issue(data.session.id));
+        }
+        const verified=await tonChallenge.verify(data.session.id,input);
+        if(verified && walletRegistry) await walletRegistry.record(user.id,'ton',input.address);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
+      }
+      if (isEthereumProof) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        const input=await readBoundedJson(request,8192);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isEthereumIssue) {
+          if(Object.keys(input).length!==1||typeof input.address!=='string')return json(400,{error:'invalid_request'});
+          try{return json(200,ethereumChallenge.issue(data.session.id,input.address));}catch{return json(400,{error:'invalid_address'});}
+        }
+        if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
+        const verified=ethereumChallenge.verify(data.session.id,input);
+        if(verified && walletRegistry) await walletRegistry.record(user.id,'ethereum',input.address);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
+      }
+      if (isTronProof) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        const input=await readBoundedJson(request,8192);
+        if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isTronIssue) {
+          if(Object.keys(input).length!==1||typeof input.address!=='string')return json(400,{error:'invalid_request'});
+          try{return json(200,tronChallenge.issue(data.session.id,input.address));}catch{return json(400,{error:'invalid_address'});}
+        }
+        if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
+        const verified=tronChallenge.verify(data.session.id,input);
+        if(verified && walletRegistry) await walletRegistry.record(user.id,'tron',input.address);
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
+      }
+      if (isFinance) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
+        let ledger={status:'not_connected',totals:[]};
+        if(typeof loadFinance==='function'){try{ledger={status:'available',totals:await loadFinance()};}catch{ledger={status:'unavailable',totals:[]};}}
+        let ownership=null;
+        if(walletRegistry){try{ownership=await walletRegistry.read(user.id);}catch{ownership=null;}}
+        return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
+      }
+      if (identityOnly) {
+        // Session-only mode must never read, bind or mutate commercial identities.
+        if (user.banned === true) return json(403, {error:'access_denied'});
+        if (isWallet && googleEnabled && asset) return new Response(asset.body, {headers:asset.headers});
+        if (isSubscription || isEntitlements || isCheckout || isWallet) return json(503, {error:'unavailable'});
+      }
+      if (bindIdentity) await bindIdentity(data);
+      if (isWallet) {
+        if (!googleEnabled || typeof bindIdentity !== 'function' || !asset) return json(503, {error:'unavailable'});
+        return new Response(asset.body, {headers:asset.headers});
+      }
+      const subscription = await loadSubscription(user.id);
+      const plan = effectiveLaunchPlan(subscription);
+      if (isEntitlements) {
+        // Preview the launch policy only; no paid feature is enabled by this response.
+        const now = Date.now();
+        const record = subscription && {...subscription, catalogVersion: 'launch-v1'};
+        const features = Object.fromEntries(['advancedAnalytics','professionalPdf','corporateReports']
+          .map(feature => [feature, launchAllows(record, feature, now)]));
+        return json(200, { mode: 'preview', paidFeaturesEnabled: false, features });
+      }
+      if (isCheckout) {
+        if (plan !== 'free') return json(409, { error: 'existing_subscription' });
+        const input = await readBoundedJson(request, 1024);
+        if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length !== 1 || input.plan !== 'pro') {
+          return json(400, { error: 'invalid_plan' });
+        }
+        const session = await startTestCheckout({ subject: user.id, planId: 'pro', amountCents: 2900, currency: 'usd' });
+        const url = new URL(session?.url);
+        if (session.livemode !== false || !/^cs_test_[A-Za-z0-9]+$/.test(session.id ?? '') ||
+            url.origin !== 'https://checkout.stripe.com' || url.username || url.password) {
+          return json(503, { error: 'unavailable' });
+        }
+        return json(200, { url: url.href, mode: 'test' });
+      }
+      return json(200, { plan, ...(plan === 'free' && typeof startTestCheckout === 'function' ? {testCheckout:true} : {}) });
+    } catch {
+      return json(503, { error: 'unavailable' });
+    } finally {
+      active--;
+    }
+  };
+}
+
+export function createSubscriptionReader(db, issuer) {
+  return async subject => {
+    const { rows } = await db.query(`
+      SELECT s.plan_id AS plan, s.status, s.starts_at, s.ends_at
+      FROM commercial.neon_identities AS i
+      JOIN commercial.subscriptions AS s ON s.user_id = i.user_id
+      WHERE i.issuer = $1 AND i.subject = $2 AND s.status = 'active'
+      LIMIT 2
+    `, [issuer, subject]);
+    // An ambiguous or corrupt record is not equivalent to an unpaid account.
+    // Reject checkout as well as plan display until authoritative data is available.
+    if (!Array.isArray(rows) || rows.length > 1) throw new Error('Invalid subscription result');
+    if (rows.length === 0) return undefined;
+    const row = rows[0];
+    const startsAtMs = row?.starts_at instanceof Date ? row.starts_at.getTime() : NaN;
+    const endsAtMs = row?.ends_at instanceof Date ? row.ends_at.getTime() : NaN;
+    if (row?.status !== 'active' || typeof row.plan !== 'string' ||
+        !Object.hasOwn(LAUNCH_CATALOG, row.plan) ||
+        !Number.isSafeInteger(startsAtMs) || !Number.isSafeInteger(endsAtMs) ||
+        startsAtMs < 0 || endsAtMs <= startsAtMs) {
+      throw new Error('Invalid subscription record');
+    }
+    return { plan: row.plan, status: row.status, startsAtMs, endsAtMs };
+  };
+}
+
+export async function installNeonAccount(env, server, {webhookReady=false}={}) {
+  if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') {
+    console.log(JSON.stringify(accountReadiness(env,{webhookReady})));
+    return;
+  }
+  const origin = new URL(env.COMMERCIAL_ACCOUNT_ORIGIN);
+  const productionOrigin = 'https://crypto-project-2026.onrender.com';
+  const sandboxOrigin = 'https://crypto-project-2026-auth-sandbox.onrender.com';
+  const isProductionOrigin = origin.origin === productionOrigin;
+  const isSandboxOrigin = origin.origin === sandboxOrigin;
+  if (!isProductionOrigin && !isSandboxOrigin) throw new Error('Unsupported account origin');
+  // Each Render service has its own environment namespace. Production and
+  // the dedicated auth-sandbox service use the same variable names but
+  // independent values, databases, issuers and cookie secrets.
+  // Never route a production session into the Stripe test identity or checkout worker.
+  const auth = new URL(env.NEON_AUTH_BASE_URL);
+  const database = new URL(env.COMMERCIAL_ACCOUNT_DATABASE_URL);
+  const cookieSecret = env.NEON_AUTH_COOKIE_SECRET;
+  if (isSandboxOrigin && auth.href !== 'https://ep-winter-wind-bgurmbsv.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Sandbox Auth issuer');
+  if (isProductionOrigin && auth.href !== 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth') throw new Error('Invalid Production Auth issuer');
+  if (origin.origin !== env.COMMERCIAL_ACCOUNT_ORIGIN ||
+      !(origin.protocol === 'https:' || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin.origin)) ||
+      auth.protocol !== 'https:' || !auth.hostname.includes('.neonauth.') ||
+      (!auth.hostname.endsWith('.neon.tech') && !auth.hostname.endsWith('.neon.build')) ||
+      auth.port || auth.username || auth.password || auth.search || auth.hash ||
+      !/^\/[\w-]+\/auth$/.test(auth.pathname) ||
+      !['postgres:', 'postgresql:'].includes(database.protocol) ||
+      !cookieSecret || cookieSecret.length < 32) throw new Error('Invalid account configuration');
+
+  const [{ handleAuthProxyRequest }, { Pool }, html, script] = await Promise.all([
+    import('@neon/auth/server'), import('pg'),
+    readFile(new URL('../account/index.html', import.meta.url)),
+    readFile(new URL('../dist/account.js', import.meta.url))
+  ]);
+  for (const key of ['sslmode', 'sslcert', 'sslkey', 'sslrootcert', 'ssl', 'uselibpqcompat']) {
+    database.searchParams.delete(key);
+  }
+  const db = new Pool({
+    connectionString: database.href, ssl: { rejectUnauthorized: true }, max: 2,
+    connectionTimeoutMillis: 5000, query_timeout: 5000, statement_timeout: 5000
+  });
+  db.on('error', () => {});
+  server.once('close', () => { void db.end(); });
+  let loadFinance;
+  if(origin.origin==='https://crypto-project-2026.onrender.com'&&env.FINANCE_LEDGER_DATABASE_URL){
+   try{
+    const url=new URL(env.FINANCE_LEDGER_DATABASE_URL);
+    if(!['postgres:','postgresql:'].includes(url.protocol)||url.username!=='owner_finance_reader'||url.hostname!=='ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech'||url.pathname!=='/neondb'||!url.password)throw Error('Invalid finance configuration');
+    for(const key of ['sslmode','sslcert','sslkey','sslrootcert','ssl','uselibpqcompat'])url.searchParams.delete(key);
+    const financeDb=new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
+    financeDb.on('error',()=>{});
+    server.once('close',()=>{void financeDb.end();});
+    loadFinance=createFinanceReader(financeDb);
+   }catch{console.warn('Finance ledger reader unavailable');}
+  }
+  let bindIdentity;
+  let productionBind;
+  let startTestCheckout;
+  if (isSandboxOrigin) {
+    const { installAccountIdentity, identityFailureCode } = await import('./account-identity-startup.mjs');
+    try {
+      bindIdentity = await installAccountIdentity(env, server, auth.href, database);
+    } catch (error) {
+      console.warn(JSON.stringify({event:'sandbox_identity_startup',action:'blocked',code:identityFailureCode(error)}));
+    }
+    try {
+      const {installAccountCheckout}=await import('./account-checkout-startup.mjs');
+      startTestCheckout=await installAccountCheckout(env,server,{authIssuer:auth.href,accountDatabase:database,bindIdentity,webhookReady});
+    } catch {
+      console.warn('Sandbox account checkout disabled: configuration unavailable');
+    }
+  }
+  if (isProductionOrigin) {
+    try {
+      const {installProductionIdentity}=await import('./production-identity-startup.mjs');
+      productionBind=await installProductionIdentity(env,server,auth.href,database);
+    } catch {
+      console.warn('Production identity startup: blocked');
+    }
+  }
+  console.log(JSON.stringify(accountReadiness(env,{webhookReady,identityReady:isSandboxOrigin && typeof bindIdentity==='function',checkoutReady:isSandboxOrigin && typeof startTestCheckout==='function'})));
+  const policy = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'";
+  const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
+  const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
+  const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
+  const renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
+  const assets = new Map([
+    ['/account', { body: renderedAccount, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
+      'content-security-policy': policy } }],
+    ['/account.js', { body: script, headers: { ...privateHeaders, 'content-type': 'text/javascript; charset=utf-8' } }]
+  ]);
+  assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
+  // Explicit static allowlist; never serve repository directories or private account data.
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','ton-connect.mjs','tonconnect-manifest.json'];
+  for (const file of walletFiles) {
+    let body = await readFile(new URL('../wallet/'+file, import.meta.url));
+    const htmlFile = file === 'index.html';
+    if (htmlFile) body = body.toString('utf8').replace('href="../"','href="/account"').replace('href="https://crypto-project-2026.onrender.com/account"','href="/account"').replace('Войти в единый аккаунт','Личный кабинет и выход').replace('Google — после включения в основной среде. Публичные данные доступны без входа.','Сессия проверена сервером при открытии страницы. Только публичные данные.');
+    assets.set('/account/wallet/'+(htmlFile?'':file), {body,headers:{...privateHeaders,'content-type':htmlFile?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8',...(htmlFile?{'content-security-policy':"default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://crypto-project-2026.onrender.com https://node.shadownet.etherlink.com https://tonapi.io https://toncenter.com https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}:{})}});
+  }
+  for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+  // WalletConnect is optional; a missing bundle must not disable the account.
+  const wcProjectId = (env.WALLETCONNECT_PROJECT_ID || '').trim();
+  if (isProductionOrigin && /^[a-f0-9]{32}$/i.test(wcProjectId)) {
+    try {
+      const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
+      const doc = assets.get('/account/wallet/');
+      doc.body = doc.body.replace('<html lang="ru">', '<html lang="ru" data-walletconnect-project-id="'+wcProjectId+'">');
+      const extra = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
+      doc.headers['content-security-policy'] = doc.headers['content-security-policy'].replace('; form-action', extra+'; form-action');
+      doc.body = doc.body.replace('; base-uri', extra+'; base-uri');
+      assets.set('/account/wallet/walletconnect-bundle.mjs', {body:bundle,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+    } catch { console.warn('WalletConnect bundle unavailable'); }
+  }
+  // Versioned public assets share the same explicit allowlist; protected HTML stays unaliased.
+  const walletVersion = 'ton-v4';
+  for (const [key, asset] of [...assets]) {
+    if ((key.startsWith('/account/wallet/') && key !== '/account/wallet/') || key.startsWith('/account/server/')) {
+      assets.set(key.replace('/account/', '/account/'+walletVersion+'/'), asset);
+    }
+  }
+  const walletDocument = assets.get('/account/wallet/');
+  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
+  return {
+    origin: origin.origin,
+    handle: createNeonAccount({
+      origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
+      googleEnabled, identityOnly, loadFinance,
+      walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
+      tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
+      tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,
+      ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge({expectedAddresses:['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']}) : null,
+      financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
+      manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
+      proxy: (request, path) => handleAuthProxyRequest({
+        request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
+      }),
+      loadSubscription: createSubscriptionReader(db, auth.href)
+    })
+  };
+}

@@ -94,12 +94,13 @@ test('limits combined upstream request starts and allows requests after the wind
     calls++;
     return Response.json({});
   } });
-  const path = request('/tokens/' + address);
-  const results = await Promise.all(Array.from({ length: 6 }, () => handle(path)));
+  const path = i => request('/tokens/0x' + i.toString(16).padStart(40,'0'));
+  const results = await Promise.all(Array.from({ length: 6 }, (_,i) => handle(path(i))));
   assert.deepEqual(results.map(response => response.status), [200, 200, 200, 200, 200, 429]);
   assert.equal(calls, 5);
   time = 1000;
-  assert.equal((await handle(path)).status, 200);
+  assert.equal((await handle(path(5))).status, 200);
+  assert.equal(calls,6);
 });
 
 test('handles missing credentials and provider failures without returning provider errors', async () => {

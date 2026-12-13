@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {screenNativeTon} from './ton-native-candidate.mjs';
+const recipient='0:'+'ab'.repeat(32),messageHash='cd'.repeat(32),amount='1000000000';
+const tx={account:recipient,mc_block_seqno:123,description:{aborted:false,destroyed:false,compute_ph:{success:true},action:{success:true}},in_msg:{source:'0:'+'ef'.repeat(32),destination:recipient,hash:Buffer.from(messageHash,'hex').toString('base64'),bounced:false,value:amount}};
+const opts={fetcher:async()=>new Response(JSON.stringify({transactions:[tx]}),{headers:{'content-type':'application/json'}})};
+assert.equal(await screenNativeTon({messageHash,amount},recipient,opts),true);
+assert.equal(await screenNativeTon({messageHash,amount:'1000000001'},recipient,opts),false);
+assert.equal(await screenNativeTon({messageHash,amount},'0:'+'00'.repeat(32),opts),false);
+tx.description.action.success=false;
+assert.equal(await screenNativeTon({messageHash,amount},recipient,opts),false);

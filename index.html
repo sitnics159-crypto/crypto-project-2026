@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="description" content="Понятное объяснение публичной транзакции в Ethereum Sepolia"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LpYTrHwUxawWHxq1k4ZALJkchf5vVM2X6BwoCxlkQ5M=' 'sha256-5bpsk8gfJswHI+9oF2h9u61fn4usSn339vmsB1Qt4jI=' 'sha256-w/3vZlOmLiuyvoEeuItCsszBa0+waosc5qQEQXLv6q8='; style-src 'unsafe-inline'; connect-src https://api.kraken.com https://crypto-project-2026.onrender.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'"><title>Проверка транзакции Sepolia — Crypto Project 2026</title>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta name="description" content="Понятное объяснение публичной транзакции в Ethereum Sepolia"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-mJTzPun4xwwrbjsrbiS1qWmf3Ui+pqjIS4A11nTtTnY=' 'sha256-5bpsk8gfJswHI+9oF2h9u61fn4usSn339vmsB1Qt4jI=' 'sha256-m1Y1EEoeLHgkd4nfRcKQlmJuwhb8CdL9Sf207pKger0='; style-src 'unsafe-inline'; connect-src https://api.kraken.com https://crypto-project-2026.onrender.com; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'"><title>Проверка транзакции Sepolia — Crypto Project 2026</title>
 <style>
 :root{color-scheme:dark;--bg:#09172E;--panel:#122541;--line:#303d59;--text:#F4F5F7;--muted:#a8b3c9;--accent:#DDB76A;--green:#65BD9B;--red:#ff8793;--amber:#ffd27a}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -18%,#243E62 0,transparent 44%),linear-gradient(160deg,#09172E,#10213B);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}.wrap{width:min(100% - 32px,920px);margin:auto}.top{display:flex;justify-content:space-between;align-items:center;padding:25px 0}.brand{font-weight:750}.mark{color:#E4C27D;margin-right:10px}.net{border:1px solid #65BD9B55;border-radius:999px;padding:6px 11px;color:#baf6de;background:#65BD9B11;font-size:12px;font-weight:700}main{padding:50px 0 72px}.intro{text-align:center;margin:0 auto 32px;max-width:690px}.eyebrow{color:#E4C27D;text-transform:uppercase;letter-spacing:.16em;font-size:11px;font-weight:750}.intro h1{font-size:clamp(34px,6vw,54px);line-height:1.08;letter-spacing:-.04em;margin:12px 0}.intro p{color:var(--muted);font-size:17px}.panel{background:linear-gradient(145deg,#162C49,#122541);border:1px solid #384563;border-radius:20px;box-shadow:0 24px 70px #05071388}.search{padding:23px}.label{display:block;margin-bottom:9px;font-weight:650;font-size:14px}.row{display:flex;gap:10px}.row input{min-width:0;flex:1;background:#0c1323;border:1px solid #384563;border-radius:11px;padding:14px 15px;color:var(--text);font:16px ui-monospace,Consolas,monospace;outline:none}.row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px #DDB76A22}.row input::placeholder{color:#7986a0}.button{border:0;border-radius:11px;padding:0 18px;background:linear-gradient(135deg,#E4C27D,#DDB76A);color:#09172E;font-weight:700;cursor:pointer}.button:disabled{opacity:.65;cursor:wait}.hint,.source,.foot{font-size:12px;color:#a8b3c9}.hint{margin:10px 0 0}.error{margin:14px 0 0;border:1px solid #ff879366;background:#ff879311;color:#ffd3d7;padding:11px 13px;border-radius:10px;font-size:14px}.error[hidden],.result[hidden],.loading[hidden]{display:none}.loading{margin:16px 2px;color:#E4C27D;font-size:14px}.result{margin-top:18px;overflow:hidden}.head{display:flex;justify-content:space-between;gap:12px;padding:20px 22px;border-bottom:1px solid var(--line)}.head h2{font-size:15px;margin:0 0 5px}.hash{font:12px/1.6 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;color:#c3cce0}.badge{white-space:nowrap;height:max-content;border:1px solid var(--line);border-radius:999px;padding:5px 10px;font-size:12px;font-weight:700}.badge.success{color:var(--green);border-color:#65BD9B55}.badge.failed{color:var(--red);border-color:#ff879355}.badge.pending{color:var(--amber);border-color:#ffd27a55}.details{padding:20px 22px 22px}.tx-token-events{margin-top:14px}.tx-token-events h3{font-size:14px;margin:0 0 8px}.tx-token-events[hidden]{display:none}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.item{min-width:0;border:1px solid #293651;background:#0e1628;border-radius:12px;padding:12px 14px}.item dt{font-size:12px;color:#94a1ba;margin-bottom:5px}.item dd{margin:0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.mono{font:12px/1.6 ui-monospace,Consolas,monospace;color:#d1d8e8}.risk-note{margin-top:12px;padding:12px 14px;border:1px solid #ffd27a55;background:#ffd27a0d;border-radius:12px;color:#ffe5ad;font-size:13px}.risk-note[hidden]{display:none}.explain{margin-top:12px;padding:14px 16px;border:1px solid #DDB76A44;background:#DDB76A0d;border-radius:12px}.explain h3{margin:0 0 5px;color:#E4C27D;font-size:13px}.explain p{margin:0;font-size:14px;color:#dce1ef}.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:15px}.link{color:#E4C27D;text-decoration:none;font-size:13px;font-weight:650}.link:hover{text-decoration:underline}.foot{text-align:center;margin-top:20px}.foot strong{color:#b9c3d8}@media(max-width:620px){.wrap{width:calc(100% - 24px)}.top{padding:17px 0}.brand{font-size:14px}.net{font-size:11px;padding:5px 8px}main{padding:38px 0 54px}.intro p{font-size:15px}.search{padding:17px}.row{flex-direction:column}.row input,.button{height:48px}.head{flex-direction:column;padding:17px}.details{padding:16px}.grid{grid-template-columns:1fr}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 
@@ -9,7 +9,7 @@
 @media print{body:has(#insight-report:not([hidden])) :not(#insight-report):not(#insight-report *):not(:has(#insight-report)){display:none!important}body:has(#insight-report:not([hidden])),body:has(#insight-report:not([hidden])) :has(#insight-report),body:has(#insight-report:not([hidden])) #insight-report{display:block!important;position:static!important;width:auto!important;max-width:none!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;overflow:visible!important;color:#000!important;background:#fff!important}body:has(#insight-report:not([hidden])) #insight-report *{color:#000!important;background:transparent!important}body:has(#insight-report:not([hidden])) #insight-report{overflow-wrap:anywhere}}
 
 .brand,.intro h1,.head h2,.address-panel h2,.market-head h2{color:#DDB76A}
-</style></head><body><div class="wrap"><header class="top"><div class="brand"><span class="mark">◇</span>Crypto Project <span style="color:#9eabc2;font-weight:500">/ 2026</span></div><span class="net" data-i18n="network">● Тестовая сеть Sepolia</span><button id="locale-toggle" class="filter-button" type="button" aria-label="Switch to English" aria-pressed="false">EN</button></header><main><section class="intro"><div class="eyebrow" data-i18n="eyebrow">Проверка транзакции</div><h1 data-i18n="headline">Разберитесь, что произошло в сети</h1><p data-i18n="intro">Введите публичный хеш транзакции Sepolia — покажем доступные сведения и объясним их простым языком.</p></section><section class="panel search"><label class="label" for="tx-hash" data-i18n="txLabel">Хеш транзакции</label><form id="form" novalidate><div class="row"><input id="tx-hash" name="hash" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="66" placeholder="0x и 64 символа" aria-describedby="hint" required><button id="submit" class="button" type="submit" data-i18n="txButton">Проверить транзакцию</button></div></form><p id="hint" class="hint" data-i18n="txHint">Только публичные данные Sepolia. Ссылку на проверку можно сохранить; кошелёк не нужен.</p><p id="error" class="error" role="alert" hidden></p></section><p id="loading" class="loading" role="status" aria-live="polite" data-i18n="loadingTx" hidden>Ищем транзакцию в Sepolia…</p><section id="result" class="panel result" aria-live="polite" hidden><div class="head"><div><h2 data-i18n="txDetails">Данные транзакции</h2><div id="r-hash" class="hash"></div></div><span id="r-status" class="badge"></span></div><div class="details"><dl class="grid"><div class="item"><dt data-i18n="from">Отправитель</dt><dd id="r-from" class="mono"></dd></div><div class="item"><dt data-i18n="to">Получатель</dt><dd id="r-to" class="mono"></dd></div><div class="item"><dt data-i18n="operation">Тип операции</dt><dd id="r-type"></dd></div><div class="item"><dt data-i18n="method">Метод контракта</dt><dd id="r-method" class="mono"></dd></div><div class="item"><dt data-i18n="amount">Сумма</dt><dd id="r-value"></dd></div><div class="item"><dt data-i18n="fee">Комиссия сети</dt><dd id="r-fee"></dd></div><div class="item"><dt data-i18n="block">Блок</dt><dd id="r-block"></dd></div><div class="item"><dt data-i18n="includedAt">Время включения</dt><dd id="r-time"></dd></div></dl><section id="r-token-transfer-panel" class="tx-token-events" aria-labelledby="r-token-title" hidden><h3 id="r-token-title" data-i18n="tokenEvents">Переводы токенов, обнаруженные в транзакции</h3><p id="r-token-transfer-note" class="hint"></p><div id="r-token-transfers" class="token-transfer-list"></div></section><div id="r-scam-note" class="risk-note" role="status" hidden></div><div class="explain"><h3 data-i18n="explanation">Краткое объяснение</h3><p id="r-explanation"></p></div><div class="actions"><a id="explorer-link" class="link" href="#" target="_blank" rel="noopener noreferrer" data-i18n="explorerTx">Открыть запись в обозревателе ↗</a><span class="source" data-i18n="source">Источник данных: Blockscout Sepolia</span></div></div></section>
+</style></head><body><div class="wrap"><header class="top"><div class="brand"><span class="mark">◇</span>Crypto Project <span style="color:#9eabc2;font-weight:500">/ 2026</span></div><span class="net" data-i18n="network">● Тестовая сеть Sepolia</span><button id="locale-toggle" class="filter-button" type="button" aria-label="Switch to English" aria-pressed="false">EN</button></header><main><nav aria-label="Ethereum network" style="margin:12px 0"><strong aria-current="page">Sepolia</strong> ｜ <a id="network-mainnet" class="link" href="./mainnet.html">Ethereum Mainnet</a> ｜ <a id="network-etherlink" class="link" href="./etherlink.html">Etherlink Shadownet</a> ｜ <a id="network-market" class="link" href="./market-intelligence.html">Market Intelligence</a></nav><section class="intro"><div class="eyebrow" data-i18n="eyebrow">Проверка транзакции</div><h1 data-i18n="headline">Разберитесь, что произошло в сети</h1><p data-i18n="intro">Введите публичный хеш транзакции Sepolia — покажем доступные сведения и объясним их простым языком.</p></section><section class="panel search"><label class="label" for="tx-hash" data-i18n="txLabel">Хеш транзакции</label><form id="form" novalidate><div class="row"><input id="tx-hash" name="hash" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="66" placeholder="0x и 64 символа" aria-describedby="hint" required><button id="submit" class="button" type="submit" data-i18n="txButton">Проверить транзакцию</button></div></form><p id="hint" class="hint" data-i18n="txHint">Только публичные данные Sepolia. Ссылку на проверку можно сохранить; кошелёк не нужен.</p><p id="error" class="error" role="alert" hidden></p></section><p id="loading" class="loading" role="status" aria-live="polite" data-i18n="loadingTx" hidden>Ищем транзакцию в Sepolia…</p><section id="result" class="panel result" aria-live="polite" hidden><div class="head"><div><h2 data-i18n="txDetails">Данные транзакции</h2><div id="r-hash" class="hash"></div></div><span id="r-status" class="badge"></span></div><div class="details"><dl class="grid"><div class="item"><dt data-i18n="from">Отправитель</dt><dd id="r-from" class="mono"></dd></div><div class="item"><dt data-i18n="to">Получатель</dt><dd id="r-to" class="mono"></dd></div><div class="item"><dt data-i18n="operation">Тип операции</dt><dd id="r-type"></dd></div><div class="item"><dt data-i18n="method">Метод контракта</dt><dd id="r-method" class="mono"></dd></div><div class="item"><dt data-i18n="amount">Сумма</dt><dd id="r-value"></dd></div><div class="item"><dt data-i18n="fee">Комиссия сети</dt><dd id="r-fee"></dd></div><div class="item"><dt data-i18n="block">Блок</dt><dd id="r-block"></dd></div><div class="item"><dt data-i18n="includedAt">Время включения</dt><dd id="r-time"></dd></div></dl><section id="r-token-transfer-panel" class="tx-token-events" aria-labelledby="r-token-title" hidden><h3 id="r-token-title" data-i18n="tokenEvents">Переводы токенов, обнаруженные в транзакции</h3><p id="r-token-transfer-note" class="hint"></p><div id="r-token-transfers" class="token-transfer-list"></div></section><div id="r-scam-note" class="risk-note" role="status" hidden></div><div class="explain"><h3 data-i18n="explanation">Краткое объяснение</h3><p id="r-explanation"></p></div><div class="actions"><a id="explorer-link" class="link" href="#" target="_blank" rel="noopener noreferrer" data-i18n="explorerTx">Открыть запись в обозревателе ↗</a><a class="link source" href="https://www.blockscout.com/" target="_blank" rel="noopener noreferrer" data-i18n="source">Powered by Blockscout</a></div></div></section>
 <section class="panel address-panel" aria-labelledby="address-title">
 <h2 id="address-title" data-i18n="addressTitle">Проверка адреса Sepolia</h2>
 <p data-i18n="addressIntro">Посмотрите баланс тестового ETH и недавние публичные транзакции адреса.</p>
@@ -48,7 +48,7 @@
 <div class="token-actions"><button id="insight-create" type="button" class="token-export" data-i18n="createReport">Сформировать аналитический отчёт</button><button id="insight-print" type="button" class="token-export" disabled data-i18n="savePdf">Сохранить PDF</button></div><section id="insight-report" hidden aria-live="polite" style="overflow-wrap:anywhere"></section><div id="address-token-transfers" class="token-transfer-list"></div>
 <button id="token-load-more" class="load-more" type="button" hidden data-i18n="loadMoreTransfers">Показать ещё переводы</button>
 <p class="address-note" data-i18n="addressNote">Данные предоставляет Blockscout Sepolia. Отсутствие транзакций означает, что обозреватель не вернул недавнюю активность для этого адреса.</p>
-<div class="actions"><a id="address-explorer" data-i18n="explorerAddress" class="link" href="#" target="_blank" rel="noopener noreferrer">Открыть адрес в обозревателе ↗</a></div>
+<div class="actions"><a id="address-explorer" data-i18n="explorerAddress" class="link" href="#" target="_blank" rel="noopener noreferrer">Открыть адрес в обозревателе ↗</a><a class="link source" href="https://www.blockscout.com/" target="_blank" rel="noopener noreferrer" data-i18n="source">Powered by Blockscout</a></div>
 </div>
 </section>
 <section class="panel market-panel" aria-labelledby="market-title">
@@ -72,17 +72,23 @@
 <p class="foot"><strong data-i18n="securityTitle">Безопасность:</strong> <span data-i18n="security">сайт не подключает кошелёк, не принимает секретные фразы и не отправляет транзакции.</span></p>
 <section id="commercial-preview" aria-labelledby="commercial-title">
 <h2 id="commercial-title">Тарифы / Pricing</h2>
+        <p><a href="./legal.html">Правила сайта / Site policies</a></p>
+<a href="https://crypto-project-2026.onrender.com/account">Аккаунт и подписка / Account and subscription</a>
 <p>Предварительные тарифы, USD в месяц / Proposed monthly prices in USD.</p>
 <dl><div class="item"><dt>Free</dt><dd>$0</dd></div>
 <div class="item"><dt>Basic</dt><dd>$9</dd></div>
 <div class="item"><dt>Professional</dt><dd>$29</dd></div>
 <div class="item"><dt>Business</dt><dd>$99</dd></div>
 <div class="item"><dt>Enterprise</dt><dd>$299+</dd></div></dl>
-<p>Платные подписки пока недоступны. Оплата не принимается. / Paid subscriptions are not yet available. Payments are not accepted.</p>
+<h3>Коммерческое сотрудничество / Business enquiries</h3>
+<p><small>Кошелёк находится в разработке; доступен просмотр публичных адресов, без хранения и перевода средств. / Wallet is under development; public address viewing is available, without custody or transfers.</small></p>
+<p>Приглашаем пользователей, разработчиков и команды обсудить применение Crypto Project 2026 в своей работе. / We invite users, developers and teams to discuss using Crypto Project 2026 in their workflows.</p>
+<p><a href="https://github.com/sitnics159-crypto/crypto-project-2026/issues/438">Оставить заявку на Professional / Request a Professional pilot</a></p>
+<p>Заявка бесплатна и не обязывает к покупке. Автоматическая оплата и платные подписки пока недоступны. Не отправляйте платёжные данные, пароли или приватные ключи. / Requests are free and non-binding. Paid subscriptions and automated checkout are not yet available. Do not share payment details, passwords or private keys.</p>
 <h3>Поддержка проекта / Project support</h3>
 <p>Информация о спонсорстве будет опубликована после проверки условий приёма средств. / Sponsorship information will be published after payment requirements are verified.</p>
 </section>
-</main></div><script type="module" src="./i18n.mjs" integrity="sha256-w/3vZlOmLiuyvoEeuItCsszBa0+waosc5qQEQXLv6q8="></script>
+</main></div><script type="module" src="./i18n.mjs" integrity="sha256-m1Y1EEoeLHgkd4nfRcKQlmJuwhb8CdL9Sf207pKger0="></script>
 <script>
 const API='https://crypto-project-2026.onrender.com/api/sepolia/transactions/';const EXPLORER='https://eth-sepolia.blockscout.com/tx/';const form=document.querySelector('#form'),input=document.querySelector('#tx-hash'),button=document.querySelector('#submit'),errorBox=document.querySelector('#error'),loading=document.querySelector('#loading'),result=document.querySelector('#result');const HASH_RE=/^0x[0-9a-fA-F]{64}$/;const put=(id,value)=>{document.querySelector(id).textContent=value};
 function setShareableLookup(kind,value){const url=new URL(window.location.href);url.searchParams.set(kind,value);window.history.replaceState(null,'',url)}
@@ -158,6 +164,29 @@ const addressForm=document.querySelector('#address-form'),addressInput=document.
 const ADDRESS_RE=/^0x[0-9a-fA-F]{40}$/;
 let addressTxItems=[],addressTxNext=null,addressTxVisible=5,addressTxLoading=false,addressTxLoadError='';
 let addressTxCurrent='';
+const addressTxSeenPages=new Set();
+function addressTxCursor(page){
+ if(page==null)return null;
+ if(typeof page!=='object'||Array.isArray(page))throw Error('cursor');
+ const params=new URLSearchParams();
+ for(const [key,value] of Object.entries(page)){
+  if(!['block_number','index','items_count','fee','hash','inserted_at','value'].includes(key))throw Error('cursor');
+  if(value==null)continue;
+  if(typeof value!=='string'&&!(typeof value==='number'&&Number.isSafeInteger(value)&&value>=0))throw Error('cursor');
+  const v=String(value),pattern=key==='hash'?/^0x[0-9a-fA-F]{64}$/:key==='inserted_at'?/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/:key==='fee'||key==='value'?/^\d{1,78}$/:/^\d{1,20}$/;
+  if(!pattern.test(v))throw Error('cursor');
+  params.set(key,v);
+ }
+ params.sort();const result=params.toString();
+ if(!result)throw Error('cursor');
+ return result;
+}
+function mergeAddressTx(previous,items){
+ if(!Array.isArray(items)||items.some(tx=>!tx||typeof tx.hash!=='string'||!/^0x[0-9a-fA-F]{64}$/.test(tx.hash)))throw Error('incomplete');
+ const seen=new Set(previous.map(tx=>tx.hash.toLowerCase()));
+ return previous.concat(items.filter(tx=>{const key=tx.hash.toLowerCase();if(seen.has(key))return false;seen.add(key);return true}));
+}
+
 let tokenTransferAddress='',tokenTransferItems=[],tokenTransferNext=null,tokenTransferFilter='all',tokenTransferVisible=5,tokenTransferLoading=false,tokenTransferLoadError='';
 let addressLookupGeneration=0,addressLookupController=null,addressTxGeneration=0,addressTxController=null,tokenTransferGeneration=0,tokenTransferController=null;
 const tokenFilterButtons=[...document.querySelectorAll('[data-token-filter]')],tokenLoadMore=document.querySelector('#token-load-more'),tokenListStatus=document.querySelector('#token-list-status'),tokenList=document.querySelector('#address-token-transfers'),tokenExport=document.querySelector('#token-export'),tokenExportStatus=document.querySelector('#token-export-status');
@@ -186,7 +215,16 @@ async function resolveTokenDecimals(item){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),TOKEN_METADATA_TIMEOUT_MS);
   request=(async()=>{
    try{
-    const response=await fetch('https://crypto-project-2026.onrender.com/api/sepolia/tokens/'+encodeURIComponent(address),{headers:{Accept:'application/json'},signal:controller.signal});
+    const url='https://crypto-project-2026.onrender.com/api/sepolia/tokens/'+encodeURIComponent(address);
+    let response=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
+    if(response.status===429){
+     const retry=Number(response.headers.get('retry-after')||'1');
+     if(!Number.isFinite(retry)||retry<0||retry>3)return{decimals:null,cacheable:false};
+     await response.body?.cancel();
+     await new Promise(resolve=>setTimeout(resolve,Math.max(1000,retry*1000)));
+     if(controller.signal.aborted)return{decimals:null,cacheable:false};
+     response=await fetch(url,{headers:{Accept:'application/json'},signal:controller.signal});
+    }
     if(response.status===404)return{decimals:null,cacheable:true};
     if(!response.ok)return{decimals:null,cacheable:false};
     const metadata=await response.json();
@@ -360,18 +398,20 @@ async function loadMoreAddressTx(){
  addressTxLoadError='';
  if(addressTxVisible<addressTxItems.length){addressTxVisible=Math.min(addressTxVisible+5,addressTxItems.length);renderAddressTxList();return}
  if(!addressTxNext)return;
- const requestAddress=addressTxCurrent,requestId=++addressTxGeneration,nextPage={...addressTxNext};
+ const requestAddress=addressTxCurrent,requestId=++addressTxGeneration,nextPage=addressTxNext;
  const controller=new AbortController();if(addressTxController)addressTxController.abort();addressTxController=controller;
  addressTxLoading=true;addressTxLoadMore.disabled=true;addressTxLoadMore.textContent='Загружаем…';addressTxStatus.textContent='Загружаем следующую страницу…';
- const params=new URLSearchParams();for(const [key,value] of Object.entries(nextPage))if(value!==null&&value!==undefined)params.set(key,String(value));
+ const params=new URLSearchParams(nextPage);
  const timeout=setTimeout(()=>controller.abort(),15000);
  try{
   const response=await fetch(ADDRESS_API+encodeURIComponent(requestAddress)+'/transactions?'+params.toString(),{headers:{Accept:'application/json'},signal:controller.signal});
   if(response.status===429)throw Error('rate-limit');if(!response.ok)throw Error('service');
   const data=await response.json();if(!Array.isArray(data.items))throw Error('incomplete');
   if(requestId!==addressTxGeneration||requestAddress!==addressTxCurrent)return;
-  const seen=new Set(addressTxItems.map(tx=>tx.hash));for(const tx of data.items)if(tx&&typeof tx.hash==='string'&&!seen.has(tx.hash)){addressTxItems.push(tx);seen.add(tx.hash)}
-  addressTxNext=data.next_page_params||null;addressTxVisible=Math.min(addressTxVisible+5,addressTxItems.length);addressTxLoadError='';
+  const next=addressTxCursor(data.next_page_params);
+  if(next&&(next===nextPage||addressTxSeenPages.has(next)))throw Error('cursor');
+  const merged=mergeAddressTx(addressTxItems,data.items);
+  addressTxSeenPages.add(nextPage);addressTxItems=merged;addressTxNext=next;addressTxVisible=Math.min(addressTxVisible+5,addressTxItems.length);addressTxLoadError='';
  }catch(err){
   if(requestId!==addressTxGeneration||requestAddress!==addressTxCurrent)return;
   addressTxLoadError=err.name==='AbortError'?'Запрос выполняется слишком долго. Нажмите «Показать ещё транзакции» для повтора.':err.message==='rate-limit'?'Blockscout ограничил частоту запросов. Попробуйте ещё раз чуть позже.':'Не удалось загрузить следующую страницу. Нажмите для повтора.'
@@ -392,7 +432,7 @@ addressForm.addEventListener('submit',async event=>{
  ++tokenTransferGeneration;if(tokenTransferController)tokenTransferController.abort();tokenTransferController=null;tokenTransferLoading=false;tokenLoadMore.disabled=false;tokenLoadMore.textContent='Показать ещё переводы';
  addressButton.disabled=false;addressLoading.hidden=true;
  put('#address-lookup-status','');
- addressError.hidden=true;addressResult.hidden=true;addressTxList.replaceChildren();addressTxItems=[];addressTxNext=null;addressTxVisible=5;addressTxLoadError='';addressTxCurrent='';
+ addressError.hidden=true;addressResult.hidden=true;addressTxList.replaceChildren();addressTxItems=[];addressTxNext=null;addressTxSeenPages.clear();addressTxVisible=5;addressTxLoadError='';addressTxCurrent='';
  tokenTransferAddress='';tokenTransferSeenPages.clear();tokenTransferItems=[];tokenTransferNext=null;tokenTransferVisible=5;tokenTransferLoadError='';tokenTransferFilter='all';tokenExportStatus.textContent='';renderTokenTransferList();
  const address=addressInput.value.trim();
  if(!ADDRESS_RE.test(address)){addressError.textContent='Введите адрес Sepolia: 0x и 40 шестнадцатеричных символов.';addressError.hidden=false;addressInput.focus();return}
@@ -421,7 +461,8 @@ addressForm.addEventListener('submit',async event=>{
   if(requestId!==addressLookupGeneration)return;
   put('#a-hash',info.hash);put('#a-balance',weiToEth(info.coin_balance));put('#a-type',info.is_contract?'Смарт-контракт':'Обычный адрес');put('#a-scam-label',info.is_scam===true?'Blockscout помечает как потенциально мошеннический':'Метка Blockscout scam не показана; это не подтверждает безопасность адреса');
   const flags=[];if(info.has_tokens)flags.push('есть токены');if(info.has_token_transfers)flags.push('есть переводы токенов');put('#a-tokens',flags.length?flags.join(' · '):'не обнаружены обозревателем');
-  addressTxItems=activityResult.data?activityResult.data.items.filter(tx=>tx&&typeof tx.hash==='string'):[];addressTxNext=activityResult.data&&activityResult.data.next_page_params||null;addressTxVisible=5;addressTxLoadError=activityResult.error;renderAddressTxList();
+  addressTxVisible=5;addressTxLoadError=activityResult.error;
+  if(activityResult.data){try{addressTxItems=mergeAddressTx([],activityResult.data.items);addressTxNext=addressTxCursor(activityResult.data.next_page_params)}catch{addressTxLoadError='Источник вернул некорректную страницу транзакций. Повторите поиск адреса.';addressTxNext=null;}}renderAddressTxList();
   tokenTransferAddress=address;tokenTransferItems=tokenResult.data?mergeTokenTransfers([],tokenResult.data.items):[];tokenTransferLoadError=tokenResult.error;tokenTransferNext=safeTokenTransferNext(tokenResult.data&&tokenResult.data.next_page_params);tokenTransferFilter='all';tokenTransferVisible=5;tokenFilterButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.tokenFilter==='all')));renderTokenTransferList();
   document.querySelector('#address-explorer').href='https://eth-sepolia.blockscout.com/address/'+encodeURIComponent(address);
   addressResult.hidden=false;
@@ -546,13 +587,13 @@ function summarizeTransfers(address, transfers) {
   return result;
 }
 
-function createReportSnapshot({address, transfers, filter, hasMore, loading, error, generatedAt}) {
+function createReportSnapshot({address, transfers, filter, hasMore, loading, error, generatedAt, network = 'Ethereum Sepolia'}) {
   if (!['all','incoming','outgoing'].includes(filter)) throw new TypeError('Invalid filter');
   if (loading || error || transfers == null) return null;
   if (typeof hasMore !== 'boolean') throw new TypeError('Unknown pagination state');
   if (typeof generatedAt !== 'string' || !Number.isFinite(Date.parse(generatedAt))) throw new TypeError('Invalid report date');
   return {
-    network: 'Ethereum Sepolia',
+    network: ['Ethereum Sepolia','Ethereum Mainnet'].includes(network) ? network : (()=>{throw new TypeError('Invalid network')})(),
     source: 'Blockscout',
     address: address.toLowerCase(),
     generatedAt: new Date(generatedAt).toISOString(),

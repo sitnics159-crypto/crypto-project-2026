@@ -1,0 +1,111 @@
+name: Checkout reservation integration
+on:
+  pull_request:
+    paths:
+      - 'commercial/**'
+      - 'server/commercial-db*'
+      - 'server/sepolia-http.mjs'
+      - '.github/workflows/checkout-reservation.yml'
+permissions:
+  contents: read
+jobs:
+  reservation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: [16, 18]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: checkout_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d checkout_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false --ignore-scripts pg@8.16.3
+      - run: node --test server/commercial-db.test.mjs
+      - run: node --test commercial/checkout-reservation.test.mjs
+      - run: node --test commercial/checkout-reservation.integration.mjs
+        env:
+          CHECKOUT_TEST_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
+      - run: node --input-type=module -e "import { verifyCommercialPersistence } from './server/commercial-db-persistence.mjs'; if (await verifyCommercialPersistence({url:process.env.CHECKOUT_TEST_DATABASE,localTest:true}) !== 'ready') process.exit(1)"
+        env:
+          CHECKOUT_TEST_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
+
+      - name: Crash and restart disposable PostgreSQL container
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          query="SELECT p.id,a.subscription_id,i.status,c.status,count(l.id),sum(l.amount_cents) FROM commercial.test_payments p JOIN commercial.invoices i ON i.id=p.invoice_id JOIN commercial.checkout_attempts c ON c.invoice_id=i.id JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.test_ledger l ON l.payment_id=p.id WHERE p.external_payment_id='full-chain-payment' GROUP BY 1,2,3,4"
+          snapshot() {
+            docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -v ON_ERROR_STOP=1 -c "$query"
+          }
+          before=$(snapshot)
+          [[ "$before" == *'|paid|paid|1|999' ]]
+          # Hold an actual uncommitted payment activation in a separate session.
+          docker exec "$PG_CONTAINER" psql -U test -d checkout_test -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000293'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000294','00000000-0000-4000-8000-000000000293','pro',999,'USD',now()+interval '1 day');"
+          docker exec -e PGAPPNAME=crash-payment-probe "$PG_CONTAINER" psql -U test -d checkout_test -v ON_ERROR_STOP=1 -c "BEGIN; INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000294','sandbox','crash-event','crash-payment',999,'USD'); SELECT commercial.activate_test_payment(id) FROM commercial.test_payments WHERE external_payment_id='crash-payment'; SELECT pg_sleep(120); COMMIT;" > "$RUNNER_TEMP/crash-payment.log" 2>&1 &
+          probe=$!
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -c "SELECT count(*) FROM pg_stat_activity WHERE application_name='crash-payment-probe' AND wait_event='PgSleep'" | grep -qx 1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          docker kill --signal=KILL "$PG_CONTAINER"
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$PG_CONTAINER")" = 137
+          docker start "$PG_CONTAINER"
+          for attempt in $(seq 1 60); do
+            if docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -c 'SELECT 1' 2>/dev/null | grep -qx 1; then break; fi
+            sleep 1
+          done
+          test "$(snapshot)" = "$before"
+          if wait "$probe"; then echo 'Unexpected successful interrupted transaction'; exit 1; fi
+          actual=$(docker exec "$PG_CONTAINER" psql -U test -d checkout_test -At -v ON_ERROR_STOP=1 -c "SELECT status,(SELECT count(*) FROM commercial.test_payments WHERE external_payment_id='crash-payment'),(SELECT count(*) FROM commercial.test_activations WHERE invoice_id=i.id),(SELECT count(*) FROM commercial.subscriptions WHERE user_id=i.user_id) FROM commercial.invoices i WHERE id='00000000-0000-4000-8000-000000000294'")
+          test "$actual" = 'pending|0|0|0'
+
+          docker logs "$PG_CONTAINER" 2>&1 | grep -Ei 'database system was interrupted|automatic recovery in progress'
+      - name: Replay signed notifications after crash recovery
+        run: node commercial/checkout-restore-replay.mjs
+        env:
+          CHECKOUT_RESTORE_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_test
+
+      - name: Restore committed sandbox checkout into separate database
+        shell: bash
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" pg_dump -U test -d checkout_test -Fc > "$RUNNER_TEMP/checkout.dump"
+          docker exec "$PG_CONTAINER" createdb -U test checkout_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U test -d checkout_restore --exit-on-error < "$RUNNER_TEMP/checkout.dump"
+          query="SELECT p.external_payment_id, i.status, c.status, count(DISTINCT a.subscription_id), count(l.id), sum(l.amount_cents) FROM commercial.test_payments p JOIN commercial.invoices i ON i.id=p.invoice_id JOIN commercial.checkout_attempts c ON c.invoice_id=i.id JOIN commercial.test_activations a ON a.payment_id=p.id JOIN commercial.test_ledger l ON l.payment_id=p.id WHERE p.external_payment_id='full-chain-payment' GROUP BY 1,2,3"
+          for db in checkout_test checkout_restore; do
+            actual=$(docker exec "$PG_CONTAINER" psql -U test -d "$db" -At -v ON_ERROR_STOP=1 -c "$query")
+            test "$actual" = 'full-chain-payment|paid|paid|1|1|999'
+          done
+          docker exec "$PG_CONTAINER" psql -U test -d checkout_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial_migration.applied WHERE name IN ('028_sandbox_payment_identity.sql','029_sandbox_payment_identity_guard.sql')" | grep -x 2
+          rm -f "$RUNNER_TEMP/checkout.dump"
+      - name: Replay signed notifications after restore
+        run: node commercial/checkout-restore-replay.mjs
+        env:
+          CHECKOUT_RESTORE_DATABASE: postgres://test:test@127.0.0.1:5432/checkout_restore
+      - name: Reconcile recovered and restored financial records
+        run: |
+          CHECKOUT_RESTORE_DATABASE=postgres://test:test@127.0.0.1:5432/checkout_test node commercial/checkout-recovery-reconciliation.integration.mjs
+          CHECKOUT_RESTORE_DATABASE=postgres://test:test@127.0.0.1:5432/checkout_restore node commercial/checkout-recovery-reconciliation.integration.mjs

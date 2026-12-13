@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {comparePrices,parseCmc,parseKraken} from './market-intelligence.mjs';
+const time='2026-12-07T08:27:03Z';
+const cmc=()=>({source:'CoinMarketCap',httpStatus:200,quotes:[{symbol:'BTC',currency:'USD',price:48000,updatedAt:time},{symbol:'ETH',currency:'USD',price:1500,updatedAt:time}]});
+const kraken=()=>({error:[],result:{XXBTZUSD:{c:['47900']},XETHZUSD:{c:['1500']}}});
+test('positive price difference',()=>{const r=comparePrices(105,100);assert.equal(r.difference,5);assert.equal(r.percent,5)});
+test('negative and zero differences',()=>{assert.deepEqual(comparePrices(95,100),{difference:-5,percent:-5});assert.deepEqual(comparePrices(100,100),{difference:0,percent:0})});
+test('invalid prices rejected',()=>{for(const v of [0,-1,NaN,Infinity,undefined,'100']){assert.equal(comparePrices(v,100),null);assert.equal(comparePrices(100,v),null)}});
+test('CMC valid response',()=>assert.deepEqual(parseCmc(cmc()).BTC,{price:48000,time}));
+test('CMC rejects bad status',()=>assert.throws(()=>parseCmc({...cmc(),httpStatus:503})));
+test('CMC rejects missing or invalid quotes',()=>{const a=cmc();a.quotes.pop();assert.throws(()=>parseCmc(a));const b=cmc();b.quotes[0].updatedAt='invalid';assert.throws(()=>parseCmc(b));});
+test('Kraken valid response',()=>assert.deepEqual(parseKraken(kraken(),time).BTC,{price:47900,time}));
+test('Kraken supports alternative pair names',()=>assert.equal(parseKraken({error:[],result:{XBTUSD:{c:['48000']},ETHUSD:{c:['1500']}}},time).ETH.price,1500));
+test('Kraken rejects errors and missing pair',()=>{assert.throws(()=>parseKraken({...kraken(),error:['error']},time));assert.throws(()=>parseKraken({error:[],result:{}},time))});
+test('Kraken rejects malformed prices',()=>{for(const v of ['', '0','-1','Infinity',null]){const a=kraken();a.result.XXBTZUSD.c=[v];assert.throws(()=>parseKraken(a,time))}});

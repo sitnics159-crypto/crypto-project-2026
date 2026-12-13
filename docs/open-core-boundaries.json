@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "license_grant": false,
+  "proposed_license": "Apache-2.0",
+  "default_status": "unreviewed-excluded",
+  "reviewed": [
+    {
+      "path": "MVP_SPEC.md",
+      "status": "candidate",
+      "reviewed_blob": "ba14ab46373c5589b4cf039859b8135bd4e53429",
+      "reason": "Public read-only specification; review authorship and external terms."
+    },
+    {
+      "path": "token-balances.mjs",
+      "status": "candidate",
+      "reviewed_blob": "e96a58ebd77fe353b76dcc0e72fa990211eba6dc",
+      "reason": "Public Sepolia normalization, fetch and DOM integration; data rights remain separate."
+    },
+    {
+      "path": "i18n.mjs",
+      "status": "shared-review",
+      "reviewed_blob": "a3544b7329397114ea134f77b1412678b95640a0",
+      "reason": "Contains Sepolia, market data and user-facing terms; review all strings before licensing."
+    },
+    {
+      "path": "insight-report.mjs",
+      "status": "shared-review",
+      "reviewed_blob": "44951d77551db8d5e552930cbc3daa05dcbce52c",
+      "reason": "Used by Sepolia and Mainnet reporting; split any premium-specific features before approval."
+    },
+    {
+      "path": "index.html",
+      "status": "shared-review",
+      "reviewed_blob": "e31b0c5fc0d43f7cd3f412d7df4897488363d093",
+      "reason": "Inline code, UI, market data and report features; cannot approve whole file by assumption."
+    },
+    {
+      "path": "mainnet.html",
+      "status": "excluded",
+      "reviewed_blob": "f7ced6b869a3c54956701bfdc8cfc8f41b7ed557",
+      "reason": "Mainnet interface outside initial Sepolia grant scope."
+    },
+    {
+      "path": "mainnet.mjs",
+      "status": "excluded",
+      "reviewed_blob": "f3e5500112b79cd469637b6deb7e26217c5468cf",
+      "reason": "Mainnet adapter outside initial Sepolia grant scope."
+    },
+    {
+      "path": "legal.html",
+      "status": "excluded",
+      "reviewed_blob": "6b48be74fc152c2d31fed48860f158ba2bc093d9",
+      "reason": "Legal and service terms are not software license grants."
+    },
+    {
+      "path": "account/client.mjs",
+      "status": "excluded",
+      "reviewed_blob": "d6ad12da6515b714535917a83a72f2276c401393",
+      "reason": "Account and authentication integration."
+    },
+    {
+      "path": "server/sepolia-http.mjs",
+      "status": "shared-review",
+      "reviewed_blob": "1d62f32dccec17635e0321fa62084b77fcb18e4e",
+      "reason": "Imports both analytics and account/commercial persistence modules; separate runtime entrypoints only after tests."
+    },
+    {
+      "path": "server/commercial-db-subscriptions.mjs",
+      "status": "excluded",
+      "reviewed_blob": "39e031a80901ff96611d2aa2e80518ae62b369e9",
+      "reason": "Subscription and schema installation."
+    },
+    {
+      "path": "server/commercial-db-receipts.mjs",
+      "status": "excluded",
+      "reviewed_blob": "be0e8fe11849d64b33bd6a163809a2bc8fb93d4c",
+      "reason": "Payment receipt and canonical credit persistence."
+    }
+  ]
+}

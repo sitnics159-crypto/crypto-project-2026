@@ -1,0 +1,458 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { createNeonAccount, createSubscriptionReader } from './neon-account.mjs';
+import { createSepoliaHttpServer } from './sepolia-http.mjs';
+
+const users = new Map([
+  ['alice', { id: 'subject-alice', emailVerified: true }],
+  ['bob', { id: 'subject-bob', emailVerified: true }],
+  ['unverified', { id: 'subject-unverified', emailVerified: false }]
+]);
+
+async function setup(t, startTestCheckout) {
+  const calls = [];
+  const reads = [];
+  const now = Date.now();
+  let subscriptionRow = {
+    plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000)
+  };
+  let databaseUnavailable = false;
+  const origin = 'https://account.example';
+  const loadSubscription = createSubscriptionReader({
+    async query(sql, parameters) {
+      reads.push(parameters);
+      assert.match(sql, /i\.issuer = \$1 AND i\.subject = \$2/);
+      if (databaseUnavailable) throw new Error('fixture database unavailable');
+      if (parameters[1] === 'subject-bob') return { rows: [] };
+      return { rows: Array.isArray(subscriptionRow) ? subscriptionRow : subscriptionRow ? [subscriptionRow] : [] };
+    }
+  }, 'https://configured-provider.example/neondb/auth');
+  const account = createNeonAccount({
+    startTestCheckout, origin, assets: new Map([['/account', { body: '<h1>Account fixture</h1>', headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } }], ['/account.js', { body: '/* fixture */', headers: { 'content-type': 'text/javascript' } }]]), loadSubscription,
+    async proxy(request, path) {
+      calls.push({ path, url: request.url, authorization: request.headers.get('authorization') });
+      if (path === 'email-otp/request-password-reset') return Response.json({ success: true });
+      if (path === 'email-otp/reset-password') {
+        return Response.json({ code: 'INVALID_OTP' }, { status: 400 });
+      }
+      if (path === 'sign-in/email') {
+        const input = await request.json();
+        const user = users.get(input.email);
+        if (!user || input.password !== 'fixture-password') return Response.json({}, { status: 401 });
+        const headers = new Headers();
+        headers.append('set-cookie', 'fixture=' + input.email + '; HttpOnly; Secure; SameSite=Lax');
+        headers.append('set-cookie', 'extra=1; Secure');
+        return Response.json({ user }, { headers });
+      }
+      const id = request.headers.get('cookie')?.split('=')[1];
+      if (path === 'sign-out') {
+        users.has(id) && revoked.add(id);
+        return Response.json({ success: true });
+      }
+      if (id === 'outage') return Response.json({}, { status: 502 });
+      if (id === 'mismatch') return Response.json({
+        user: users.get('alice'), session: { userId: 'subject-bob' }
+      });
+      const user = revoked.has(id) ? null : users.get(id);
+      return Response.json(user ? { user, session: { userId: user.id } } : null);
+    }
+  });
+  const revoked = new Set();
+  const server = createSepoliaHttpServer({ account: { origin, handle: account } });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const request = (path, options) => fetch('http://127.0.0.1:' + server.address().port + path, options);
+  const post = (path, value, headers = {}) => request(path, {
+    method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(value)
+  });
+  const subscription = (cookie, extra = {}) =>
+    request('/api/account/subscription', { headers: { cookie: 'fixture=' + cookie, ...extra } });
+  const setSubscription = row => { subscriptionRow = row; };
+  return { request, post, subscription, reads, calls, setSubscription, setDatabaseUnavailable: value => { databaseUnavailable = value; } };
+}
+
+test('session and subscription ownership use the current verified provider subject', async t => {
+  const { request, post, subscription, reads, calls } = await setup(t);
+  assert.equal((await request('/healthz')).status, 200);
+  assert.equal((await subscription('none')).status, 401);
+  assert.equal((await subscription('unverified')).status, 403);
+  assert.equal((await subscription('mismatch')).status, 401);
+  assert.equal((await subscription('outage')).status, 503);
+  assert.deepEqual(reads, []);
+  assert.equal((await post('/api/auth/sign-in/email', { email: 'alice', password: 'wrong' })).status, 401);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.getSetCookie().length, 2);
+  const alice = await subscription('alice', { authorization: 'Bearer ignored', 'x-user-id': 'subject-bob' });
+  assert.equal(alice.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await alice.json(), { plan: 'pro' });
+  assert.deepEqual(await (await subscription('bob')).json(), { plan: 'free' });
+  assert.deepEqual(reads.map(values => values[1]), ['subject-alice', 'subject-bob']);
+  assert.equal(calls.at(-1).authorization, null);
+  assert.match(calls.at(-1).url, /disableCookieCache=true$/);
+  assert.equal((await post('/api/auth/sign-out', {}, { cookie: 'fixture=alice' })).status, 200);
+  assert.equal((await subscription('alice')).status, 401);
+});
+
+test('origin, route, method and body restrictions precede provider and database access', async t => {
+  const { request, post, subscription, reads, calls } = await setup(t);
+  assert.equal((await post('/api/auth/sign-in/email', {}, { origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await subscription('alice', { 'sec-fetch-site': 'cross-site' })).status, 403);
+  assert.equal((await request('/api/account/subscription?userId=subject-alice')).status, 404);
+  assert.equal((await post('/api/auth/admin/list-users', {})).status, 404);
+  assert.equal((await post('/api/account/subscription', {})).status, 405);
+  assert.equal((await post('/api/auth/sign-in/email', { password: 'x'.repeat(9000) })).status, 413);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(reads, []);
+});
+
+test('one session falls back to Free when a subscription is cancelled or its term ends', async t => {
+  const { post, subscription, reads, setSubscription } = await setup(t);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  assert.match(login.headers.getSetCookie()[0], /^fixture=alice;/);
+
+  const expectPlan = async plan => {
+    const response = await subscription('alice');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { plan });
+  };
+  await expectPlan('pro');
+
+  // The active-only database query returns no row after cancellation.
+  setSubscription(null);
+  await expectPlan('free');
+
+  const now = Date.now();
+  const active = { plan: 'pro', status: 'active', starts_at: new Date(now - 3600000), ends_at: new Date(now + 3600000) };
+  setSubscription(active);
+  await expectPlan('pro');
+
+  // An expired subscription might still have the active status in the database.
+  setSubscription({ ...active, ends_at: new Date(now - 1000) });
+  await expectPlan('free');
+  assert.deepEqual(reads.map(([, subject]) => subject), Array(4).fill('subject-alice'));
+});
+
+test('account reports Basic and Enterprise for a verified owner with a current subscription', async t => {
+  const { subscription, setSubscription } = await setup(t);
+  const now = Date.now();
+  for (const plan of ['basic', 'enterprise']) {
+    setSubscription({ plan, status: 'active', starts_at: new Date(now - 1000), ends_at: new Date(now + 60000) });
+    const owner = await subscription('alice');
+    assert.equal(owner.status, 200);
+    assert.deepEqual(await owner.json(), { plan });
+    assert.deepEqual(await (await subscription('bob')).json(), { plan: 'free' });
+  }
+});
+
+test('disabled account explains its status and keeps its API unavailable', async t => {
+  const server = createSepoliaHttpServer();
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const tracked = await fetch(origin + '/account?utm_source=chatgpt.com');
+  assert.equal(tracked.status, 503);
+  assert.match(await tracked.text(), /Аккаунт пока недоступен/);
+  const page = await fetch(origin + '/account');
+  assert.equal(page.status, 503);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.match(page.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(await page.text(), /Аккаунт пока недоступен/);
+  assert.equal((await fetch(origin + '/api/account/subscription')).status, 404);
+  assert.equal((await fetch(origin + '/api/auth/get-session')).status, 404);
+});
+
+test('password recovery accepts only same-origin posts on its two managed endpoints', async t => {
+  const { request, post, calls, reads } = await setup(t);
+  const start = '/api/auth/email-otp/request-password-reset';
+  const finish = '/api/auth/email-otp/reset-password';
+  assert.equal((await request(start)).status, 405);
+  assert.equal((await post(finish, {}, { origin: 'https://elsewhere.example' })).status, 403);
+  for (const email of ['alice', 'unknown']) {
+    const response = await post(start, { email });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { success: true });
+  }
+  const invalid = await post(finish, { email: 'alice', otp: '000000', password: 'unused-test-password' });
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.headers.get('set-cookie'), null);
+  assert.deepEqual(calls.map(call => call.path), [
+    'email-otp/request-password-reset', 'email-otp/request-password-reset', 'email-otp/reset-password'
+  ]);
+  assert.deepEqual(reads, []);
+});
+
+test('refund shortens paid term without revoking earlier paid access in the same session', async t => {
+  const { post, subscription, setSubscription, reads } = await setup(t);
+  const login = await post('/api/auth/sign-in/email', { email: 'alice', password: 'fixture-password' });
+  assert.equal(login.status, 200);
+  const now = Date.now();
+  const row = { plan: 'pro', status: 'active', starts_at: new Date(now - 60*86400000), ends_at: new Date(now + 31*86400000) };
+  const expectPlan = async plan => {
+    const response = await subscription('alice');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), { plan });
+  };
+  setSubscription(row);
+  await expectPlan('pro');
+  setSubscription({ ...row, ends_at: new Date(now + 86400000) });
+  await expectPlan('pro');
+  setSubscription({ ...row, ends_at: new Date(now - 1000) });
+  await expectPlan('free');
+  assert.deepEqual(reads.map(([, subject]) => subject), Array(3).fill('subject-alice'));
+});
+
+
+test('account landing accepts tracking queries without relaxing API or script routes', async t => {
+  const { request, calls, reads } = await setup(t);
+  for (const path of ['/account', '/account?utm_source=chatgpt.com', '/account?utm_source=chatgpt.com&utm_medium=referral']) {
+    const page = await request(path);
+    assert.equal(page.status, 200);
+    assert.match(page.headers.get('content-type'), /text\/html/);
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    assert.match(await page.text(), /Account fixture/);
+  }
+  assert.equal((await request('/account.js?utm_source=chatgpt.com')).status, 404);
+  assert.equal((await request('/api/auth/get-session?utm_source=chatgpt.com')).status, 404);
+  assert.equal((await request('/api/account/subscription?utm_source=chatgpt.com')).status, 404);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(reads, []);
+});
+
+
+test('test checkout is disabled by default', async t => {
+ const { post, calls, reads } = await setup(t);
+ assert.equal((await post('/api/account/test-checkout', {plan:'pro'}, {cookie:'fixture=bob'})).status, 404);
+ assert.deepEqual(calls, []);
+ assert.deepEqual(reads, []);
+});
+test('test checkout trusts only a verified session and fixed server catalog', async t => {
+ const started = [];
+ const {post, request} = await setup(t, async input => {
+   started.push(input);
+   return {id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/cs_test_fixture',livemode:false};
+ });
+ const path = '/api/account/test-checkout';
+ const bob = {cookie:'fixture=bob'};
+ assert.equal((await request(path)).status,405);
+ assert.equal((await post(path,{plan:'pro'})).status,401);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=unverified'})).status,403);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=mismatch'})).status,401);
+ assert.equal((await post(path,{plan:'pro'},{cookie:'fixture=alice'})).status,409);
+ assert.equal((await post(path,{plan:'pro',amountCents:1},bob)).status,400);
+ assert.equal((await post(path,{plan:'basic'},bob)).status,400);
+ assert.equal((await post(path,{plan:'pro'},{...bob,origin:'https://other.example'})).status,403);
+ assert.deepEqual(started,[]);
+ const response = await post(path,{plan:'pro'},{...bob,'x-user-id':'subject-alice'});
+ assert.equal(response.status,200);
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{url:'https://checkout.stripe.com/c/pay/cs_test_fixture',mode:'test'});
+ assert.deepEqual(started,[{subject:'subject-bob',planId:'pro',amountCents:2900,currency:'usd'}]);
+});
+test('checkout rejects live mode and external redirects', async t => {
+ let session = {id:'cs_test_fixture',url:'https://other.example/pay',livemode:false};
+ const {post} = await setup(t,async()=>session);
+ const checkout = ()=>post('/api/account/test-checkout',{plan:'pro'},{cookie:'fixture=bob'});
+ assert.equal((await checkout()).status,503);
+ session = {id:'cs_live_fixture',url:'https://checkout.stripe.com/pay',livemode:true};
+ assert.equal((await checkout()).status,503);
+});
+
+test('ambiguous and corrupt subscription rows block checkout and recover from authoritative state', async t => {
+ const started=[];
+ const {subscription,post,setSubscription,setDatabaseUnavailable}=await setup(t,async input=>{
+  started.push(input);
+  return {id:'cs_test_fixture',url:'https://checkout.stripe.com/c/pay/cs_test_fixture',livemode:false};
+ });
+ const now=Date.now();
+ const row={plan:'pro',status:'active',starts_at:new Date(now-1000),ends_at:new Date(now+60000)};
+ const checkout=()=>post('/api/account/test-checkout',{plan:'pro'},{cookie:'fixture=alice'});
+ const expectUnavailable=async()=>{
+  for(const response of [await subscription('alice'),await checkout()]){
+   assert.equal(response.status,503);
+   assert.equal(response.headers.get('cache-control'),'no-store');
+   assert.deepEqual(await response.json(),{error:'unavailable'});
+  }
+  assert.deepEqual(started,[]);
+ };
+ setSubscription(row);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ setDatabaseUnavailable(true);
+ await expectUnavailable();
+ setDatabaseUnavailable(false);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ for(const invalid of [[row,row],{...row,plan:'unknown'},{...row,starts_at:new Date(NaN)},{...row,ends_at:row.starts_at},{...row,ends_at:null},{...row,status:'pending'}]){
+  setSubscription(invalid);
+  await expectUnavailable();
+ }
+ setSubscription(row);
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'pro'});
+ assert.equal((await checkout()).status,409);
+ setSubscription({...row,ends_at:new Date(now-1)});
+ assert.deepEqual(await (await subscription('alice')).json(),{plan:'free',testCheckout:true});
+ assert.equal((await checkout()).status,200);
+ assert.deepEqual(started,[{subject:'subject-alice',planId:'pro',amountCents:2900,currency:'usd'}]);
+});
+
+test('entitlements preview is private, server-derived and never enables paid features', async t => {
+ const {request,post,setSubscription,setDatabaseUnavailable}=await setup(t);
+ const path='/api/account/entitlements';
+ const get=(id,extra={})=>request(path,{headers:{cookie:'fixture='+id,...extra}});
+ const expect=async(id,features)=>{
+  const response=await get(id,{'x-user-id':'subject-alice','x-plan':'enterprise'});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await response.json(),{mode:'preview',paidFeaturesEnabled:false,features});
+ };
+ const none={advancedAnalytics:false,professionalPdf:false,corporateReports:false};
+ const pro={advancedAnalytics:true,professionalPdf:true,corporateReports:false};
+ assert.equal((await get('none')).status,401);
+ assert.equal((await get('unverified')).status,403);
+ assert.equal((await get('mismatch')).status,401);
+ assert.equal((await get('outage')).status,503);
+ assert.equal((await get('alice',{'sec-fetch-site':'cross-site'})).status,403);
+ assert.equal((await request(path+'?plan=enterprise')).status,404);
+ assert.equal((await post(path,{})).status,405);
+ await expect('alice',pro);
+ await expect('bob',none);
+ setDatabaseUnavailable(true);
+ assert.equal((await get('alice')).status,503);
+ setDatabaseUnavailable(false);
+ await expect('alice',pro);
+ const now=Date.now();
+ const row={plan:'business',status:'active',starts_at:new Date(now-1000),ends_at:new Date(now+60000)};
+ setSubscription(row);
+ await expect('alice',{advancedAnalytics:true,professionalPdf:true,corporateReports:true});
+ setSubscription({...row,ends_at:new Date(now-1)});
+ await expect('alice',none);
+ setSubscription([row,row]);
+ assert.equal((await get('alice')).status,503);
+ setSubscription(null);
+ await expect('alice',none);
+});
+
+
+test('wallet entry shares verified managed session, fails closed after sign-out', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,bindings=0;
+ const assets=new Map([['/account/wallet/',{body:'wallet fixture',headers:{'cache-control':'no-store'}}]]);
+ const config={origin,assets,googleEnabled:true,bindIdentity:async()=>{bindings++;},loadSubscription:async()=>{throw Error('wallet must not read subscriptions');},proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ assert.equal(path,'get-session');assert.match(request.url,/disableCookieCache=true$/);
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified},session:{userId:'alice'}}:null);
+ }};
+ const handler=createNeonAccount(config);
+ const open=(cookie='fixture=alice',extra={})=>handler(new Request(origin+'/account/wallet/',{headers:{cookie,...extra}}));
+ const missing=await open('');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');assert.equal(missing.headers.get('cache-control'),'no-store');assert.equal(await missing.text(),'');
+ assert.equal((await open('fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await open()).status,403);verified=true;
+ const first=await open();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');assert.equal(await first.text(),'wallet fixture');
+ assert.equal((await open()).status,200);assert.equal(bindings,2);
+ await handler(new Request(origin+'/api/auth/sign-out',{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:'{}'}));
+ assert.equal((await open()).status,303);
+ signedIn=true;
+ const disabled=createNeonAccount({...config,googleEnabled:false});assert.equal((await disabled(new Request(origin+'/account/wallet/',{headers:{cookie:'fixture=alice'}}))).status,503);
+});
+
+
+test('wallet tracking query never bypasses managed session or extends API query policy', async () => {
+ const origin='https://account.example';let calls=0;
+ const handler=createNeonAccount({origin,googleEnabled:true,bindIdentity:async()=>{},assets:new Map([['/account/wallet/',{body:'wallet',headers:{'cache-control':'no-store'}}]]),proxy:async request=>{calls++;assert.equal(new URL(request.url).search,'?disableCookieCache=true');return Response.json(request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:true},session:{userId:'alice'}}:null);}});
+ const get=(suffix,cookie='fixture=alice',headers={})=>handler(new Request(origin+suffix,{headers:{cookie,...headers}}));
+ for(const suffix of ['?utm_source=chatgpt.com','?utm_source=chatgpt.com&utm_medium=link']){
+ assert.equal((await get('/account/wallet/'+suffix)).status,200);
+ const missing=await get('/account/wallet/'+suffix,'');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');
+ }
+ const before=calls;
+ for(const suffix of ['?userId=bob','?utm_source=a&utm_source=b','?utm_source=a&redirect=https://other.example','?neon_auth_session_verifier=x','?utm_source=%3Cscript%3E'])assert.equal((await get('/account/wallet/'+suffix)).status,404);
+ assert.equal((await get('/api/account/subscription?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/api/auth/get-session?utm_source=chatgpt.com')).status,404);
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ const external=await get('/account/wallet/?utm_source=chatgpt.com','',{'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document'});assert.equal(external.status,303);assert.equal(external.headers.get('location'),origin+'/account');assert.equal(calls,before);
+ assert.equal((await get('/api/account/subscription','')).status,401);
+});
+
+
+test('isolated Google session allows read-only wallet but never commercial operations', async () => {
+ const origin='https://account.example';let signedIn=true,verified=true,banned=false,mismatch=false,commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,bindIdentity:forbidden,loadSubscription:forbidden,startTestCheckout:forbidden,assets:new Map([['/account/wallet/',{body:'public wallet',headers:{'cache-control':'no-store'}}]]),proxy:async(request,path)=>{
+ if(path==='sign-out'){signedIn=false;return Response.json({success:true});}
+ if(path==='sign-in/social')return Response.json({url:'https://accounts.google.com/'});
+ assert.equal(path,'get-session');assert.equal(new URL(request.url).search,'?disableCookieCache=true');
+ return Response.json(signedIn&&request.headers.get('cookie')==='fixture=alice'?{user:{id:'alice',emailVerified:verified,banned},session:{userId:mismatch?'bob':'alice'}}:null);
+ }});
+ const get=(path,cookie='fixture=alice',extra={})=>handler(new Request(origin+path,{headers:{cookie,...extra}}));
+ const post=(path,body)=>handler(new Request(origin+path,{method:'POST',headers:{origin,cookie:'fixture=alice','content-type':'application/json'},body:JSON.stringify(body)}));
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:origin+'/account'})).status,200);
+ assert.equal((await post('/api/auth/sign-in/social',{provider:'google',callbackURL:'https://attacker.example/'})).status,400);
+ assert.equal((await get('/account/wallet/','')).status,303);
+ assert.equal((await get('/account/wallet/','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
+ verified=false;assert.equal((await get('/account/wallet/')).status,403);verified=true;
+ banned=true;assert.equal((await get('/account/wallet/')).status,403);banned=false;
+ mismatch=true;assert.equal((await get('/account/wallet/')).status,303);mismatch=false;
+ assert.equal((await get('/account/wallet/?utm_source=chatgpt.com')).status,200);
+ assert.equal((await get('/account/wallet/')).status,200);
+ assert.equal((await get('/api/account/subscription')).status,503);
+ assert.equal((await get('/api/account/entitlements')).status,503);
+ assert.equal((await post('/api/account/test-checkout',{plan:'pro'})).status,404);
+ await post('/api/auth/sign-out',{});assert.equal((await get('/account/wallet/')).status,303);
+ assert.equal(commercialCalls,0);
+});
+
+test('owner finance status denies non-owners and never reports test money', async () => {
+ const origin='https://account.example'; let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ let active=true; let commercialCalls=0;
+ const forbidden=async()=>{commercialCalls++;throw Error('commercial access forbidden');};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),loadSubscription:forbidden,bindIdentity:forbidden,proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
+ const get=(headers={})=>handler(new Request(origin+'/api/account/finance',{headers}));
+ const response=await get();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ const data=await response.json();assert.equal(data.revenue,null);assert.equal(data.investments,null);assert.equal(data.coverage,'unverified');
+ user.email='other@example.com';assert.equal((await get()).status,403);
+ user.email='owner@example.com';user.emailVerified=false;assert.equal((await get()).status,403);
+ user.emailVerified=true;user.banned=true;assert.equal((await get()).status,403);
+ user.banned=false;assert.equal((await get({'sec-fetch-site':'cross-site'})).status,403);
+ active=false;assert.equal((await get()).status,401);
+ assert.equal(commercialCalls,0);
+});
+
+test('manual Paynet metadata remains owner-only and never counts as payment', async () => {
+ const {parseManualPaynet}=await import('./neon-account.mjs');
+ const fixture={last4:'1234',wallet:'123456789',beneficiary:'Test Owner',mdlIban:'MD24AG000225100013104168',mdlBic:'AGRNMD2X',eurIban:'GB82WEST12345698765432',eurBic:'WESTGB22'};
+ // Generate valid fictional Moldovan IBAN check digits instead of depending on a real account.
+ const base='MD00TEST0000000000000000';
+ let rem=0;for(const ch of base.slice(4)+base.slice(0,4))for(const digit of /[A-Z]/.test(ch)?String(ch.charCodeAt(0)-55):ch)rem=(rem*10+Number(digit))%97;
+ fixture.mdlIban='MD'+String(98-rem).padStart(2,'0')+base.slice(4);
+ const manualPaynet=parseManualPaynet(JSON.stringify(fixture));assert.ok(manualPaynet);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,cvv:'123'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,last4:'1234567890123456'})),null);
+ assert.equal(parseManualPaynet(JSON.stringify({...fixture,mdlIban:'MD00'+fixture.mdlIban.slice(4)})),null);
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',manualPaynet,assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}})});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ const response=await get();assert.equal(response.status,200);const result=await response.json();
+ assert.equal(result.manualPaynet.last4,'1234');assert.equal(result.channels.card,'manual_transfer_only');assert.equal(result.revenue,null);
+ user.email='other@example.com';const denied=await get();assert.equal(denied.status,403);assert.equal((await denied.text()).includes(fixture.wallet),false);
+});
+
+test('finance reader restricts source and validates amounts',async()=>{
+ const {createFinanceReader}=await import('./neon-account.mjs');
+ let query='';const row={channel:'ton',currency:'USDT',decimals:6,purpose:'sponsorship',receipt_count:'1',amount_atomic:'1234567'};
+ const read=createFinanceReader({query:async sql=>{query=sql;return {rows:[row]};}});
+ assert.equal((await read())[0].amountAtomic,'1234567');assert.match(query,/FROM owner_finance\.totals/);
+ row.amount_atomic='-1';await assert.rejects(read);
+});
+test('finance ledger owner only and fails closed',async()=>{
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};let calls=0,fail=false;
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}}),loadFinance:async()=>{calls++;if(fail)throw Error();return [];}});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ let result=await(await get()).json();assert.deepEqual(result.ledger,{status:'available',totals:[]});assert.equal(result.revenue,null);
+ fail=true;result=await(await get()).json();assert.equal(result.ledger.status,'unavailable');
+ user.email='other@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
+});
