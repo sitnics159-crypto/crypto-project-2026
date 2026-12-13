@@ -150,11 +150,16 @@ async function start() {
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
-          handoff.href = 'tonkeeper-tc://' + url.search;
+          handoff.href = mobile ? url.href : 'tonkeeper-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
           
-          if (!mobile) {
+          if (mobile) {
+            const native = document.createElement('a');
+            native.href = 'tonkeeper-tc://' + url.search;
+            native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
+            mount.append(native);
+          } else {
             const web = document.createElement('a');
             web.href = 'tonkeeper-pro-tc://' + url.search;
             web.target = '_blank';
@@ -162,7 +167,7 @@ async function start() {
             web.textContent = 'Открыть Tonkeeper Pro (если установлен Pro)';
             mount.append(web);
           }
-          report('Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
         }
       } catch (error) {
         const code = ['RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
