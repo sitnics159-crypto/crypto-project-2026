@@ -112,7 +112,7 @@ async function start() {
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     button.addEventListener('click', async () => {
       button.disabled = true;
-      mount.querySelector('a')?.remove();
+      for (const node of [...mount.children]) if (node !== button) node.remove();
       try {
         await ui.connectionRestored;
         if (ui.connected) await ui.disconnect();
@@ -125,11 +125,17 @@ async function start() {
         const desktop = wallets.find(wallet =>
           ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
           wallet.injected === true &&
+          typeof window[wallet.jsBridgeKey]?.tonconnect?.connect === 'function' &&
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
         );
-        if (desktop && !mobile) {
+        if (desktop && !mobile && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
+          const fallback = document.createElement('button');
+          fallback.type = 'button';
+          fallback.textContent = 'Открыть настольный Tonkeeper Pro напрямую';
+          fallback.addEventListener('click', () => { fallback.remove(); button.dataset.forceDesktop = 'true'; button.click(); });
+          mount.append(fallback);
           await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
         } else {
           const path = mobile ? '/ton-connect' : '/pro/ton-connect';
@@ -140,6 +146,14 @@ async function start() {
           handoff.href = mobile ? url.href : 'tonkeeper-pro-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
           mount.append(handoff);
+          if (!mobile) {
+            const web = document.createElement('a');
+            web.href = url.href;
+            web.target = '_blank';
+            web.rel = 'noopener noreferrer';
+            web.textContent = 'Открыть официальный Tonkeeper Pro через HTTPS';
+            mount.append(web);
+          }
           report('Нажмите ссылку для открытия Keeper. Подтвердите только подпись, без перевода.');
         }
       } catch {
