@@ -32,7 +32,7 @@ export function createNetworkStartLimits(now = Date.now) {
   };
 }
 
-export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, ...options } = {}) {
   // Fixed vocabulary only: never log request URLs, headers, bodies or exception text.
   const report = (network, status, reason) => {
     try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
@@ -89,7 +89,7 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
 </html>`);
       return;
     }
-    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || (accountPath?.startsWith('/account/rpc-v2/') || accountPath?.startsWith('/account/ton-v3/')) ||
+    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || (accountPath?.startsWith('/account/rpc-v2/') || accountPath?.startsWith('/account/ton-v3/') || accountPath?.startsWith('/account/ton-v4/')) ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {
         if (Buffer.byteLength(incoming.url) > 1024) {
@@ -139,6 +139,22 @@ export function createSepoliaHttpServer({ preview, mainnet, clientIdentity, acco
         outgoing.setHeader('Access-Control-Allow-Origin', 'https://sitnics159-crypto.github.io');
         outgoing.setHeader('Access-Control-Expose-Headers', 'Retry-After');
       }
+    }
+    if (walletHttp && incoming.url?.startsWith('/sandbox/')) {
+      try {
+        const chunks=[]; let size=0;
+        for await (const chunk of incoming) {
+          size+=chunk.length;
+          if(size>8192){outgoing.writeHead(413,{'cache-control':'no-store'}).end();return;}
+          chunks.push(chunk);
+        }
+        const body=JSON.parse(Buffer.concat(chunks).toString('utf8')||'{}');
+        const result=await walletHttp({method:incoming.method,path:incoming.url,headers:incoming.headers,body});
+        outgoing.writeHead(result.status,{...result.headers,'x-content-type-options':'nosniff'}).end(JSON.stringify(result.body));
+      } catch {
+        if(!outgoing.destroyed) outgoing.writeHead(400,{'cache-control':'no-store'}).end();
+      }
+      return;
     }
     if (incoming.method !== 'GET') {
       outgoing.writeHead(405, { allow: 'GET', 'cache-control': 'no-store' }).end();

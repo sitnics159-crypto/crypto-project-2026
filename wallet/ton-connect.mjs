@@ -6,6 +6,10 @@ const expectedNetwork = '-239';
 let ui;
 let verifying = false;
 let verifiedAddress = '';
+function deadline(p, label, ms=8000) {
+  let timer;
+  return Promise.race([p, new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label)),ms);})]).finally(()=>clearTimeout(timer));
+}
 
 function report(message) {
   if (status) status.textContent = message;
@@ -34,7 +38,7 @@ async function issueChallenge() {
 }
 async function verifyProof(wallet) {
   if (verifying || !wallet) return;
-  if (wallet.device?.appName !== 'tonkeeper') {
+  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
     report('Для подтверждения используйте только Tonkeeper.');
     return;
   }
@@ -108,32 +112,66 @@ async function start() {
     });
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Keeper на компьютере';
+    button.textContent = 'Подключить Tonkeeper';
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     button.addEventListener('click', async () => {
       button.disabled = true;
+      for (const node of [...mount.children]) if (node !== button) node.remove();
       try {
-        await ui.connectionRestored;
-        if (ui.connected) await ui.disconnect();
+        report('Восстанавливаем соединение…');
+        await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
+        if (ui.connected) await deadline(ui.disconnect(), 'DISCONNECT_TIMEOUT');
         verifiedAddress = '';
         report('Получаем одноразовый challenge от сервера…');
         const payload = await issueChallenge();
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
-        const wallets = await ui.getWallets();
+        const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
         const desktop = wallets.find(wallet =>
-          wallet.appName === 'tonkeeper' &&
+          ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
           wallet.injected === true &&
+          typeof window[wallet.jsBridgeKey]?.tonconnect?.connect === 'function' &&
           typeof wallet.jsBridgeKey === 'string' &&
           wallet.jsBridgeKey.length > 0
         );
-        if (desktop) {
+        const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
+        if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
-          await ui.connector.connect({ jsBridgeKey: desktop.jsBridgeKey }, { tonProof: payload });
+          const fallback = document.createElement('button');
+          fallback.type = 'button';
+          fallback.textContent = 'Открыть настольный Tonkeeper Pro напрямую';
+          fallback.addEventListener('click', () => { fallback.remove(); button.dataset.forceDesktop = 'true'; button.click(); });
+          mount.append(fallback);
+          button.disabled = false;
+          ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload });
         } else {
-          report('Keeper не предоставил браузеру прямой TON Connect bridge. Для подключения без QR требуется совместимый браузерный Keeper или поддерживаемая интеграция настольного приложения.');
+          const path = '/ton-connect';
+          const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
+          const url = new URL(link);
+          if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
+          const handoff = document.createElement('a');
+          handoff.href = mobile ? url.href : 'tonkeeper-tc://' + url.search;
+          handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
+          mount.append(handoff);
+          
+          if (mobile) {
+            const native = document.createElement('a');
+            native.href = 'tonkeeper-tc://' + url.search;
+            native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
+            mount.append(native);
+          } else {
+            const web = document.createElement('a');
+            web.href = 'tonkeeper-pro-tc://' + url.search;
+            web.target = '_blank';
+            web.rel = 'noopener noreferrer';
+            web.textContent = 'Открыть Tonkeeper Pro (если установлен Pro)';
+            mount.append(web);
+          }
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
         }
-      } catch {
-        report('Не удалось начать проверку. Убедитесь, что вы вошли в аккаунт и повторите попытку.');
+      } catch (error) {
+        const code = ['RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        report('Не удалось начать проверку TON Proof. Код: '+code+'.');
         ui.setConnectRequestParameters(null);
       } finally {
         button.disabled = false;

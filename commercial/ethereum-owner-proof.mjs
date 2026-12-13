@@ -35,13 +35,14 @@ function add(a,b){if(!a)return b;if(!b)return a;if(a.x===b.x&&mod(a.y+b.y,P)===0
 function mul(k,p){let r=null,q=p;while(k){if(k&1n)r=add(r,q);q=add(q,q);k>>=1n;}return r;}
 const bytes32=n=>Buffer.from(n.toString(16).padStart(64,'0'),'hex');
 const hex=b=>'0x'+Buffer.from(b).toString('hex');
-function recoverAddress(message,signature){
+export function recoverAddress(message,signature,scheme='Ethereum'){
+ if(!['Ethereum','TRON'].includes(scheme))return null;
  if(typeof message!=='string'||typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature))return null;
  const raw=Buffer.from(signature.slice(2),'hex'),r=BigInt('0x'+raw.subarray(0,32).toString('hex')),s=BigInt('0x'+raw.subarray(32,64).toString('hex'));
  let v=raw[64];if(v>=27)v-=27;if(v>1||r<=0n||r>=N||s<=0n||s>N/2n)return null;
  const x=r;if(x>=P)return null;const alpha=mod(x*x*x+7n,P),y0=pow(alpha,(P+1n)/4n,P),y=Number(y0&1n)===v?y0:P-y0;
  const R={x,y};if(mul(N,R)!==null)return null;
- const prefix=Buffer.from('\x19Ethereum Signed Message:\n'+Buffer.byteLength(message));
+ const prefix=Buffer.from('\x19'+scheme+' Signed Message:\n'+Buffer.byteLength(message));
  const digest=keccak256(Buffer.concat([prefix,Buffer.from(message)]));
  const e=BigInt('0x'+digest.toString('hex'));
  const Q=mul(inv(r,N),add(mul(s,R),mul(mod(-e,N),G)));
@@ -57,13 +58,15 @@ export function ethereumProofMessage({origin,address,nonce,issuedAt}){
 export function verifyEthereumOwnerProof(address,message,signature){
  try{return /^0x[0-9a-fA-F]{40}$/.test(address)&&recoverAddress(message,signature)===address.toLowerCase();}catch{return false;}
 }
-export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128,expectedAddress=null}={}){
+export function createEthereumSessionChallenge({origin='https://crypto-project-2026.onrender.com',clock=()=>Math.floor(Date.now()/1000),limit=128,expectedAddress=null,expectedAddresses=null}={}){
  if(origin!=='https://crypto-project-2026.onrender.com'||!Number.isSafeInteger(limit)||limit<1||limit>1024||(expectedAddress!==null&&(typeof expectedAddress!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(expectedAddress))))throw Error('Invalid challenge configuration');
+ if(expectedAddresses!==null&&(!Array.isArray(expectedAddresses)||expectedAddresses.length<1||expectedAddresses.length>16||expectedAddresses.some(a=>typeof a!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(a))))throw Error('Invalid address allowlist');
+ const allowed=expectedAddresses===null?null:new Set(expectedAddresses.map(a=>a.toLowerCase()));
  const pending=new Map();
  const prune=now=>{for(const [id,c] of pending)if(now<c.issuedAt||now-c.issuedAt>300)pending.delete(id);};
  return {
   issue(sessionId,address){
-   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||(expectedAddress&&address.toLowerCase()!==expectedAddress.toLowerCase()))throw Error('Invalid session or address');
+   if(typeof sessionId!=='string'||!sessionId||sessionId.length>255||typeof address!=='string'||!/^0x[0-9a-fA-F]{40}$/.test(address)||(expectedAddress&&address.toLowerCase()!==expectedAddress.toLowerCase())||(allowed&&!allowed.has(address.toLowerCase())))throw Error('Invalid session or address');
    const now=clock();prune(now);if(pending.size>=limit&&!pending.has(sessionId))throw Error('Challenge capacity');
    const nonce=randomBytes(32).toString('hex'),message=ethereumProofMessage({origin,address,nonce,issuedAt:now});
    pending.set(sessionId,{address:address.toLowerCase(),nonce,message,issuedAt:now});
