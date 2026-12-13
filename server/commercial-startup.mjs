@@ -6,6 +6,9 @@ import { probeCommercialDatabase } from './commercial-db.mjs';
 // CLI-only commercial startup. Keep the read-only HTTP factory free of DB startup imports.
 // This preserves the existing configuration gates and never enables payments.
 export function startCommercialInfrastructure(server) {
+  if (process.env.LIVE_ETHEREUM_MODE === 'production') {
+    import('./live-ethereum-runtime.mjs').then(({startLiveEthereumRuntime})=>startLiveEthereumRuntime(server)).catch(()=>console.warn(JSON.stringify({event:'live_ethereum_runtime_unavailable'})));
+  }
   const nonceModeEnabled = process.env.NONCE_MAINTENANCE_MODE === 'sandbox';
   const nonceUrlPresent = Boolean(process.env.NONCE_MAINTENANCE_DATABASE_URL?.trim());
   console.log(JSON.stringify({ event: 'nonce_maintenance_config', modeEnabled: nonceModeEnabled, urlPresent: nonceUrlPresent }));
