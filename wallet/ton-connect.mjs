@@ -103,6 +103,17 @@ async function verifyProof(wallet) {
       throw new Error('Wallet proof rejected');
     }
     verifiedAddress = address;
+    // Display the actual signature only after the server has verified it.
+    const receipt = document.createElement('details');
+    const label = document.createElement('summary');
+    label.textContent = 'Проверенная цифровая подпись TON Proof';
+    const value = document.createElement('code');
+    value.style.overflowWrap = 'anywhere';
+    value.textContent = typeof item.proof.signature === 'string' ? item.proof.signature : 'Подпись проверена сервером';
+    receipt.append(label, value);
+    status.parentElement?.querySelector('[data-ton-proof-receipt]')?.remove();
+    receipt.dataset.tonProofReceipt = 'verified';
+    status.insertAdjacentElement('afterend', receipt);
     if(result.candidateVerified===true && result.financialAddressMatch===false){
       report('Цифровая подпись фактического TON-кошелька проверена для этой сессии: '+address+'. Платёжный адрес не изменён. Финансовое владение не подтверждено.');
       return;
@@ -219,6 +230,14 @@ async function start() {
       try {
         report('Восстанавливаем соединение…');
         await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
+        // Recover an already signed, still valid challenge before disconnecting the wallet.
+        const restoredPayload = restorePending();
+        const restoredWallet = ui.connector.wallet;
+        if (restoredPayload && restoredWallet?.connectItems?.tonProof?.proof?.payload === restoredPayload) {
+          pendingPayload = restoredPayload;
+          await verifyProof(restoredWallet);
+          return;
+        }
         if (ui.connected) await deadline(ui.disconnect(), 'DISCONNECT_TIMEOUT');
         verifiedAddress = '';
         report('Проверяем публичный Manifest…');
@@ -239,7 +258,9 @@ async function start() {
           ui.connector.unPauseConnection();
           // Use the SDK's supported UI flow instead of manually driving its internal connector.
           // Only an installed, injected Tonkeeper is eligible for this desktop flow.
-          await ui.openSingleWalletModal(keeper.appName);
+          // The single-wallet modal can select the remote QR transport even when
+          // the extension is installed. Explicitly select the injected bridge.
+          ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload});
           void verifyProof(ui.connector.wallet);
           return;
         }
