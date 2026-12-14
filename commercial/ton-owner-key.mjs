@@ -29,7 +29,9 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
  };
  if(address!==OWNER){
   const account=await request('TonAPI account','https://tonapi.io/v2/accounts/'+encodeURIComponent(address),{headers:tonHeaders});
-  if(typeof account?.address!=='string'||account.address.toLowerCase()!==address||account.status!=='active'||account.is_wallet!==true){diagnostic('TonAPI account',account?.status!=='active'?'not_active':account?.is_wallet!==true?'not_wallet':'address_mismatch');throw Error('Unsupported candidate wallet contract');}
+  if(typeof account?.address!=='string'||account.address.toLowerCase()!==address||account.is_wallet!==true){diagnostic('TonAPI account',account?.is_wallet!==true?'not_wallet':'address_mismatch');throw Error('Unsupported candidate wallet contract');}
+  // A provider's account status is advisory; both independent on-chain getters must still return the same nonzero key. Inactive wallets without a callable getter remain rejected.
+  if(account.status!=='active')diagnostic('TonAPI account','status_not_active_check_getters');
  }
  const [a,b]=await Promise.all([
   tonKey(),
