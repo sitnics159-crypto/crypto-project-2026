@@ -8,6 +8,7 @@ let verifying = false;
 let verifiedAddress = '';
 let pendingPayload = null;
 let pendingExpiry = 0;
+function diagnostic(stage) { console.info('[TON Proof]', stage); }
 const pendingKey = 'crypto-project:ton-proof-pending';
 function savePending(payload, expiresAt) {
   pendingExpiry = expiresAt;
@@ -77,6 +78,7 @@ async function verifyProof(wallet) {
     return;
   }
   const item = wallet.connectItems?.tonProof;
+  diagnostic(item && Object.hasOwn(item, 'proof') ? 'proof_received' : 'proof_missing');
   if (!item || !Object.hasOwn(item, 'proof')) {
     report('Кошелёк подключён, но не предоставил TON Proof. Владение не подтверждено.');
     return;
@@ -86,9 +88,11 @@ async function verifyProof(wallet) {
     report('Подпись не соответствует текущему запросу. Отмените попытку и начните заново.');
     return;
   }
+  diagnostic('payload_matched');
   verifying = true;
   report('Проверяем криптографическую подпись кошелька…');
   try {
+    diagnostic('verify_request_started');
     const response = await fetch('/api/account/ton/verify', {
       method: 'POST',
       credentials: 'same-origin',
@@ -101,6 +105,7 @@ async function verifyProof(wallet) {
       }),
       signal: AbortSignal.timeout(30000)
     });
+    diagnostic('verify_http_' + response.status);
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.verified !== true ||
         result.scope !== 'signature_only' || result.financialActivation !== false) {
@@ -158,6 +163,7 @@ async function start() {
       report('CSP заблокировала соединение: ' + blockedOrigin + '. Передайте только этот адрес разработчику.');
     });
     ui.connector.onStatusChange(wallet => {
+      diagnostic(wallet ? 'wallet_received' : 'wallet_absent');
       if (!wallet) {
         verifiedAddress = '';
         report('Кошелёк не подключён.');
@@ -166,6 +172,7 @@ async function start() {
       void verifyProof(wallet);
     }, error => {
       if (!pendingPayload) return;
+      diagnostic('sdk_error');
       const known = ['WalletNotConnectedError','WalletAlreadyConnectedError','UserRejectsError','ManifestNotFoundError','ManifestContentError','WalletWrongNetworkError','WalletNotSupportFeatureError','UnknownError'];
       const names = [error?.name, error?.constructor?.name, error?.cause?.name];
       const allowed = [...known,'WalletTransportError','WalletNotInjectedError','WalletNotFoundError','BadRequestError','UnknownAppError','UserRejectsError'];
@@ -301,6 +308,7 @@ async function start() {
           handoff.target = mobile ? '_self' : '_blank';
           handoff.rel = 'noopener noreferrer';
           handoff.addEventListener('click', event => {
+            diagnostic('handoff_clicked');
             if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
           });
           handoff.referrerPolicy = 'no-referrer';
