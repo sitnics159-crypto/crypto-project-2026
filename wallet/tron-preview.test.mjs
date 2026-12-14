@@ -13,7 +13,7 @@ test('TRON constant fallback requests only balanceOf on the fixed contract and p
   assert.equal(url,'https://api.trongrid.io/walletsolidity/triggerconstantcontract');
   assert.equal(opts.method,'POST');
   assert.equal(opts.redirect,'error');
-  assert.deepEqual(JSON.parse(opts.body),{owner_address:OWNER,contract_address:USDT,function_selector:'balanceOf(address)',parameter:'000000000000000000000000846479ebcdc8e5d9cb962653d317c23f8cbfce659',visible:true});
+  assert.deepEqual(JSON.parse(opts.body),{owner_address:OWNER,contract_address:USDT,function_selector:'balanceOf(address)',parameter:'000000000000000000000000846479ebcdc8e5d9cb962653d317c23f8cbfce65',visible:true});
   return Response.json({result:{result:true},constant_result:['0'.repeat(64)]});
  });
  assert.equal(result.balance,'0.000000');assert.equal(calls,2);
