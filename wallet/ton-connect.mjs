@@ -7,17 +7,20 @@ let ui;
 let verifying = false;
 let verifiedAddress = '';
 let pendingPayload = null;
+let pendingExpiry = 0;
 const pendingKey = 'crypto-project:ton-proof-pending';
 function savePending(payload, expiresAt) {
+  pendingExpiry = expiresAt;
   try { sessionStorage.setItem(pendingKey, JSON.stringify({payload, expiresAt})); } catch {}
 }
 function clearPending() {
+  pendingExpiry = 0;
   try { sessionStorage.removeItem(pendingKey); } catch {}
 }
 function restorePending() {
   try {
     const value = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
-    if (value && /^[0-9a-f]{64}$/.test(value.payload) && Number.isSafeInteger(value.expiresAt) && value.expiresAt > Date.now()) return value.payload;
+    if (value && /^[0-9a-f]{64}$/.test(value.payload) && Number.isSafeInteger(value.expiresAt) && value.expiresAt > Date.now()) { pendingExpiry = value.expiresAt; return value.payload; }
   } catch {}
   clearPending();
   return null;
@@ -180,6 +183,12 @@ async function start() {
     // wallet state on return; verifyProof still checks the exact pending nonce.
     const recoverPendingProof = () => {
       if (!pendingPayload || verifying) return;
+      if (pendingExpiry && pendingExpiry <= Date.now()) {
+        try { ui.connector.pauseConnection(); } catch {}
+        finishAttempt();
+        report('Срок запроса TON Proof истёк. Создайте новый запрос.');
+        return;
+      }
       try {
         ui.connector.unPauseConnection();
         const wallet = ui.connector.wallet;
@@ -291,6 +300,9 @@ async function start() {
           handoff.textContent = 'Открыть официальный Tonkeeper и подписать TON Proof без QR';
           handoff.target = '_blank';
           handoff.rel = 'noopener noreferrer';
+          handoff.addEventListener('click', event => {
+            if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
+          });
           handoff.referrerPolicy = 'no-referrer';
           mount.append(handoff);
           if(!mobile){
@@ -310,7 +322,7 @@ async function start() {
           copy.type = 'button';
           copy.textContent = 'Скопировать запрос TON Proof';
           copy.addEventListener('click',async()=>{
-            if(pendingPayload!==payload||verifying)return;
+            if(pendingPayload!==payload||verifying||pendingExpiry<=Date.now()){recoverPendingProof();return;}
             try{await navigator.clipboard.writeText(field.value);report('Запрос скопирован. Откройте его на телефоне, оставив компьютерную страницу открытой.');}
             catch{field.focus();field.select();report('Ссылка выделена. Скопируйте её вручную.');}
           });
@@ -320,6 +332,9 @@ async function start() {
             const native = document.createElement('a');
             native.href = 'tonkeeper-tc://' + url.search;
             native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
+            native.addEventListener('click', event => {
+              if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
+            });
             mount.append(native);
           }
           if (pendingPayload !== payload || verifying) return;
