@@ -337,13 +337,13 @@ async function start() {
     });
     const remote = document.createElement('a');
     remote.hidden = true;
-    remote.textContent = 'Подтвердить запрос с компьютера (если компьютер остаётся открыт)';
+    remote.textContent = 'Открыть действующий запрос TON Proof (оставьте исходную вкладку открытой)';
     remote.target = '_blank';
     remote.rel = 'noopener noreferrer';
     remote.referrerPolicy = 'no-referrer';
     let remoteExpiry=0, refreshingRemote=false;
     async function refreshRemote(){
-      if(!mobile||busy||refreshingRemote)return;
+      if(busy||refreshingRemote)return;
       refreshingRemote=true;
       try{
         const response=await fetch('/api/account/ton/handoff',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
@@ -353,12 +353,20 @@ async function start() {
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
         remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=busy;
+        const request=JSON.parse(link.searchParams.get('r')||'null');
+        const nonce=request?.items?.find(item=>item.name==='ton_proof')?.payload;
+        if(/^[0-9a-f]{64}$/.test(nonce??'')&&request.manifestUrl===manifestUrl){
+          pendingPayload=nonce;
+          savePending(nonce,data.expiresAt);
+          report('Найден действующий запрос TON Proof в авторизованном кабинете. Не создавайте новый запрос; вернитесь в исходную вкладку для получения ответа кошелька.');
+          recoverPendingProof();
+        }
       }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;if(!busy&&!preparing)button.disabled=false;}
       finally{refreshingRemote=false;}
     }
     remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
     mount.replaceChildren(transport,button,cancel,remote);
-    if(mobile){void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
+    {void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
     pendingPayload = restorePending();
     if (pendingPayload) {
       busy = true;
