@@ -53,6 +53,17 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
     outgoing.setHeader('X-Frame-Options', 'DENY');
     if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const accountPath = incoming.url?.split('?', 1)[0];
+    // Tonkeeper opens the manifest origin with its own attribution query.
+    // Serve a public entry page even when the optional preview is disabled.
+    if (accountPath === '/' && ['GET','HEAD'].includes(incoming.method) &&
+        new URLSearchParams(incoming.url.split('?')[1] ?? '').get('utm_source') === 'tonkeeper') {
+      outgoing.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+      }).end(incoming.method === 'HEAD' ? undefined : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Crypto Project 2026</title><main><h1>Crypto Project 2026</h1><p>Подключение Tonkeeper. Для подтверждения владения используйте авторизованный кабинет в обычном браузере.</p><p><a href="/account/wallet/">Открыть кабинет</a></p><p>Перевод средств не требуется.</p></main></html>');
+      return;
+    }
     // Public metadata only; no account/session data and no CORS change elsewhere.
     if (accountPath === '/tonconnect-manifest.json') {
       if (!['GET','HEAD'].includes(incoming.method)) {
