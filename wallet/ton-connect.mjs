@@ -56,6 +56,18 @@ async function verifyProof(wallet) {
     report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
     return;
   }
+  const actual = wallet.account?.address;
+  if (typeof actual === 'string' && /^0:[0-9a-f]{64}$/i.test(actual) && actual.toLowerCase() !== expectedOwner) {
+    verifying = true;
+    try {
+      await deadline(ui.disconnect(), 'DISCONNECT_TIMEOUT').catch(() => {});
+    } finally {
+      verifying = false;
+      finishAttempt();
+      report('Выбран другой TON-кошелёк. Полученный публичный адрес: '+actual+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
+    }
+    return;
+  }
   const item = wallet.connectItems?.tonProof;
   if (!item || !Object.hasOwn(item, 'proof')) {
     report('Кошелёк подключён, но не предоставил TON Proof. Владение не подтверждено.');
@@ -169,7 +181,7 @@ async function start() {
       } finally { cancel.disabled = false; }
     });
     button.addEventListener('click', async () => {
-      if (busy || verifying) return;
+      if (busy || verifying || (mobile && !remote.hidden && remoteExpiry>Date.now())) return;
       busy = true;
       preparing = true;
       button.disabled = true;
@@ -275,8 +287,8 @@ async function start() {
         if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
-        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;
-      }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;}
+        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=true;
+      }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;if(!busy&&!preparing)button.disabled=false;}
       finally{refreshingRemote=false;}
     }
     remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
