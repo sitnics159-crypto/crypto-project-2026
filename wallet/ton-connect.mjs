@@ -201,8 +201,9 @@ async function start() {
           if(!mobile){
             try{
               const shared=await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({link:url.href}),signal:AbortSignal.timeout(8000)});
-              if(shared.ok)report('Запрос доступен в мобильном кабинете владельца.');
-            }catch{/* Local handoff remains available. */}
+              if(!shared.ok)throw Error('HANDOFF_HTTP_'+shared.status);
+              report('Запрос доступен в мобильном кабинете владельца.');
+            }catch{handoff.dataset.delivery='failed';}
           }
           const field = document.createElement('textarea');
           field.readOnly = true;
@@ -237,7 +238,8 @@ async function start() {
             } catch { /* QR is optional; the copyable request remains available. */ }
           }
           if (pendingPayload !== payload || verifying) return;
-          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Скопируйте запрос для телефона или используйте QR-код. Подтвердите только TON Proof. Оставьте компьютерную страницу открытой.');
+          if(!mobile && handoff.dataset.delivery==='failed'){report('Автоматическая передача на телефон не подтверждена сервером. Код: HANDOFF_FAILED.');return;}
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Запрос отправлен в мобильный кабинет. Подтвердите только TON Proof. Оставьте компьютерную страницу открытой.');
         }
       } catch (error) {
         const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
@@ -253,6 +255,7 @@ async function start() {
     const remote = document.createElement('a');
     remote.hidden = true;
     remote.textContent = 'Подтвердить запрос с компьютера в Tonkeeper';
+    remote.target = '_blank';
     remote.rel = 'noopener noreferrer';
     remote.referrerPolicy = 'no-referrer';
     let remoteExpiry=0, refreshingRemote=false;
