@@ -21,16 +21,19 @@ export async function readTronUsdt(fetcher=fetch){
    }
   }else if(response.status>=400&&response.status<500&&response.status!==404)return unavailable();
  }catch{}
- // One independent indexed lookup. Require explicit matching contract and owner;
- // missing rows or malformed responses are unavailable, never fabricated zero.
+ // Direct read-only call to the fixed USDT contract, independent of token indexing.
+ // ABI address is the 20-byte payload of the fixed Base58Check owner.
+ const parameter='846479ebcdc8e5d9cb962653d317c23f8cbfce65'.padStart(64,'0');
  try{
-  const query=new URLSearchParams({start:'0',limit:'20',contract_address:USDT,holder_address:OWNER});
-  const response=await fetcher('https://apilist.tronscanapi.com/api/token_trc20/holders?'+query,{redirect:'error',signal:AbortSignal.timeout(8000)});
+  const response=await fetcher('https://api.trongrid.io/walletsolidity/triggerconstantcontract',{
+   method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
+   headers:{'content-type':'application/json',accept:'application/json'},
+   body:JSON.stringify({owner_address:OWNER,contract_address:USDT,function_selector:'balanceOf(address)',parameter,visible:true})
+  });
   if(!response.ok)return unavailable();
   const body=await response.json();
-  if(!Array.isArray(body.trc20_tokens)||body.trc20_tokens.length>20)return unavailable();
-  const rows=body.trc20_tokens.filter(row=>row?.holder_address===OWNER&&row?.contract_address===USDT);
-  if(rows.length!==1)return unavailable();
-  return format(rows[0].balance);
+  if(body?.result?.result!==true||!Array.isArray(body.constant_result)||body.constant_result.length!==1||
+     typeof body.constant_result[0]!=='string'||!/^[0-9a-fA-F]{64}$/.test(body.constant_result[0]))return unavailable();
+  return format(BigInt('0x'+body.constant_result[0]).toString());
  }catch{return unavailable();}
 }
