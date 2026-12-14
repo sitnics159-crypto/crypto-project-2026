@@ -193,7 +193,25 @@ async function start() {
           const handoff = document.createElement('a');
           handoff.href = url.href;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Официальная ссылка Tonkeeper (для телефона)';
+          handoff.target = '_blank';
+          handoff.rel = 'noopener noreferrer';
+          handoff.referrerPolicy = 'no-referrer';
           mount.append(handoff);
+          const field = document.createElement('textarea');
+          field.readOnly = true;
+          field.rows = 3;
+          field.style.width = '100%';
+          field.setAttribute('aria-label','Одноразовая ссылка TON Proof');
+          field.value = url.href;
+          const copy = document.createElement('button');
+          copy.type = 'button';
+          copy.textContent = 'Скопировать запрос TON Proof';
+          copy.addEventListener('click',async()=>{
+            if(pendingPayload!==payload||verifying)return;
+            try{await navigator.clipboard.writeText(field.value);report('Запрос скопирован. Откройте его на телефоне, оставив компьютерную страницу открытой.');}
+            catch{field.focus();field.select();report('Ссылка выделена. Скопируйте её вручную.');}
+          });
+          mount.append(field,copy);
           
           if (mobile) {
             const native = document.createElement('a');
@@ -205,12 +223,14 @@ async function start() {
             qr.setAttribute('role','img');
             qr.setAttribute('aria-label','QR-код для подписи TON Proof на телефоне');
             qr.style.maxWidth = '100%';
-            const {renderTonQr} = await import('/account/wallet/ton-qr.mjs');
-            await renderTonQr(qr,url.href);
-            if (pendingPayload === payload && !verifying) mount.append(qr);
+            try {
+              const {renderTonQr} = await import('/account/wallet/ton-qr.mjs');
+              await renderTonQr(qr,url.href);
+              if (pendingPayload === payload && !verifying) mount.append(qr);
+            } catch { /* QR is optional; the copyable request remains available. */ }
           }
           if (pendingPayload !== payload || verifying) return;
-          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Отсканируйте QR-код в Tonkeeper на телефоне и подтвердите только TON Proof. Оставьте эту страницу открытой. Установка кошелька на компьютер не нужна.');
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Скопируйте запрос для телефона или используйте QR-код. Подтвердите только TON Proof. Оставьте компьютерную страницу открытой.');
         }
       } catch (error) {
         const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
