@@ -21,7 +21,7 @@ export async function verifyOwnerProof({address,network,proof}, {sessionId,chall
  const sig=Buffer.from(proof.signature,'base64');if(sig.length!==64||sig.toString('base64')!==proof.signature)return reject('signature_encoding');
  if(proof.domain?.value!==DOMAIN||proof.domain.lengthBytes!==Buffer.byteLength(DOMAIN))return reject('domain_mismatch');
  const digest=proofDigest(address,proof,{allowCandidate});
- const key=await resolveTrustedKey(address);if(!Buffer.isBuffer(key)||key.length!==32)return reject('trusted_key_unavailable');
+ let key;try{key=await resolveTrustedKey(address);}catch{return reject('trusted_key_resolution_failed');}if(!Buffer.isBuffer(key)||key.length!==32)return reject('trusted_key_unavailable');
  const publicKey=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),key]),format:'der',type:'spki'});
  if(!verify(null,digest,publicKey,sig))return reject('signature_invalid');
  // Atomic server-side compare-and-consume must bind nonce to the same session.
