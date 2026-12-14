@@ -66,6 +66,8 @@ export function createFinanceReader(db) {
 }
 export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null }) {
   let active = 0;
+  // Only the configured authenticated owner can read or publish this short-lived handoff.
+  let tonHandoff = null;
   return async function account(request) {
     const { pathname, search } = new URL(request.url);
     // Neon OAuth returns to the account page with a one-time verifier.
@@ -127,7 +129,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isFinance = pathname === '/api/account/finance';
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
-    const isTonProof = isTonIssue || isTonVerify;
+    const isTonHandoff = pathname === '/api/account/ton/handoff';
+    const isTonProof = isTonIssue || isTonVerify || isTonHandoff;
     const isTronIssue = pathname === '/api/account/tron/challenge';
     const isTronVerify = pathname === '/api/account/tron/verify';
     const isTronProof = isTronIssue || isTronVerify;
@@ -139,7 +142,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
     if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isWallet || isSubscription || isEntitlements || isFinance) ? 'GET' : (isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
+    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance ? 'GET' : (isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -199,14 +202,34 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
       if (isTonProof) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
+        if (isTonHandoff && request.method === 'GET') {
+          if (!tonHandoff || tonHandoff.expiresAt <= Date.now() || tonHandoff.subject !== user.id) return json(200,{link:null});
+          return json(200,{link:tonHandoff.link,expiresAt:tonHandoff.expiresAt});
+        }
         const input=await readBoundedJson(request,8192);
         if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
+        if (isTonHandoff) {
+          if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.session !== data.session.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
+          if (Object.keys(input).length===1 && input.cancel===true) {tonHandoff=null;return json(200,{ok:true});}
+          try {
+            if(Object.keys(input).length!==1 || typeof input.link!=='string' || input.link.length>4096)throw Error('invalid');
+            const link=new URL(input.link);
+            if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect'||link.username||link.password||link.hash||link.searchParams.get('v')!=='2'||! /^[a-f0-9]{64}$/.test(link.searchParams.get('id')??''))throw Error('invalid');
+            const payload=JSON.parse(link.searchParams.get('r')??'');
+            if(payload.manifestUrl!==origin+'/tonconnect-manifest.json'||!Array.isArray(payload.items)||payload.items.length!==2||!payload.items.some(x=>x.name==='ton_addr'&&x.network==='-239')||!payload.items.some(x=>x.name==='ton_proof'&&x.payload===tonHandoff.payload))throw Error('invalid');
+            tonHandoff.link=link.href;
+            return json(200,{ok:true});
+          } catch {return json(400,{error:'invalid_handoff'});}
+        }
         if (isTonIssue) {
           if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
-          return json(200,tonChallenge.issue(data.session.id));
+          const issued=tonChallenge.issue(data.session.id);
+          tonHandoff={subject:user.id,session:data.session.id,payload:issued.payload,expiresAt:Date.now()+300000,link:null};
+          return json(200,issued);
         }
         const verified=await tonChallenge.verify(data.session.id,input);
         if(verified && walletRegistry) await walletRegistry.record(user.id,'ton',input.address);
+        if(verified && tonHandoff?.session===data.session.id)tonHandoff=null;
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
       if (isEthereumProof) {
