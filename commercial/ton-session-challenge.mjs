@@ -14,12 +14,12 @@ export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floo
    pending.set(sessionId,c);
    return {payload:c.payload,expiresAt:now+300};
   },
-  async verify(sessionId,input){
+  async verify(sessionId,input,onReject=()=>{}){
    if(!valid(sessionId)||!input||typeof input!=='object')return false;
    const now=clock();prune(now);
    const challenge=pending.get(sessionId);
-   if(!challenge)return false;
-   return verifyOwnerProof(input,{sessionId,challenge,now,resolveTrustedKey,consumeChallenge:({payload,issuedAt})=>{
+   if(!challenge){onReject('challenge_missing_or_expired');return false;}
+   return verifyOwnerProof(input,{sessionId,challenge,now,resolveTrustedKey,onReject,consumeChallenge:({payload,issuedAt})=>{
     const current=pending.get(sessionId),time=clock();
     if(current!==challenge||current.payload!==payload||current.issuedAt!==issuedAt||time<issuedAt||time-issuedAt>300)return false;
     pending.delete(sessionId);return true;
