@@ -56,7 +56,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
     // Tonkeeper opens the manifest origin with its own attribution query.
     // Serve a public entry page even when the optional preview is disabled.
     if (accountPath === '/' && ['GET','HEAD'].includes(incoming.method) &&
-        new URLSearchParams(incoming.url.split('?')[1] ?? '').get('utm_source') === 'tonkeeper') {
+        (!preview || new URLSearchParams(incoming.url.split('?')[1] ?? '').get('utm_source') === 'tonkeeper')) {
       outgoing.writeHead(200, {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
