@@ -172,12 +172,14 @@ async function start() {
           wallet.jsBridgeKey.length > 0
         );
         const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
-        if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
+        if (injectedKey && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload });
         } else {
           const path = '/ton-connect';
-          const link = ui.connector.connect({ universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' }, { tonProof: payload });
+          const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
+          const source = keeper ? { universalLink: keeper.universalLink, bridgeUrl: keeper.bridgeUrl } : { universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' };
+          const link = ui.connector.connect(source, { tonProof: payload });
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
