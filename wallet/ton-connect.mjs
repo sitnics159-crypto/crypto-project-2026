@@ -79,7 +79,7 @@ async function verifyProof(wallet) {
         network: wallet.account.chain,
         proof: item.proof
       }),
-      signal: AbortSignal.timeout(15000)
+      signal: AbortSignal.timeout(30000)
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok || result.verified !== true ||
@@ -100,7 +100,7 @@ async function verifyProof(wallet) {
   } catch {
     if (/^0:[0-9a-f]{64}$/i.test(address) && address.toLowerCase() !== expectedOwner) {
       await ui?.disconnect().catch(() => {});
-      report('Подпись альтернативного кошелька не прошла проверку. Полученный публичный адрес: '+address+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
+      report('Подпись альтернативного кошелька не прошла проверку. Полученный публичный адрес: '+address+'. Ожидаемый адрес: '+expectedOwner+'. Проверка подписи не завершена; финансовый адрес не изменён.');
     } else {
       await ui?.disconnect().catch(() => {});
       report('Сервер не подтвердил TON Proof. Владение не зарегистрировано.');
@@ -139,6 +139,20 @@ async function start() {
       const code = known.includes(error?.constructor?.name) ? error.constructor.name : 'SDK_CONNECT_ERROR';
       report('Ошибка соединения TON Connect: '+code+'. Отмените запрос перед повтором.');
     });
+    // A background tab may miss the SDK status event. Re-read the SDK's authenticated
+    // wallet state on return; verifyProof still checks the exact pending nonce.
+    const recoverPendingProof = () => {
+      if (!pendingPayload || verifying) return;
+      try {
+        ui.connector.unPauseConnection();
+        const wallet = ui.connector.wallet;
+        if (wallet?.connectItems?.tonProof?.proof?.payload === pendingPayload) void verifyProof(wallet);
+      } catch { /* Never treat a transport failure as a signature. */ }
+    };
+    window.addEventListener('focus', recoverPendingProof);
+    window.addEventListener('online', recoverPendingProof);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) recoverPendingProof(); });
+    setInterval(() => { if (!document.hidden) recoverPendingProof(); }, 3000);
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Подключить Tonkeeper';
