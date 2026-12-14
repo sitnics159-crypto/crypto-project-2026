@@ -56,18 +56,6 @@ async function verifyProof(wallet) {
     report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
     return;
   }
-  const actual = wallet.account?.address;
-  if (typeof actual === 'string' && /^0:[0-9a-f]{64}$/i.test(actual) && actual.toLowerCase() !== expectedOwner) {
-    verifying = true;
-    try {
-      await deadline(ui.disconnect(), 'DISCONNECT_TIMEOUT').catch(() => {});
-    } finally {
-      verifying = false;
-      finishAttempt();
-      report('Выбран другой TON-кошелёк. Полученный публичный адрес: '+actual+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
-    }
-    return;
-  }
   const item = wallet.connectItems?.tonProof;
   if (!item || !Object.hasOwn(item, 'proof')) {
     report('Кошелёк подключён, но не предоставил TON Proof. Владение не подтверждено.');
@@ -99,6 +87,10 @@ async function verifyProof(wallet) {
       throw new Error('Wallet proof rejected');
     }
     verifiedAddress = address;
+    if(result.candidateVerified===true && result.financialAddressMatch===false){
+      report('Цифровая подпись фактического TON-кошелька проверена для этой сессии: '+address+'. Платёжный адрес не изменён. Финансовое владение не подтверждено.');
+      return;
+    }
     if (result.persisted === true) {
       window.dispatchEvent(new Event('wallet-ownership-changed'));
       report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
@@ -108,7 +100,7 @@ async function verifyProof(wallet) {
   } catch {
     if (/^0:[0-9a-f]{64}$/i.test(address) && address.toLowerCase() !== expectedOwner) {
       await ui?.disconnect().catch(() => {});
-      report('Выбран другой TON-кошелёк. Полученный публичный адрес: '+address+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
+      report('Подпись альтернативного кошелька не прошла проверку. Полученный публичный адрес: '+address+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
     } else {
       await ui?.disconnect().catch(() => {});
       report('Сервер не подтвердил TON Proof. Владение не зарегистрировано.');
