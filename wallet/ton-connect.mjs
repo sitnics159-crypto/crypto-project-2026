@@ -55,11 +55,12 @@ async function issueChallenge() {
     body: '{}',
     signal: AbortSignal.timeout(10000)
   });
+  if (response.status===409) throw new Error('ACTIVE_HANDOFF');
   if (!response.ok) throw new Error('Challenge unavailable');
   const result = await response.json();
   if (typeof result.payload !== 'string' || !/^[0-9a-f]{64}$/.test(result.payload) ||
       !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid challenge');
-  savePending(result.payload, result.expiresAt);
+  savePending(result.payload, result.expiresAt * 1000);
   return result.payload;
 }
 async function verifyProof(wallet) {
@@ -231,7 +232,8 @@ async function start() {
       } finally { cancel.disabled = false; }
     });
     button.addEventListener('click', async () => {
-      if (busy || verifying) return;
+      if (busy || verifying || refreshingRemote || (!remote.hidden && remoteExpiry>Date.now())) return;
+      remote.hidden=true;remote.removeAttribute('href');
       busy = true;
       preparing = true;
       button.disabled = true;
@@ -328,11 +330,11 @@ async function start() {
         const code = ['DESKTOP_KEEPER_NOT_FOUND','INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
         pendingPayload = null;
         try { if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); else ui.connector.pauseConnection(); } catch {}
-        report(code === 'DESKTOP_KEEPER_NOT_FOUND' ? 'Расширение Tonkeeper не обнаружено в этом браузере. Откройте кабинет в браузере, где оно установлено и включено.' : 'Не удалось начать проверку TON Proof. Код: '+code+'.');
+        report(error?.message==='ACTIVE_HANDOFF'?'Уже существует действующий запрос TON Proof. Восстанавливаем ссылку.':code === 'DESKTOP_KEEPER_NOT_FOUND' ? 'Расширение Tonkeeper не обнаружено в этом браузере. Откройте кабинет в браузере, где оно установлено и включено.' : 'Не удалось начать проверку TON Proof. Код: '+code+'.');
         finishAttempt();
       } finally {
         preparing = false;
-        if (busy) cancel.hidden = false;
+        if (busy) cancel.hidden = false; else void refreshRemote();
       }
     });
     const remote = document.createElement('a');
@@ -345,6 +347,7 @@ async function start() {
     async function refreshRemote(){
       if(busy||refreshingRemote)return;
       refreshingRemote=true;
+      button.disabled=true;
       try{
         const response=await fetch('/api/account/ton/handoff',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
         if(!response.ok)throw Error('handoff unavailable');
@@ -352,7 +355,7 @@ async function start() {
         if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
-        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=busy;
+        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=true;
         const request=JSON.parse(link.searchParams.get('r')||'null');
         const nonce=request?.items?.find(item=>item.name==='ton_proof')?.payload;
         if(/^[0-9a-f]{64}$/.test(nonce??'')&&request.manifestUrl===manifestUrl){
