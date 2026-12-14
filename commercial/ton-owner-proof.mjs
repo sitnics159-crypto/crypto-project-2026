@@ -5,22 +5,22 @@ import {createHash,createPublicKey,verify,randomBytes} from 'node:crypto';
 export const OWNER='0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
 export const DOMAIN='crypto-project-2026.onrender.com';
 const hash=b=>createHash('sha256').update(b).digest();
-export function proofDigest(address,proof){
- if(address!==OWNER||proof.domain?.value!==DOMAIN||proof.domain.lengthBytes!==Buffer.byteLength(DOMAIN)||!Number.isSafeInteger(proof.timestamp)||proof.timestamp<0||typeof proof.payload!=='string'||! /^[0-9a-f]{64}$/.test(proof.payload))throw Error('Invalid proof');
+export function proofDigest(address,proof,{allowCandidate=false}={}){
+ if((address!==OWNER&&(!allowCandidate||!/^0:[0-9a-f]{64}$/.test(address)))||proof.domain?.value!==DOMAIN||proof.domain.lengthBytes!==Buffer.byteLength(DOMAIN)||!Number.isSafeInteger(proof.timestamp)||proof.timestamp<0||typeof proof.payload!=='string'||! /^[0-9a-f]{64}$/.test(proof.payload))throw Error('Invalid proof');
  const wc=Buffer.alloc(4),len=Buffer.alloc(4),ts=Buffer.alloc(8);
  len.writeUInt32LE(Buffer.byteLength(DOMAIN));ts.writeBigUInt64LE(BigInt(proof.timestamp));
  return hash(Buffer.concat([Buffer.from([255,255]),Buffer.from('ton-connect'),hash(Buffer.concat([Buffer.from('ton-proof-item-v2/'),wc,Buffer.from(address.slice(2),'hex'),len,Buffer.from(DOMAIN),ts,Buffer.from(proof.payload)]))]));
 }
 export function issueChallenge(){return randomBytes(32).toString('hex');}
-export async function verifyOwnerProof({address,network,proof}, {sessionId,challenge,now=Math.floor(Date.now()/1000),resolveTrustedKey,consumeChallenge,onReject=()=>{}}={}){
+export async function verifyOwnerProof({address,network,proof}, {sessionId,challenge,now=Math.floor(Date.now()/1000),resolveTrustedKey,consumeChallenge,onReject=()=>{},allowCandidate=false}={}){
  const reject=code=>{try{onReject(code);}catch{}return false;};
  try{
- if(address!==OWNER)return reject('owner_address_mismatch');
+ if(address!==OWNER&&(!allowCandidate||typeof address!=='string'||!/^0:[0-9a-f]{64}$/.test(address)))return reject('owner_address_mismatch');
  if(network!=='-239'||typeof sessionId!=='string'||!sessionId||!challenge||challenge.sessionId!==sessionId||challenge.payload!==proof?.payload||!Number.isSafeInteger(challenge.issuedAt)||!Number.isSafeInteger(now)||now<challenge.issuedAt||now-challenge.issuedAt>300||proof.timestamp<challenge.issuedAt||proof.timestamp>now+30)return reject('challenge_or_timestamp_mismatch');
  if(typeof proof.signature!=='string'||! /^[A-Za-z0-9+/]{86}==$/.test(proof.signature)||typeof resolveTrustedKey!=='function'||typeof consumeChallenge!=='function')return reject('signature_encoding_or_configuration');
  const sig=Buffer.from(proof.signature,'base64');if(sig.length!==64||sig.toString('base64')!==proof.signature)return reject('signature_encoding');
  if(proof.domain?.value!==DOMAIN||proof.domain.lengthBytes!==Buffer.byteLength(DOMAIN))return reject('domain_mismatch');
- const digest=proofDigest(address,proof);
+ const digest=proofDigest(address,proof,{allowCandidate});
  const key=await resolveTrustedKey(address);if(!Buffer.isBuffer(key)||key.length!==32)return reject('trusted_key_unavailable');
  const publicKey=createPublicKey({key:Buffer.concat([Buffer.from('302a300506032b6570032100','hex'),key]),format:'der',type:'spki'});
  if(!verify(null,digest,publicKey,sig))return reject('signature_invalid');

@@ -1,6 +1,6 @@
 import {issueChallenge,verifyOwnerProof} from './ton-owner-proof.mjs';
 // Ephemeral only: restart invalidates outstanding challenges. No financial authority.
-export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floor(Date.now()/1000),limit=128}={}){
+export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floor(Date.now()/1000),limit=128,allowCandidate=false}={}){
  if(typeof resolveTrustedKey!=='function'||!Number.isSafeInteger(limit)||limit<1||limit>1024)throw Error('Invalid challenge configuration');
  const pending=new Map();
  const valid=id=>typeof id==='string'&&id.length>0&&id.length<=255;
@@ -19,7 +19,7 @@ export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floo
    const now=clock();prune(now);
    const challenge=pending.get(sessionId);
    if(!challenge){onReject('challenge_missing_or_expired');return false;}
-   return verifyOwnerProof(input,{sessionId,challenge,now,resolveTrustedKey,onReject,consumeChallenge:({payload,issuedAt})=>{
+   return verifyOwnerProof(input,{sessionId,challenge,now,resolveTrustedKey,onReject,allowCandidate,consumeChallenge:({payload,issuedAt})=>{
     const current=pending.get(sessionId),time=clock();
     if(current!==challenge||current.payload!==payload||current.issuedAt!==issuedAt||time<issuedAt||time-issuedAt>300)return false;
     pending.delete(sessionId);return true;

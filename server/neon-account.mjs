@@ -5,6 +5,7 @@ import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
 import { launchAllows } from '../commercial/launch-entitlements.mjs';
 import { readBoundedJson } from './bounded-json.mjs';
 import { createTonSessionChallenge } from '../commercial/ton-session-challenge.mjs';
+import { OWNER as TON_FINANCIAL_OWNER } from '../commercial/ton-owner-proof.mjs';
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
 import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-proof.mjs';
 
@@ -232,9 +233,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         console.info(JSON.stringify({event:'ton_proof',stage:'verify_received'}));
         const verified=await tonChallenge.verify(data.session.id,input,reason=>console.info(JSON.stringify({event:'ton_proof',stage:'rejection_reason',reason})));
         console.info(JSON.stringify({event:'ton_proof',stage:verified?'proof_valid':'proof_rejected'}));
-        if(verified && walletRegistry) {await walletRegistry.record(user.id,'ton',input.address);console.info(JSON.stringify({event:'ton_proof',stage:'registry_saved'}));}
+        if(verified && walletRegistry && input.address===TON_FINANCIAL_OWNER) {await walletRegistry.record(user.id,'ton',input.address);console.info(JSON.stringify({event:'ton_proof',stage:'registry_saved'}));}
         if(verified && tonHandoff?.session===data.session.id)tonHandoff=null;
-        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
+        return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified&&input.address===TON_FINANCIAL_OWNER}:{}),...(verified&&input.address!==TON_FINANCIAL_OWNER?{candidateVerified:true,financialAddressMatch:false}:{})});
       }
       if (isEthereumProof) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
@@ -480,7 +481,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
-      tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({resolveTrustedKey:resolveTonOwnerKey}) : null,
+      tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,
       ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge({expectedAddresses:['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']}) : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
