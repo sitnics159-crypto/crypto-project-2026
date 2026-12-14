@@ -23,7 +23,7 @@ export async function readTronUsdt(fetcher=fetch){
  }catch{}
  // Direct read-only call to the fixed USDT contract, independent of token indexing.
  // ABI address is the 20-byte payload of the fixed Base58Check owner.
- const parameter='846479ebcdc8e5d9cb962653d317c23f8cbfce659'.padStart(64,'0');
+ const parameter='846479ebcdc8e5d9cb962653d317c23f8cbfce65'.padStart(64,'0');
  try{
   const response=await fetcher('https://api.trongrid.io/walletsolidity/triggerconstantcontract',{
    method:'POST',redirect:'error',signal:AbortSignal.timeout(8000),
