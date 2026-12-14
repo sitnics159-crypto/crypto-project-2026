@@ -7,6 +7,21 @@ let ui;
 let verifying = false;
 let verifiedAddress = '';
 let pendingPayload = null;
+const pendingKey = 'crypto-project:ton-proof-pending';
+function savePending(payload, expiresAt) {
+  try { sessionStorage.setItem(pendingKey, JSON.stringify({payload, expiresAt})); } catch {}
+}
+function clearPending() {
+  try { sessionStorage.removeItem(pendingKey); } catch {}
+}
+function restorePending() {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(pendingKey) || 'null');
+    if (value && /^[0-9a-f]{64}$/.test(value.payload) && Number.isSafeInteger(value.expiresAt) && value.expiresAt > Date.now()) return value.payload;
+  } catch {}
+  clearPending();
+  return null;
+}
 let finishAttempt = () => {};
 const expectedOwner = '0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
 function deadline(p, label, ms=8000) {
@@ -44,6 +59,7 @@ async function issueChallenge() {
   const result = await response.json();
   if (typeof result.payload !== 'string' || !/^[0-9a-f]{64}$/.test(result.payload) ||
       !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid challenge');
+  savePending(result.payload, result.expiresAt);
   return result.payload;
 }
 async function verifyProof(wallet) {
@@ -169,6 +185,7 @@ async function start() {
     cancel.textContent = 'Отменить запрос TON Proof';
     cancel.hidden = true;
     finishAttempt = () => {
+      clearPending();
       pendingPayload = null;
       busy = false;
       button.disabled = false;
@@ -179,6 +196,7 @@ async function start() {
     cancel.addEventListener('click', async () => {
       if (!busy || preparing || verifying) return;
       cancel.disabled = true;
+      clearPending();
       pendingPayload = null;
       try {
         await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true}),signal:AbortSignal.timeout(5000)}).catch(()=>{});
@@ -319,7 +337,18 @@ async function start() {
     remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
     mount.replaceChildren(button,cancel,remote);
     if(mobile){void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
-    report('Готово к безопасному подключению TON-кошелька. Подпись будет запрошена только после нажатия кнопки.');
+    pendingPayload = restorePending();
+    if (pendingPayload) {
+      busy = true;
+      button.disabled = true;
+      cancel.hidden = false;
+      report('Восстанавливаем ранее запрошенную подпись TON Proof…');
+      void deadline(ui.connectionRestored, 'RESTORE_TIMEOUT').then(recoverPendingProof).catch(() => {
+        report('Не удалось восстановить соединение. Отмените запрос перед повтором.');
+      });
+    } else {
+      report('Готово к безопасному подключению TON-кошелька. Подпись будет запрошена только после нажатия кнопки.');
+    }
   } catch {
     report('Модуль подключения TON недоступен. Проверка баланса остаётся в режиме просмотра.');
   }
