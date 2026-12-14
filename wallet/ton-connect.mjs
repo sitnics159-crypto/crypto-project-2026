@@ -219,10 +219,11 @@ async function start() {
       }
       try {
         ui.connector.unPauseConnection();
-        const wallet = ui.connector.wallet;
+        const wallet = ui.connector.wallet || ui.wallet;
         if (wallet?.connectItems?.tonProof?.proof?.payload === pendingPayload) void verifyProof(wallet);
       } catch { /* Never treat a transport failure as a signature. */ }
     };
+    window.addEventListener('pageshow', recoverPendingProof);
     window.addEventListener('focus', recoverPendingProof);
     window.addEventListener('online', recoverPendingProof);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) recoverPendingProof(); });
@@ -334,7 +335,7 @@ async function start() {
           });
           handoff.referrerPolicy = 'no-referrer';
           mount.append(handoff);
-          if(!mobile){
+          {
             try{
               const shared=await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({link:url.href}),signal:AbortSignal.timeout(8000)});
               if(!shared.ok)throw Error('HANDOFF_HTTP_'+shared.status);
@@ -360,6 +361,7 @@ async function start() {
           if (mobile) {
             const native = document.createElement('a');
             native.href = 'tonkeeper-tc://' + url.search;
+            native.addEventListener('click', () => { try { ui.connector.unPauseConnection(); } catch {} });
             native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
             native.addEventListener('click', event => {
               if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
@@ -367,7 +369,7 @@ async function start() {
             mount.append(native);
           }
           if (pendingPayload !== payload || verifying) return;
-          if(!mobile && handoff.dataset.delivery==='failed'){report('Ссылка готова. Автоматическая передача на телефон не подтверждена; откройте официальную ссылку вручную.');return;}
+          if(handoff.dataset.delivery==='failed'){report('Ссылка готова. Автоматическая передача на телефон не подтверждена; откройте официальную ссылку вручную.');return;}
           report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Откройте официальную ссылку Tonkeeper. Подтвердите только TON Proof, оставив эту страницу открытой.');
         }
       } catch (error) {
