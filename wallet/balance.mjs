@@ -25,7 +25,7 @@ export async function readPublicBalance(network,address,{fetcher=globalThis.fetc
  return {amount:formatWei(data.coin_balance),currency:'ETH',source:'Powered by Blockscout',testnet:p.testnet};
  } catch(error) {
  signal?.throwIfAborted();
- if(network!=='ethereum'||p.address.toLowerCase()!=='0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59')throw error;
+ if(network!=='ethereum'||p.address.toLowerCase()!=='0x61a53b4908a5651e903ca8dc154bc615e821bcf3')throw error;
  const r=await boundedFetch('https://crypto-project-2026.onrender.com/api/wallet/ethereum-owner',{credentials:'omit',redirect:'error',cache:'no-store'});
  if(!r.ok)throw Error('Balance unavailable');
  const data=await readBoundedJson(r);

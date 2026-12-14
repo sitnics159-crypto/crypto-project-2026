@@ -21,3 +21,10 @@ test('mismatch, missing balance and provider error are not zero',async()=>{
  for(const data of [{hash:'0x'+'b'.repeat(40),coin_balance:'0'},{hash:a,coin_balance:null}])await assert.rejects(readPublicBalance('ethereum',a,{fetcher:async()=>Response.json(data)}));
  await assert.rejects(readPublicBalance('ethereum',a,{fetcher:async()=>new Response('',{status:429})}));
 });
+
+test('designated Ethereum address falls back to matching RPC response without ownership proof',async()=>{
+ const address='0x61a53b4908a5651e903ca8dc154bc615e821bcf3';
+ const result=await readPublicBalance('ethereum',address,{fetcher:async url=>url.endsWith('/ethereum-owner')?Response.json({address,wei:'0'}):new Response('',{status:503})});
+ assert.equal(result.amount,'0');assert.equal(result.source,'PublicNode RPC');
+ await assert.rejects(readPublicBalance('ethereum',address,{fetcher:async url=>url.endsWith('/ethereum-owner')?Response.json({address:a,wei:'0'}):new Response('',{status:503})}));
+});
