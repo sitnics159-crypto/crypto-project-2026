@@ -230,7 +230,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           return json(200,issued);
         }
         console.info(JSON.stringify({event:'ton_proof',stage:'verify_received'}));
-        const verified=await tonChallenge.verify(data.session.id,input);
+        const verified=await tonChallenge.verify(data.session.id,input,reason=>console.info(JSON.stringify({event:'ton_proof',stage:'rejection_reason',reason})));
         console.info(JSON.stringify({event:'ton_proof',stage:verified?'proof_valid':'proof_rejected'}));
         if(verified && walletRegistry) {await walletRegistry.record(user.id,'ton',input.address);console.info(JSON.stringify({event:'ton_proof',stage:'registry_saved'}));}
         if(verified && tonHandoff?.session===data.session.id)tonHandoff=null;
