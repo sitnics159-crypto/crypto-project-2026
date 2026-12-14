@@ -54,12 +54,18 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
     if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const accountPath = incoming.url?.split('?', 1)[0];
     // Public metadata only; no account/session data and no CORS change elsewhere.
-    if (incoming.url === '/tonconnect-manifest.json') {
+    if (accountPath === '/tonconnect-manifest.json') {
       if (!['GET','HEAD'].includes(incoming.method)) {
         outgoing.writeHead(405, {allow:'GET, HEAD','cache-control':'no-store'}).end();
         return;
       }
-      const body = readFileSync(new URL('../wallet/tonconnect-manifest.json', import.meta.url));
+      let body;
+      try {
+        body = readFileSync(new URL('../wallet/tonconnect-manifest.json', import.meta.url));
+      } catch {
+        outgoing.writeHead(503, {'cache-control':'no-store'}).end();
+        return;
+      }
       outgoing.writeHead(200, {'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','cache-control':'public, max-age=300'});
       outgoing.end(incoming.method === 'HEAD' ? undefined : body);
       return;
