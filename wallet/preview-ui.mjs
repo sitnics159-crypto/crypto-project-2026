@@ -164,11 +164,22 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
    const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
+   for(const network of ['ethereum','ton','tron']){
+    const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
+    if(!section)continue;
+    let indicator=section.querySelector('[data-shared-ownership]');
+    if(!indicator){indicator=document.createElement('p');indicator.dataset.sharedOwnership='true';indicator.setAttribute('role','status');section.querySelector('h2').after(indicator);}
+    const row=rows.find(entry=>entry.network===network);
+    indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
+   }
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';}
+  }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';document.querySelectorAll('[data-shared-ownership]').forEach(node=>{node.textContent='Единый реестр временно недоступен; актуальный статус неизвестен.';});}
   finally{refreshingOwnership=false;}
  };
  void refreshOwnership();
+ window.addEventListener('wallet-ownership-changed',()=>void refreshOwnership());
+ window.addEventListener('online',()=>void refreshOwnership());
+ window.addEventListener('pageshow',()=>void refreshOwnership());
  window.addEventListener('focus',()=>void refreshOwnership());
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshOwnership();});
  setInterval(()=>{if(!document.hidden)void refreshOwnership();},15000);

@@ -87,6 +87,7 @@ async function verifyProof(wallet) {
     }
     verifiedAddress = address;
     if (result.persisted === true) {
+      window.dispatchEvent(new Event('wallet-ownership-changed'));
       report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
       return;
     }
@@ -180,18 +181,7 @@ async function start() {
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
         const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
-        const desktop = wallets.find(wallet =>
-          ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
-          wallet.injected === true &&
-          typeof window[wallet.jsBridgeKey]?.tonconnect?.connect === 'function' &&
-          typeof wallet.jsBridgeKey === 'string' &&
-          wallet.jsBridgeKey.length > 0
-        );
-        const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
-        if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
-          report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
-          await deadline(Promise.resolve(ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload })), 'INJECTED_CONNECT_TIMEOUT', 120000);
-        } else {
+        {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
           const source = keeper ? { universalLink: keeper.universalLink, bridgeUrl: keeper.bridgeUrl } : { universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' };
@@ -201,8 +191,8 @@ async function start() {
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
-          handoff.href = mobile ? url.href : 'tonkeeper-tc://' + url.search;
-          handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
+          handoff.href = url.href;
+          handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Официальная ссылка Tonkeeper (для телефона)';
           mount.append(handoff);
           
           if (mobile) {
@@ -211,14 +201,16 @@ async function start() {
             native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
             mount.append(native);
           } else {
-            const web = document.createElement('a');
-            web.href = 'tonkeeper-pro-tc://' + url.search;
-            web.target = '_blank';
-            web.rel = 'noopener noreferrer';
-            web.textContent = 'Открыть Tonkeeper Pro (если установлен Pro)';
-            mount.append(web);
+            const qr = document.createElement('canvas');
+            qr.setAttribute('role','img');
+            qr.setAttribute('aria-label','QR-код для подписи TON Proof на телефоне');
+            qr.style.maxWidth = '100%';
+            const {renderTonQr} = await import('/account/wallet/ton-qr.mjs');
+            await renderTonQr(qr,url.href);
+            if (pendingPayload === payload && !verifying) mount.append(qr);
           }
-          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
+          if (pendingPayload !== payload || verifying) return;
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Отсканируйте QR-код в Tonkeeper на телефоне и подтвердите только TON Proof. Оставьте эту страницу открытой. Установка кошелька на компьютер не нужна.');
         }
       } catch (error) {
         const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
