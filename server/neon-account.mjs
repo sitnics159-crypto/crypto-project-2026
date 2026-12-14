@@ -244,16 +244,22 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(walletRegistry){try{ownership=await walletRegistry.read(user.id);}catch{ownership=null;}}
         return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
+      const renderWallet = () => {
+        const enabled = googleEnabled && tonChallenge && walletRegistry && financeOwnerEmail &&
+          user.banned !== true && typeof user.email === 'string' && user.email.toLowerCase() === financeOwnerEmail;
+        const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
+        return new Response(body,{headers:asset.headers});
+      };
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
         if (user.banned === true) return json(403, {error:'access_denied'});
-        if (isWallet && googleEnabled && asset) return new Response(asset.body, {headers:asset.headers});
+        if (isWallet && googleEnabled && asset) return renderWallet();
         if (isSubscription || isEntitlements || isCheckout || isWallet) return json(503, {error:'unavailable'});
       }
       if (bindIdentity) await bindIdentity(data);
       if (isWallet) {
         if (!googleEnabled || typeof bindIdentity !== 'function' || !asset) return json(503, {error:'unavailable'});
-        return new Response(asset.body, {headers:asset.headers});
+        return renderWallet();
       }
       const subscription = await loadSubscription(user.id);
       const plan = effectiveLaunchPlan(subscription);
