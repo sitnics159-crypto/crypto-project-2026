@@ -136,7 +136,9 @@ async function start() {
     }, error => {
       if (!pendingPayload) return;
       const known = ['WalletNotConnectedError','WalletAlreadyConnectedError','UserRejectsError','ManifestNotFoundError','ManifestContentError','WalletWrongNetworkError','WalletNotSupportFeatureError','UnknownError'];
-      const code = known.includes(error?.constructor?.name) ? error.constructor.name : 'SDK_CONNECT_ERROR';
+      const names = [error?.name, error?.constructor?.name, error?.cause?.name];
+      const allowed = [...known,'WalletTransportError','WalletNotInjectedError','WalletNotFoundError','BadRequestError','UnknownAppError','UserRejectsError'];
+      const code = names.find(name => allowed.includes(name)) || (Number.isInteger(error?.code) && [0,1,2,3,100,300].includes(error.code) ? 'SDK_CODE_'+error.code : 'SDK_CONNECT_ERROR');
       report('Ошибка соединения TON Connect: '+code+'. Отмените запрос перед повтором.');
     });
     // A background tab may miss the SDK status event. Re-read the SDK's authenticated
@@ -212,7 +214,9 @@ async function start() {
           const keeper = wallets.find(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) && wallet.injected === true && typeof wallet.jsBridgeKey === 'string');
           if (!keeper) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
           report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
-          await deadline(Promise.resolve(ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload})), 'INJECTED_CONNECT_TIMEOUT', 120000);
+          // The SDK injected connect is event-driven; resume before starting a new attempt.
+          ui.connector.unPauseConnection();
+          ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload});
           void verifyProof(ui.connector.wallet);
           return;
         }
