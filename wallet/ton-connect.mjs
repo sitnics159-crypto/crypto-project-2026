@@ -138,8 +138,11 @@ async function start() {
       const known = ['WalletNotConnectedError','WalletAlreadyConnectedError','UserRejectsError','ManifestNotFoundError','ManifestContentError','WalletWrongNetworkError','WalletNotSupportFeatureError','UnknownError'];
       const names = [error?.name, error?.constructor?.name, error?.cause?.name];
       const allowed = [...known,'WalletTransportError','WalletNotInjectedError','WalletNotFoundError','BadRequestError','UnknownAppError','UserRejectsError'];
-      const code = names.find(name => allowed.includes(name)) || (Number.isInteger(error?.code) && [0,1,2,3,100,300].includes(error.code) ? 'SDK_CODE_'+error.code : 'SDK_CONNECT_ERROR');
-      report('Ошибка соединения TON Connect: '+code+'. Отмените запрос перед повтором.');
+      const code = names.find(name => allowed.includes(name)) || 'SDK_CONNECT_ERROR';
+      const numeric = Number.isInteger(error?.code) ? ' (код '+error.code+')' : '';
+      const detail = typeof error?.message === 'string' ? error.message.replace(/https?:\/\/\S+|[A-Za-z0-9_-]{24,}/g,'[скрыто]').slice(0,180) : '';
+      report('Ошибка TON Connect: '+code+numeric+(detail ? '. '+detail : '')+'. Отмените запрос перед повтором.');
+      return;
     });
     // A background tab may miss the SDK status event. Re-read the SDK's authenticated
     // wallet state on return; verifyProof still checks the exact pending nonce.
@@ -216,7 +219,9 @@ async function start() {
           report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
           // The SDK injected connect is event-driven; resume before starting a new attempt.
           ui.connector.unPauseConnection();
-          ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload});
+          // Use the SDK's supported UI flow instead of manually driving its internal connector.
+          // Only an installed, injected Tonkeeper is eligible for this desktop flow.
+          await ui.openSingleWalletModal(keeper.appName);
           void verifyProof(ui.connector.wallet);
           return;
         }
