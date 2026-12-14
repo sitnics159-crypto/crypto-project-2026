@@ -211,13 +211,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
         if (isTonHandoff) {
           if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.session !== data.session.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
-          if (Object.keys(input).length===1 && input.cancel===true) {tonHandoff=null;return json(200,{ok:true});}
+          if (Object.keys(input).length===1 && input.cancel===true) {tonChallenge.cancel?.(data.session.id);tonHandoff=null;return json(200,{ok:true});}
           try {
             if(Object.keys(input).length!==1 || typeof input.link!=='string' || input.link.length>4096)throw Error('invalid');
             const link=new URL(input.link);
             if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect'||link.username||link.password||link.hash||link.searchParams.get('v')!=='2'||! /^[a-f0-9]{64}$/.test(link.searchParams.get('id')??''))throw Error('invalid');
             const payload=JSON.parse(link.searchParams.get('r')??'');
             if(payload.manifestUrl!==origin+'/tonconnect-manifest.json'||!Array.isArray(payload.items)||payload.items.length!==2||!payload.items.some(x=>x.name==='ton_addr'&&x.network==='-239')||!payload.items.some(x=>x.name==='ton_proof'&&x.payload===tonHandoff.payload))throw Error('invalid');
+            if(tonHandoff.link && tonHandoff.link!==link.href)return json(409,{error:'active_handoff'});
             tonHandoff.link=link.href;
             console.info(JSON.stringify({event:'ton_proof',stage:'handoff_published'}));
             return json(200,{ok:true});
@@ -225,9 +226,10 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         if (isTonIssue) {
           if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
+          if(tonHandoff?.subject===user.id && tonHandoff.expiresAt>Date.now() && tonHandoff.link)return json(409,{error:'active_handoff'});
           const issued=tonChallenge.issue(data.session.id);
           console.info(JSON.stringify({event:'ton_proof',stage:'challenge_issued'}));
-          tonHandoff={subject:user.id,session:data.session.id,payload:issued.payload,expiresAt:Date.now()+300000,link:null};
+          tonHandoff={subject:user.id,session:data.session.id,payload:issued.payload,expiresAt:issued.expiresAt*1000,link:null};
           return json(200,issued);
         }
         console.info(JSON.stringify({event:'ton_proof',stage:'verify_received'}));
