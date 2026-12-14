@@ -189,7 +189,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
       if (incoming.headers.origin === 'https://sitnics159-crypto.github.io') headers['access-control-allow-origin'] = incoming.headers.origin;
       let entry = walletCache.get(path);
       if (!entry || Date.now()-entry.time > 30000) {
-        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/tron')?readTronUsdt():path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
+        entry = {time:Date.now(), pending:Promise.resolve().then(()=>path.endsWith('/tron')?readTronUsdt(fetch,{diagnostics:true}):path.endsWith('/ton')?readTonPreview({server:true}):readEthereumRpcBalance()).catch(()=>null)};
         walletCache.set(path,entry);
       }
       const data = await entry.pending;
