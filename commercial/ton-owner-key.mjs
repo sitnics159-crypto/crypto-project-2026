@@ -1,6 +1,6 @@
 import {OWNER} from './ton-owner-proof.mjs';
 // Independent HTTPS provider agreement, not a cryptographic chain proof.
-// Only the configured owner is supported. Never accept a client-supplied key.
+// Candidates require explicit opt-in, active wallet classification and agreement of two providers. Never accept a client-supplied key.
 export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),allowCandidate=false}={}){
  if(address!==OWNER&&(!allowCandidate||typeof address!=='string'||!/^0:[0-9a-f]{64}$/.test(address)))throw Error('Unexpected owner');
  const request=async(provider,url,options={})=>{
@@ -27,7 +27,7 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
  };
  if(address!==OWNER){
   const account=await request('TonAPI account','https://tonapi.io/v2/accounts/'+encodeURIComponent(address),{headers:tonHeaders});
-  if(account?.address!==address||account.status!=='active'||account.is_wallet!==true||!Array.isArray(account.interfaces)||!account.interfaces.some(x=>['wallet_v3','wallet_v4','wallet_v5r1','wallet_v5','wallet_v3r1','wallet_v3r2','wallet_v4r1','wallet_v4r2'].includes(x)))throw Error('Unsupported candidate wallet contract');
+  if(account?.address!==address||account.status!=='active'||account.is_wallet!==true)throw Error('Unsupported candidate wallet contract');
  }
  const [a,b]=await Promise.all([
   tonKey(),
