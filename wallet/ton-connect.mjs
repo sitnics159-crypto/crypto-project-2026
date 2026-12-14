@@ -115,6 +115,9 @@ async function start() {
         return;
       }
       void verifyProof(wallet);
+    }, error => {
+      const code = Number.isSafeInteger(error?.code) ? String(error.code) : 'UNKNOWN';
+      report('Tonkeeper отклонил подключение. Код TON Connect: ' + code + '. Владение не подтверждено. Отмените запрос перед повторной попыткой.');
     });
     const button = document.createElement('button');
     button.type = 'button';
@@ -183,13 +186,13 @@ async function start() {
           const handoff = document.createElement('a');
           handoff.href = mobile ? url.href : 'tonkeeper-tc://' + url.search;
           handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Открыть Keeper на компьютере и подписать запрос';
-          mount.append(handoff);
+          mount.append(document.createElement('br'), handoff);
           
           if (mobile) {
             const native = document.createElement('a');
             native.href = 'tonkeeper-tc://' + url.search;
             native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
-            mount.append(native);
+            mount.append(document.createElement('br'), native);
           } else {
             const web = document.createElement('a');
             web.href = 'tonkeeper-pro-tc://' + url.search;
