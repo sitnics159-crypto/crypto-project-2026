@@ -168,6 +168,10 @@ async function start() {
       const code = names.find(name => allowed.includes(name)) || 'SDK_CONNECT_ERROR';
       const numeric = Number.isInteger(error?.code) ? ' (код '+error.code+')' : '';
       const detail = typeof error?.message === 'string' ? error.message.replace(/https?:\/\/\S+|[A-Za-z0-9_-]{24,}/g,'[скрыто]').slice(0,180) : '';
+      if (typeof error?.message === 'string' && error.message.includes('Creating browser windows from extensions is not supported in Owl')) {
+        report('Браузер Owl блокирует окно расширения. Отмените запрос, выберите способ «Официальная ссылка Tonkeeper без QR» и начните подпись.');
+        return;
+      }
       report('Ошибка TON Connect: '+code+numeric+(detail ? '. '+detail : '')+'. Отмените запрос перед повтором.');
       return;
     });
@@ -189,6 +193,11 @@ async function start() {
     button.type = 'button';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     button.textContent = mobile ? 'Подписать напрямую на этом телефоне' : 'Подключить Tonkeeper на компьютере';
+    const transport = document.createElement('label');
+    const useLink = document.createElement('input');
+    useLink.type = 'checkbox';
+    transport.append(useLink, document.createTextNode(' Официальная ссылка Tonkeeper без QR (если браузер блокирует расширение)'));
+    transport.hidden = mobile;
     let busy = false;
     let preparing = false;
     const cancel = document.createElement('button');
@@ -200,8 +209,9 @@ async function start() {
       pendingPayload = null;
       busy = false;
       button.disabled = false;
+      useLink.disabled = false;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote) node.remove();
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport) node.remove();
       ui.setConnectRequestParameters(null);
     };
     cancel.addEventListener('click', async () => {
@@ -225,8 +235,9 @@ async function start() {
       busy = true;
       preparing = true;
       button.disabled = true;
+      useLink.disabled = true;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote) node.remove();
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport) node.remove();
       try {
         report('Восстанавливаем соединение…');
         await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
@@ -249,8 +260,8 @@ async function start() {
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
         const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
-        if (!mobile) {
-          // Desktop uses only a wallet injected into this browser; never fall back to phone handoff.
+        if (!mobile && !useLink.checked) {
+          // Prefer the installed extension unless the owner explicitly selects the remote bridge.
           const keeper = wallets.find(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) && wallet.injected === true && typeof wallet.jsBridgeKey === 'string');
           if (!keeper) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
           report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
@@ -275,7 +286,7 @@ async function start() {
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
           handoff.href = url.href;
-          handoff.textContent = mobile ? 'Открыть Tonkeeper на телефоне и подписать запрос' : 'Официальная ссылка Tonkeeper (для телефона)';
+          handoff.textContent = 'Открыть официальный Tonkeeper и подписать TON Proof без QR';
           handoff.target = '_blank';
           handoff.rel = 'noopener noreferrer';
           handoff.referrerPolicy = 'no-referrer';
@@ -308,20 +319,10 @@ async function start() {
             native.href = 'tonkeeper-tc://' + url.search;
             native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
             mount.append(native);
-          } else {
-            const qr = document.createElement('canvas');
-            qr.setAttribute('role','img');
-            qr.setAttribute('aria-label','QR-код для подписи TON Proof на телефоне');
-            qr.style.maxWidth = '100%';
-            try {
-              const {renderTonQr} = await import('/account/wallet/ton-qr.mjs');
-              await renderTonQr(qr,url.href);
-              if (pendingPayload === payload && !verifying) mount.append(qr);
-            } catch { /* QR is optional; the copyable request remains available. */ }
           }
           if (pendingPayload !== payload || verifying) return;
-          if(!mobile && handoff.dataset.delivery==='failed'){report('Автоматическая передача на телефон не подтверждена сервером. Код: HANDOFF_FAILED.');return;}
-          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Запрос отправлен в мобильный кабинет. Подтвердите только TON Proof. Оставьте компьютерную страницу открытой.');
+          if(!mobile && handoff.dataset.delivery==='failed'){report('Ссылка готова. Автоматическая передача на телефон не подтверждена; откройте официальную ссылку вручную.');return;}
+          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Откройте официальную ссылку Tonkeeper. Подтвердите только TON Proof, оставив эту страницу открытой.');
         }
       } catch (error) {
         const code = ['DESKTOP_KEEPER_NOT_FOUND','INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
@@ -356,12 +357,13 @@ async function start() {
       finally{refreshingRemote=false;}
     }
     remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
-    mount.replaceChildren(button,cancel,remote);
+    mount.replaceChildren(transport,button,cancel,remote);
     if(mobile){void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
     pendingPayload = restorePending();
     if (pendingPayload) {
       busy = true;
       button.disabled = true;
+      useLink.disabled = true;
       cancel.hidden = false;
       report('Восстанавливаем ранее запрошенную подпись TON Proof…');
       void deadline(ui.connectionRestored, 'RESTORE_TIMEOUT').then(recoverPendingProof).catch(() => {
