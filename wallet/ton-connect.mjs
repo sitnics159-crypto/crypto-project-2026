@@ -1,7 +1,7 @@
 const status = document.getElementById('ton-connect-status');
 const mount = document.getElementById('ton-connect');
 const origin = location.origin;
-const manifestUrl = origin + '/account/ton-v4/wallet/tonconnect-manifest.json';
+const manifestUrl = origin + '/tonconnect-manifest.json';
 const expectedNetwork = '-239';
 let ui;
 let verifying = false;
@@ -22,6 +22,13 @@ async function waitForSdk() {
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   throw new Error('TonConnect UI SDK did not load');
+}
+async function checkManifest() {
+  const response = await fetch(manifestUrl,{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(8000)});
+  if (!response.ok) throw new Error('MANIFEST_HTTP');
+  if (!response.headers.get('content-type')?.includes('application/json')) throw new Error('MANIFEST_TYPE');
+  const data = await response.json();
+  if (data.url !== origin || !data.name || !data.iconUrl?.startsWith('https://')) throw new Error('MANIFEST_INVALID');
 }
 async function issueChallenge() {
   const response = await fetch('/api/account/ton/challenge', {
@@ -108,13 +115,18 @@ async function start() {
       if (['https://connect.token.im', 'https://analytics.ton.org'].includes(blockedOrigin)) return; // Unused wallet bridge remains blocked.
       report('CSP заблокировала соединение: ' + blockedOrigin + '. Передайте только этот адрес разработчику.');
     });
-    ui.onStatusChange(wallet => {
+    ui.connector.onStatusChange(wallet => {
       if (!wallet) {
         verifiedAddress = '';
         report('Кошелёк не подключён.');
         return;
       }
       void verifyProof(wallet);
+    }, error => {
+      if (!pendingPayload) return;
+      const known = ['WalletNotConnectedError','WalletAlreadyConnectedError','UserRejectsError','ManifestNotFoundError','ManifestContentError','WalletWrongNetworkError','WalletNotSupportFeatureError','UnknownError'];
+      const code = known.includes(error?.constructor?.name) ? error.constructor.name : 'SDK_CONNECT_ERROR';
+      report('Ошибка соединения TON Connect: '+code+'. Отмените запрос перед повтором.');
     });
     const button = document.createElement('button');
     button.type = 'button';
@@ -139,11 +151,13 @@ async function start() {
       cancel.disabled = true;
       pendingPayload = null;
       try {
-        await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
+        if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
+        else ui.connector.pauseConnection();
         finishAttempt();
         report('Запрос отменён. Можно начать новую попытку.');
       } catch {
-        report('Не удалось отменить соединение. Закройте страницу перед новой попыткой.');
+        finishAttempt();
+        report('Локальный запрос отменён. Код: DISCONNECT_FAILED.');
       } finally { cancel.disabled = false; }
     });
     button.addEventListener('click', async () => {
@@ -158,6 +172,8 @@ async function start() {
         await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
         if (ui.connected) await deadline(ui.disconnect(), 'DISCONNECT_TIMEOUT');
         verifiedAddress = '';
+        report('Проверяем публичный Manifest…');
+        await checkManifest();
         report('Получаем одноразовый challenge от сервера…');
         const payload = await issueChallenge();
         pendingPayload = payload;
@@ -172,14 +188,16 @@ async function start() {
           wallet.jsBridgeKey.length > 0
         );
         const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
-        if (injectedKey && button.dataset.forceDesktop !== 'true') {
+        if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
           await deadline(Promise.resolve(ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload })), 'INJECTED_CONNECT_TIMEOUT', 120000);
         } else {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
           const source = keeper ? { universalLink: keeper.universalLink, bridgeUrl: keeper.bridgeUrl } : { universalLink: 'https://app.tonkeeper.com' + path, bridgeUrl: 'https://bridge.tonapi.io/bridge' };
+          if (source.universalLink !== 'https://app.tonkeeper.com/ton-connect' || source.bridgeUrl !== 'https://bridge.tonapi.io/bridge') throw new Error('Invalid Keeper handoff');
           const link = ui.connector.connect(source, { tonProof: payload });
+          ui.connector.unPauseConnection();
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
@@ -203,9 +221,9 @@ async function start() {
           report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
         }
       } catch (error) {
-        const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
         pendingPayload = null;
-        try { await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); } catch {}
+        try { if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); else ui.connector.pauseConnection(); } catch {}
         report('Не удалось начать проверку TON Proof. Код: '+code+'.');
         finishAttempt();
       } finally {
