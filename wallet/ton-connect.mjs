@@ -68,7 +68,7 @@ async function issueChallenge() {
   return result.payload;
 }
 async function verifyProof(wallet) {
-  if (verifying || !wallet || !pendingPayload) return;
+  if (verifying || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
   if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
     report('Для подтверждения используйте только Tonkeeper.');
     return;
@@ -191,9 +191,30 @@ async function start() {
     const recoverPendingProof = () => {
       if (!pendingPayload || verifying) return;
       if (pendingExpiry && pendingExpiry <= Date.now()) {
-        try { ui.connector.pauseConnection(); } catch {}
-        finishAttempt();
-        report('Срок запроса TON Proof истёк. Создайте новый запрос.');
+        if (preparing) return;
+        preparing = true;
+        const expiredPayload = pendingPayload;
+        diagnostic('challenge_expired');
+        // Keep the request locked until the authenticated cancellation completes.
+        void (async () => {
+          try {
+            ui.connector.pauseConnection();
+            const response = await fetch('/api/account/ton/handoff', {
+              method: 'POST', credentials: 'same-origin', cache: 'no-store',
+              headers: {'content-type':'application/json'},
+              body: JSON.stringify({cancel:true}), signal: AbortSignal.timeout(5000)
+            });
+            diagnostic('expiry_cancel_http_' + response.status);
+          } catch { diagnostic('expiry_cancel_failed'); }
+          finally {
+            if (pendingPayload === expiredPayload) {
+              finishAttempt();
+              report('Срок запроса TON Proof истёк. Создайте новый запрос.');
+            }
+            preparing = false;
+            void refreshRemote();
+          }
+        })();
         return;
       }
       try {
@@ -368,7 +389,7 @@ async function start() {
     remote.referrerPolicy = 'no-referrer';
     let remoteExpiry=0, refreshingRemote=false;
     async function refreshRemote(){
-      if(busy||refreshingRemote)return;
+      if(busy||preparing||refreshingRemote)return;
       refreshingRemote=true;
       button.disabled=true;
       try{
