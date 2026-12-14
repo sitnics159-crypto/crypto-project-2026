@@ -248,6 +248,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
         if (request.signal.aborted) return diagnosticFailure('REQUEST_CANCELLED', 502, 'Provider response unavailable');
         if (index) {
           try {
+            await delay(request.signal, 1100);
             if (reserveStart) {
               if (!await reserveStart()) return diagnosticFailure('NETWORK_LIMIT', 429, 'Try again shortly', { 'retry-after': '1' });
             } else {
@@ -271,6 +272,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
               const retry = response.headers.get('retry-after');
               return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', {'retry-after': retry && /^\\d{1,10}$/.test(retry) ? String(Math.max(1, Number(retry))) : '1'});
             }
+            if (tokenPage && response.status === 404) throw new Error('Token index unavailable');
             if (response.status === 404) return failure(404, 'Data not found');
             if (response.status < 500) return diagnosticFailure('PROVIDER_HTTP_FAILURE', 502, 'Provider request failed');
             throw new Error('Provider HTTP failure');
