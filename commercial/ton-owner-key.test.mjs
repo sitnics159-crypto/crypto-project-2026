@@ -20,3 +20,6 @@ test('invalid public key fails closed',async()=>assert.rejects(resolveTonOwnerKe
 test('unknown address makes no request',async()=>assert.rejects(resolveTonOwnerKey('other',{fetcher:()=>assert.fail('unexpected request')})));
 test('provider error fails closed',async()=>assert.rejects(resolveTonOwnerKey(OWNER,{fetcher:async()=>new Response('',{status:429})})));
 test('zero key rejected',async()=>assert.rejects(resolveTonOwnerKey(OWNER,{fetcher:mock('0'.repeat(64),'0x0')})));
+
+test('candidate active wallet without optional interfaces requires two matching keys',async()=>{const address='0:'+'a'.repeat(64);const fetcher=async(url,options)=>{if(url.endsWith('/publickey'))return Response.json({public_key:key});if(url.startsWith('https://tonapi.io/'))return Response.json({address,status:'active',is_wallet:true});assert.equal(JSON.parse(options.body).address,address);return Response.json({ok:true,result:{exit_code:0,stack:[['num','0x'+key]]}});};assert.equal((await resolveTonOwnerKey(address,{allowCandidate:true,fetcher})).toString('hex'),key);});
+test('candidate non-active wallet is rejected without trusting claimed key',async()=>{const address='0:'+'a'.repeat(64);await assert.rejects(resolveTonOwnerKey(address,{allowCandidate:true,fetcher:async()=>Response.json({address,status:'uninit',is_wallet:false})}));});
