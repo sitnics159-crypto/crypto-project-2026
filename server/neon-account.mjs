@@ -218,17 +218,21 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             const payload=JSON.parse(link.searchParams.get('r')??'');
             if(payload.manifestUrl!==origin+'/tonconnect-manifest.json'||!Array.isArray(payload.items)||payload.items.length!==2||!payload.items.some(x=>x.name==='ton_addr'&&x.network==='-239')||!payload.items.some(x=>x.name==='ton_proof'&&x.payload===tonHandoff.payload))throw Error('invalid');
             tonHandoff.link=link.href;
+            console.info(JSON.stringify({event:'ton_proof',stage:'handoff_published'}));
             return json(200,{ok:true});
-          } catch {return json(400,{error:'invalid_handoff'});}
+          } catch {console.info(JSON.stringify({event:'ton_proof',stage:'handoff_rejected'}));return json(400,{error:'invalid_handoff'});}
         }
         if (isTonIssue) {
           if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
           const issued=tonChallenge.issue(data.session.id);
+          console.info(JSON.stringify({event:'ton_proof',stage:'challenge_issued'}));
           tonHandoff={subject:user.id,session:data.session.id,payload:issued.payload,expiresAt:Date.now()+300000,link:null};
           return json(200,issued);
         }
+        console.info(JSON.stringify({event:'ton_proof',stage:'verify_received'}));
         const verified=await tonChallenge.verify(data.session.id,input);
-        if(verified && walletRegistry) await walletRegistry.record(user.id,'ton',input.address);
+        console.info(JSON.stringify({event:'ton_proof',stage:verified?'proof_valid':'proof_rejected'}));
+        if(verified && walletRegistry) {await walletRegistry.record(user.id,'ton',input.address);console.info(JSON.stringify({event:'ton_proof',stage:'registry_saved'}));}
         if(verified && tonHandoff?.session===data.session.id)tonHandoff=null;
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
