@@ -10,6 +10,9 @@ export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floo
    if(!valid(sessionId))throw Error('Invalid session');
    const now=clock();prune(now);
    if(pending.size>=limit&&!pending.has(sessionId))throw Error('Challenge capacity');
+   // Owner proof retries reuse the outstanding nonce instead of invalidating an in-flight wallet response.
+   const existing=pending.get(sessionId);
+   if(allowCandidate && existing) return {payload:existing.payload,expiresAt:existing.issuedAt+300};
    const c={sessionId,payload:issueChallenge(),issuedAt:now};
    pending.set(sessionId,c);
    return {payload:c.payload,expiresAt:now+300};
