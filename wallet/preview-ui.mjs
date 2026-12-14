@@ -133,6 +133,18 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
  byId('lookup').requestSubmit();
  byId('load-tokens').click();
  byId('load-ton').click();
+ const refreshPublicBalances=()=>{
+  if(document.hidden)return;
+  if(byId('network').value==='ethereum' && byId('address').value.toLowerCase()==='0x61a53b4908a5651e903ca8dc154bc615e821bcf3'){
+   const g=generation;
+   void readPublicBalance('ethereum',byId('address').value).then(b=>{if(g===generation)byId('balance').textContent=b.amount+' '+b.currency+' — '+b.source;}).catch(()=>{if(g===generation)byId('balance').textContent='Баланс недоступен. Повторите запрос позже.';});
+  }
+  byId('load-ton').click();
+ };
+ let lastRefresh=Date.now();
+ const refreshIfDue=()=>{if(document.hidden||Date.now()-lastRefresh<60000)return;lastRefresh=Date.now();refreshPublicBalances();};
+ setInterval(refreshIfDue,60000);
+ document.addEventListener('visibilitychange',refreshIfDue);
 }
 
 const ownerConnect=byId('ethereum-owner-connect');
