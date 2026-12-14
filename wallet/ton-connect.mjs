@@ -298,7 +298,7 @@ async function start() {
           const handoff = document.createElement('a');
           handoff.href = url.href;
           handoff.textContent = 'Открыть официальный Tonkeeper и подписать TON Proof без QR';
-          handoff.target = '_blank';
+          handoff.target = mobile ? '_self' : '_blank';
           handoff.rel = 'noopener noreferrer';
           handoff.addEventListener('click', event => {
             if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
@@ -355,7 +355,7 @@ async function start() {
     const remote = document.createElement('a');
     remote.hidden = true;
     remote.textContent = 'Открыть действующий запрос TON Proof (оставьте исходную вкладку открытой)';
-    remote.target = '_blank';
+    remote.target = mobile ? '_self' : '_blank';
     remote.rel = 'noopener noreferrer';
     remote.referrerPolicy = 'no-referrer';
     let remoteExpiry=0, refreshingRemote=false;
@@ -392,7 +392,7 @@ async function start() {
       useLink.disabled = true;
       cancel.hidden = false;
       report('Восстанавливаем ранее запрошенную подпись TON Proof…');
-      void deadline(ui.connectionRestored, 'RESTORE_TIMEOUT').then(recoverPendingProof).catch(() => {
+      void deadline(ui.connectionRestored, 'RESTORE_TIMEOUT').then(() => { recoverPendingProof(); if (pendingPayload && !verifying && !ui.connector.wallet) { report('Ожидаем ответ Tonkeeper. Если кошелёк не открылся, отмените запрос и повторите подключение.'); } }).catch(() => {
         report('Не удалось восстановить соединение. Отмените запрос перед повтором.');
       });
     } else {
