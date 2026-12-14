@@ -144,7 +144,7 @@ async function start() {
       busy = false;
       button.disabled = false;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel) node.remove();
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote) node.remove();
       ui.setConnectRequestParameters(null);
     };
     cancel.addEventListener('click', async () => {
@@ -152,6 +152,7 @@ async function start() {
       cancel.disabled = true;
       pendingPayload = null;
       try {
+        await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true}),signal:AbortSignal.timeout(5000)}).catch(()=>{});
         if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
         else ui.connector.pauseConnection();
         finishAttempt();
@@ -167,7 +168,7 @@ async function start() {
       preparing = true;
       button.disabled = true;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel) node.remove();
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote) node.remove();
       try {
         report('Восстанавливаем соединение…');
         await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
@@ -197,6 +198,12 @@ async function start() {
           handoff.rel = 'noopener noreferrer';
           handoff.referrerPolicy = 'no-referrer';
           mount.append(handoff);
+          if(!mobile){
+            try{
+              const shared=await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({link:url.href}),signal:AbortSignal.timeout(8000)});
+              if(shared.ok)report('Запрос доступен в мобильном кабинете владельца.');
+            }catch{/* Local handoff remains available. */}
+          }
           const field = document.createElement('textarea');
           field.readOnly = true;
           field.rows = 3;
@@ -243,7 +250,29 @@ async function start() {
         if (busy) cancel.hidden = false;
       }
     });
-    mount.replaceChildren(button, cancel);
+    const remote = document.createElement('a');
+    remote.hidden = true;
+    remote.textContent = 'Подтвердить запрос с компьютера в Tonkeeper';
+    remote.rel = 'noopener noreferrer';
+    remote.referrerPolicy = 'no-referrer';
+    let remoteExpiry=0, refreshingRemote=false;
+    async function refreshRemote(){
+      if(!mobile||busy||refreshingRemote)return;
+      refreshingRemote=true;
+      try{
+        const response=await fetch('/api/account/ton/handoff',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(8000)});
+        if(!response.ok)throw Error('handoff unavailable');
+        const data=await response.json();
+        if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
+        const link=new URL(data.link);
+        if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
+        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;
+      }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;}
+      finally{refreshingRemote=false;}
+    }
+    remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
+    mount.replaceChildren(button,cancel,remote);
+    if(mobile){void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
     report('Готово к безопасному подключению TON-кошелька. Подпись будет запрошена только после нажатия кнопки.');
   } catch {
     report('Модуль подключения TON недоступен. Проверка баланса остаётся в режиме просмотра.');
