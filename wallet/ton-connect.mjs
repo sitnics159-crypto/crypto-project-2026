@@ -155,8 +155,8 @@ async function start() {
     setInterval(() => { if (!document.hidden) recoverPendingProof(); }, 3000);
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = 'Подключить Tonkeeper';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    button.textContent = mobile ? 'Подписать напрямую на этом телефоне' : 'Подключить Tonkeeper';
     let busy = false;
     let preparing = false;
     const cancel = document.createElement('button');
@@ -187,7 +187,7 @@ async function start() {
       } finally { cancel.disabled = false; }
     });
     button.addEventListener('click', async () => {
-      if (busy || verifying || (mobile && !remote.hidden && remoteExpiry>Date.now())) return;
+      if (busy || verifying) return;
       busy = true;
       preparing = true;
       button.disabled = true;
@@ -201,6 +201,7 @@ async function start() {
         report('Проверяем публичный Manifest…');
         await checkManifest();
         report('Получаем одноразовый challenge от сервера…');
+        if (mobile) { remote.hidden=true; remote.removeAttribute('href'); remoteExpiry=0; }
         const payload = await issueChallenge();
         pendingPayload = payload;
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
@@ -278,7 +279,7 @@ async function start() {
     });
     const remote = document.createElement('a');
     remote.hidden = true;
-    remote.textContent = 'Подтвердить запрос с компьютера в Tonkeeper';
+    remote.textContent = 'Подтвердить запрос с компьютера (если компьютер остаётся открыт)';
     remote.target = '_blank';
     remote.rel = 'noopener noreferrer';
     remote.referrerPolicy = 'no-referrer';
@@ -293,7 +294,7 @@ async function start() {
         if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
-        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=true;
+        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=busy;
       }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;if(!busy&&!preparing)button.disabled=false;}
       finally{refreshingRemote=false;}
     }
