@@ -17,6 +17,7 @@ export function createTonSessionChallenge({resolveTrustedKey,clock=()=>Math.floo
    pending.set(sessionId,c);
    return {payload:c.payload,expiresAt:now+300};
   },
+  cancel(sessionId){if(valid(sessionId))pending.delete(sessionId);},
   async verify(sessionId,input,onReject=()=>{}){
    if(!valid(sessionId)||!input||typeof input!=='object')return false;
    const now=clock();prune(now);
