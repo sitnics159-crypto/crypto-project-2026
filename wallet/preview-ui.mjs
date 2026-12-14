@@ -131,7 +131,9 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
  byId('address').value='0x61a53b4908a5651e903ca8dc154bc615e821bcf3';
  byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
  byId('lookup').requestSubmit();
- byId('load-tokens').click();
+ // Separate initial requests to respect the shared Mainnet request window.
+ const initialGeneration=generation;
+ setTimeout(()=>{if(generation===initialGeneration)byId('load-tokens').click();},2200);
  byId('load-ton').click();
  const refreshPublicBalances=()=>{
   if(document.hidden)return;
