@@ -53,6 +53,16 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
     outgoing.setHeader('X-Frame-Options', 'DENY');
     if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const accountPath = incoming.url?.split('?', 1)[0];
+    // Tonkeeper opens the manifest origin in its embedded browser.
+    // Keep this public landing independent of preview and account cookies.
+    if (!preview && (accountPath === '/' || accountPath === '/index.html') && ['GET', 'HEAD'].includes(incoming.method)) {
+      outgoing.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+      }).end(incoming.method === 'HEAD' ? undefined : '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Crypto Project 2026</title><main><h1>Crypto Project 2026</h1><p>Для продолжения проверки кошелька вернитесь в исходный браузер. Не создавайте повторный запрос подписи.</p><p><a href="/account/wallet/">Открыть кабинет</a></p><p><a href="https://sitnics159-crypto.github.io/crypto-project-2026/">Публичный сайт</a></p></main></html>');
+      return;
+    }
     if (accountPath === '/api/stripe/test/checkout-webhook') {
       if (typeof stripeCheckout !== 'function') {
         outgoing.writeHead(404, { 'cache-control': 'no-store' }).end();
