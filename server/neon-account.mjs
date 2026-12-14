@@ -231,10 +231,16 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           return json(200,issued);
         }
         console.info(JSON.stringify({event:'ton_proof',stage:'verify_received'}));
-        const verified=await tonChallenge.verify(data.session.id,input,reason=>console.info(JSON.stringify({event:'ton_proof',stage:'rejection_reason',reason})));
+        // Route only a published, unexpired challenge to its issuing session.
+        // Both devices must have the same independently authenticated owner identity.
+        const handoff=tonHandoff;
+        const shared=handoff && handoff.subject===user.id && handoff.link &&
+          handoff.expiresAt>Date.now() && input.proof?.payload===handoff.payload;
+        const verificationSession=shared?handoff.session:data.session.id;
+        const verified=await tonChallenge.verify(verificationSession,input,reason=>console.info(JSON.stringify({event:'ton_proof',stage:'rejection_reason',reason})));
         console.info(JSON.stringify({event:'ton_proof',stage:verified?'proof_valid':'proof_rejected'}));
         if(verified && walletRegistry && input.address===TON_FINANCIAL_OWNER) {await walletRegistry.record(user.id,'ton',input.address);console.info(JSON.stringify({event:'ton_proof',stage:'registry_saved'}));}
-        if(verified && tonHandoff?.session===data.session.id)tonHandoff=null;
+        if(verified && tonHandoff===handoff && handoff?.session===verificationSession)tonHandoff=null;
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified&&input.address===TON_FINANCIAL_OWNER}:{}),...(verified&&input.address!==TON_FINANCIAL_OWNER?{candidateVerified:true,financialAddressMatch:false}:{})});
       }
       if (isEthereumProof) {
