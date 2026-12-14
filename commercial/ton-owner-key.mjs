@@ -3,15 +3,17 @@ import {OWNER} from './ton-owner-proof.mjs';
 // Candidates require explicit opt-in, active wallet classification and agreement of two providers. Never accept a client-supplied key.
 export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),allowCandidate=false}={}){
  if(address!==OWNER&&(!allowCandidate||typeof address!=='string'||!/^0:[0-9a-f]{64}$/.test(address)))throw Error('Unexpected owner');
+ const diagnostic=(stage,reason)=>{try{console.info(JSON.stringify({event:'ton_proof',stage:'key_resolution',provider:stage,reason}));}catch{}};
  const request=async(provider,url,options={})=>{
   for(let attempt=0;attempt<3;attempt++){
-   const r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(6000)});
+   let r;try{r=await fetcher(url,{...options,redirect:'error',signal:AbortSignal.timeout(6000)});}catch(error){diagnostic(provider,error?.name==='TimeoutError'?'timeout':'transport_failure');throw error;}
    if(!r.ok){
     if(attempt<2&&(r.status===429||r.status>=500)){await sleep(500*2**attempt);continue;}
+    diagnostic(provider,'http_'+r.status);
     throw Error('Provider unavailable: '+provider+' HTTP '+r.status);
    }
-   const body=await r.text();if(body.length>262144)throw Error('Oversized response');
-   return JSON.parse(body);
+   const body=await r.text();if(body.length>262144){diagnostic(provider,'oversized_response');throw Error('Oversized response');}
+   try{return JSON.parse(body);}catch(error){diagnostic(provider,'invalid_json');throw error;}
   }
  };
  const tonHeaders=env.TONAPI_API_KEY?{Authorization:'Bearer '+env.TONAPI_API_KEY}:{};
@@ -27,15 +29,15 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
  };
  if(address!==OWNER){
   const account=await request('TonAPI account','https://tonapi.io/v2/accounts/'+encodeURIComponent(address),{headers:tonHeaders});
-  if(typeof account?.address!=='string'||account.address.toLowerCase()!==address||account.status!=='active'||account.is_wallet!==true)throw Error('Unsupported candidate wallet contract');
+  if(typeof account?.address!=='string'||account.address.toLowerCase()!==address||account.status!=='active'||account.is_wallet!==true){diagnostic('TonAPI account',account?.status!=='active'?'not_active':account?.is_wallet!==true?'not_wallet':'address_mismatch');throw Error('Unsupported candidate wallet contract');}
  }
  const [a,b]=await Promise.all([
   tonKey(),
   request('TON Center','https://toncenter.com/api/v2/runGetMethod',{method:'POST',headers:{'content-type':'application/json',...(env.TONCENTER_API_KEY?{'X-API-Key':env.TONCENTER_API_KEY}:{})},body:JSON.stringify({address,method:'get_public_key',stack:[]})})
  ]);
  const k=a?.public_key, s=b?.result?.stack;
- if(typeof k!=='string'||! /^[0-9a-fA-F]{64}$/.test(k)||b?.ok!==true||b.result.exit_code!==0||!Array.isArray(s)||s.length!==1||!Array.isArray(s[0])||s[0].length!==2||s[0][0]!=='num'||typeof s[0][1]!=='string'||! /^0x[0-9a-fA-F]{1,64}$/.test(s[0][1]))throw Error('Invalid key response');
+ if(typeof k!=='string'||! /^[0-9a-fA-F]{64}$/.test(k)||b?.ok!==true||b.result.exit_code!==0||!Array.isArray(s)||s.length!==1||!Array.isArray(s[0])||s[0].length!==2||s[0][0]!=='num'||typeof s[0][1]!=='string'||! /^0x[0-9a-fA-F]{1,64}$/.test(s[0][1])){diagnostic('provider_agreement','invalid_key_response');throw Error('Invalid key response');}
  const key=k.toLowerCase(), other=s[0][1].slice(2).toLowerCase().padStart(64,'0');
- if(key!==other||/^0+$/.test(key))throw Error('Key mismatch');
+ if(key!==other||/^0+$/.test(key)){diagnostic('provider_agreement','key_mismatch_or_zero');throw Error('Key mismatch');}
  return Buffer.from(key,'hex');
 }
