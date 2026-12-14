@@ -10,7 +10,7 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
     if(attempt<2&&(r.status===429||r.status>=500)){await sleep(500*2**attempt);continue;}
     throw Error('Provider unavailable: '+provider+' HTTP '+r.status);
    }
-   const body=await r.text();if(body.length>16384)throw Error('Oversized response');
+   const body=await r.text();if(body.length>262144)throw Error('Oversized response');
    return JSON.parse(body);
   }
  };
@@ -18,7 +18,7 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
  const tonKey=async()=>{
   try{return await request('TonAPI','https://tonapi.io/v2/accounts/'+encodeURIComponent(address)+'/publickey',{headers:tonHeaders});}
   catch(error){
-   if(error.message!=='Provider unavailable: TonAPI HTTP 404')throw error;
+   if(!['Provider unavailable: TonAPI HTTP 404','Provider unavailable: TonAPI HTTP 400'].includes(error.message))throw error;
    const result=await request('TonAPI getter','https://tonapi.io/v2/blockchain/accounts/'+encodeURIComponent(address)+'/methods/get_public_key',{headers:tonHeaders});
    const item=result?.stack?.[0];
    if(result?.success!==true||result.exit_code!==0||result.stack.length!==1||item?.type!=='num'||typeof item.num!=='string'||! /^0x[0-9a-fA-F]{1,64}$/.test(item.num))throw Error('Invalid TonAPI getter response');
@@ -27,7 +27,7 @@ export async function resolveTonOwnerKey(address,{fetcher=fetch,env=process.env,
  };
  if(address!==OWNER){
   const account=await request('TonAPI account','https://tonapi.io/v2/accounts/'+encodeURIComponent(address),{headers:tonHeaders});
-  if(account?.address!==address||account.status!=='active'||account.is_wallet!==true)throw Error('Unsupported candidate wallet contract');
+  if(typeof account?.address!=='string'||account.address.toLowerCase()!==address||account.status!=='active'||account.is_wallet!==true)throw Error('Unsupported candidate wallet contract');
  }
  const [a,b]=await Promise.all([
   tonKey(),
