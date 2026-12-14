@@ -156,7 +156,7 @@ async function start() {
     const button = document.createElement('button');
     button.type = 'button';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-    button.textContent = mobile ? 'Подписать напрямую на этом телефоне' : 'Подключить Tonkeeper';
+    button.textContent = mobile ? 'Подписать напрямую на этом телефоне' : 'Подключить Tonkeeper на компьютере';
     let busy = false;
     let preparing = false;
     const cancel = document.createElement('button');
@@ -207,6 +207,15 @@ async function start() {
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
         const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
+        if (!mobile) {
+          // Desktop uses only a wallet injected into this browser; never fall back to phone handoff.
+          const keeper = wallets.find(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) && wallet.injected === true && typeof wallet.jsBridgeKey === 'string');
+          if (!keeper) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
+          report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
+          await deadline(Promise.resolve(ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload})), 'INJECTED_CONNECT_TIMEOUT', 120000);
+          void verifyProof(ui.connector.wallet);
+          return;
+        }
         {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
@@ -267,10 +276,10 @@ async function start() {
           report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Запрос отправлен в мобильный кабинет. Подтвердите только TON Proof. Оставьте компьютерную страницу открытой.');
         }
       } catch (error) {
-        const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        const code = ['DESKTOP_KEEPER_NOT_FOUND','INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
         pendingPayload = null;
         try { if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); else ui.connector.pauseConnection(); } catch {}
-        report('Не удалось начать проверку TON Proof. Код: '+code+'.');
+        report(code === 'DESKTOP_KEEPER_NOT_FOUND' ? 'Расширение Tonkeeper не обнаружено в этом браузере. Откройте кабинет в браузере, где оно установлено и включено.' : 'Не удалось начать проверку TON Proof. Код: '+code+'.');
         finishAttempt();
       } finally {
         preparing = false;
