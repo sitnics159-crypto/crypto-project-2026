@@ -87,6 +87,7 @@ async function verifyProof(wallet) {
     }
     verifiedAddress = address;
     if (result.persisted === true) {
+      window.dispatchEvent(new Event('wallet-ownership-changed'));
       report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
       return;
     }
