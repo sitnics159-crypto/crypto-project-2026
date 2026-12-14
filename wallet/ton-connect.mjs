@@ -8,6 +8,7 @@ let verifying = false;
 let verifiedAddress = '';
 let pendingPayload = null;
 let finishAttempt = () => {};
+const expectedOwner = '0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
 function deadline(p, label, ms=8000) {
   let timer;
   return Promise.race([p, new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(label)),ms);})]).finally(()=>clearTimeout(timer));
@@ -93,8 +94,13 @@ async function verifyProof(wallet) {
     }
     report('Подпись TON Proof проверена. Владение адресом подтверждено для этой сессии. Переводы и финансовая активация не включены.');
   } catch {
-    await ui?.disconnect().catch(() => {});
-    report('Сервер не подтвердил TON Proof. Владение не зарегистрировано.');
+    if (/^0:[0-9a-f]{64}$/i.test(address) && address.toLowerCase() !== expectedOwner) {
+      await ui?.disconnect().catch(() => {});
+      report('Выбран другой TON-кошелёк. Полученный публичный адрес: '+address+'. Ожидаемый адрес: '+expectedOwner+'. Выберите зарегистрированный кошелёк в Tonkeeper. Финансовый адрес не изменён.');
+    } else {
+      await ui?.disconnect().catch(() => {});
+      report('Сервер не подтвердил TON Proof. Владение не зарегистрировано.');
+    }
   } finally {
     verifying = false;
     finishAttempt();
