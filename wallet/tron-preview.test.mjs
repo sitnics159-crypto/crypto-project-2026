@@ -29,3 +29,14 @@ test('TRON constant fallback preserves nonzero precision',async()=>{
  let calls=0;const result=await readTronUsdt(async()=>++calls===1?new Response('',{status:503}):Response.json({result:{result:true},constant_result:[(12345678901234567890n).toString(16).padStart(64,'0')]}));
  assert.equal(result.balance,'12345678901234.567890');
 });
+
+test('server diagnostic logs only fixed categories and numeric statuses',async()=>{
+ const logs=[],warn=console.warn;console.warn=x=>logs.push(JSON.parse(x));
+ try{
+  let calls=0;await readTronUsdt(async()=>++calls===1?new Response('private response',{status:503}):Promise.reject(new DOMException('private URL','TimeoutError')),{diagnostics:true});
+  assert.deepEqual(logs,[{event:'tron_balance_diagnostic',stage:'account',category:'HTTP_ERROR',httpStatus:503},{event:'tron_balance_diagnostic',stage:'constant',category:'TIMEOUT',httpStatus:null}]);
+  logs.length=0;await readTronUsdt(async()=>new Response('private',{status:429}),{diagnostics:true});
+  assert.deepEqual(logs,[{event:'tron_balance_diagnostic',stage:'account',category:'RATE_LIMIT',httpStatus:429}]);
+  logs.length=0;await readTronUsdt(async()=>new Response('private',{status:429}));assert.equal(logs.length,0);
+ }finally{console.warn=warn;}
+});
