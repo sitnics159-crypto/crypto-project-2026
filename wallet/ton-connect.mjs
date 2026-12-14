@@ -190,7 +190,7 @@ async function start() {
         const injectedKey = desktop?.jsBridgeKey ?? (typeof window.tonkeeper?.tonconnect?.connect === 'function' ? 'tonkeeper' : null);
         if (injectedKey && !mobile && button.dataset.forceDesktop !== 'true') {
           report('Подтвердите TON Proof в установленном Keeper. Перевод средств не требуется.');
-          ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload });
+          await deadline(Promise.resolve(ui.connector.connect({ jsBridgeKey: injectedKey }, { tonProof: payload })), 'INJECTED_CONNECT_TIMEOUT', 120000);
         } else {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
@@ -221,7 +221,9 @@ async function start() {
           report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Выберите установленную версию Tonkeeper. Основная ссылка запускает обычный Tonkeeper, резервная — Pro. Обе используют один запрос TON Proof, без нового QR-кода.');
         }
       } catch (error) {
-        const code = ['RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        const code = ['INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        pendingPayload = null;
+        try { if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); else ui.connector.pauseConnection(); } catch {}
         report('Не удалось начать проверку TON Proof. Код: '+code+'.');
         finishAttempt();
       } finally {
