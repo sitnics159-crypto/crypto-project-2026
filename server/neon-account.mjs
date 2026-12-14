@@ -435,6 +435,10 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     } catch { console.warn('WalletConnect bundle unavailable'); }
   }
   // Versioned public assets share the same explicit allowlist; protected HTML stays unaliased.
+  try {
+    const tonQr = await readFile(new URL('../dist/ton-qr.mjs', import.meta.url));
+    assets.set('/account/wallet/ton-qr.mjs',{body:tonQr,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+  } catch { console.warn('TON QR bundle unavailable'); }
   const walletVersion = 'ton-v4';
   for (const [key, asset] of [...assets]) {
     if ((key.startsWith('/account/wallet/') && key !== '/account/wallet/') || key.startsWith('/account/server/')) {
