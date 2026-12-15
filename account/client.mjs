@@ -86,7 +86,10 @@ async function pollFinance() {
 document.addEventListener('visibilitychange',()=>{ if (!document.hidden) void pollFinance(); });
 setInterval(()=>void pollFinance(),15000);
 
+const manualPanel = document.querySelector('#manual-order-panel');
+const manualStatus = document.querySelector('#manual-order-status');
 function clearProfile() {
+  manualPanel.hidden=true; manualStatus.textContent='';
   clearFinance();
   sessionWallet.hidden = true;
   profile.hidden = true;
@@ -100,6 +103,7 @@ function showProfile(user) {
   profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
   profileEmail.textContent = user.email;
   profile.hidden = false;
+  manualPanel.hidden = document.documentElement.dataset.manualOrders !== 'enabled';
   sessionWallet.hidden = !googleOnly;
 }
 const recoveryEmail = document.querySelector('#recovery-email');
@@ -375,4 +379,16 @@ refreshPlan.addEventListener('click', () => run(refresh));
 window.addEventListener('online', () => {
   if (recoveryPending) run(() => refresh({autoRetry:false}));
 });
+document.querySelectorAll('[data-order-plan]').forEach(button=>button.addEventListener('click',()=>run(async()=>{
+ if(manualPanel.hidden)return;
+ manualStatus.textContent='Оформляем заказ…';
+ try {
+ const plan=button.dataset.orderPlan;
+ const response=await fetch('/api/account/manual-order',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({plan}),signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error();
+ const order=await response.json();
+ if(order.plan!==plan||order.currency!=='USD'||order.amountCents!==({basic:900,pro:2900,business:9900})[plan]||!/^[a-f0-9-]{36}$/.test(order.id)||order.status!=='awaiting_payment_instructions')throw Error();
+ manualStatus.textContent='Заказ '+order.id+' — +(order.amountCents/100).toFixed(2)+'. Ожидайте согласования реквизитов. Оплата пока не произведена.';
+ }catch{manualStatus.textContent='Не удалось оформить заказ. Оплата не произведена.';}
+})));
 run(refresh);
