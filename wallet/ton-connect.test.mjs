@@ -101,3 +101,12 @@ test('desktop explicitly choosing remote still gets a remote link',async()=>{
   const result=await scenario([embedded,external],{mobile:false,remote:true});
   assert.equal(result.calls[0].source.universalLink,external.universalLink);
 });
+
+test('mobile prefers embedded Tonkeeper over a non-embedded injected wallet and refuses stale proof',async()=>{
+  const result=await scenario([{...embedded,appName:'tonkeeper-pro',jsBridgeKey:'tonkeeperPro',embedded:false},embedded,external]);
+  assert.equal(result.calls.length,1);
+  assert.equal(result.calls[0].source.jsBridgeKey,'tonkeeper');
+  result.onWallet({device:{appName:'tonkeeper'},account:{chain:'-239',address:'0:'+'c'.repeat(64)},connectItems:{tonProof:{proof:{payload:'d'.repeat(64),signature:'mock-stale'}}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(result.requests.some(r=>r.path.endsWith('/verify')),false);
+});
