@@ -300,21 +300,24 @@ async function start() {
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
         const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
-        if (!mobile && !useLink.checked) {
-          // Prefer the installed extension unless the owner explicitly selects the remote bridge.
-          const keeper = wallets.find(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) && wallet.injected === true && typeof wallet.jsBridgeKey === 'string');
-          if (!keeper) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
-          report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
-          // The SDK injected connect is event-driven; resume before starting a new attempt.
+        // In Tonkeeper's own mobile browser, use its injected JS bridge rather
+        // than opening Tonkeeper again via a remote link. Desktop users can
+        // still explicitly select the existing remote handoff.
+        const injectedKeepers = wallets.filter(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
+          wallet.injected === true && typeof wallet.jsBridgeKey === 'string' && wallet.jsBridgeKey.length > 0);
+        const embeddedKeeper = injectedKeepers.find(wallet => wallet.embedded === true);
+        const keeper = mobile ? (embeddedKeeper || injectedKeepers[0]) : (!useLink.checked ? injectedKeepers[0] : undefined);
+        if (keeper) {
+          diagnostic(mobile ? 'mobile_injected_connect' : 'desktop_injected_connect');
+          report(mobile ? 'Подтвердите TON Proof прямо во встроенном браузере Tonkeeper.' : 'Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
+          // The SDK injected connect is event-driven; resume before the request.
           ui.connector.unPauseConnection();
-          // Use the SDK's supported UI flow instead of manually driving its internal connector.
-          // Only an installed, injected Tonkeeper is eligible for this desktop flow.
-          // The single-wallet modal can select the remote QR transport even when
-          // the extension is installed. Explicitly select the injected bridge.
           ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload});
           void verifyProof(ui.connector.wallet);
           return;
         }
+        if (!mobile && !useLink.checked) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
+        diagnostic('remote_connect');
         {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
