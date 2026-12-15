@@ -35,6 +35,7 @@ BEGIN
    RAISE EXCEPTION 'Order already settled';
  END IF;
  t:=clock_timestamp();
+ IF p_channel IS NULL OR p_channel NOT IN ('bank_transfer','licensed_payment_provider') OR p_reference IS DISTINCT FROM trim(p_reference) THEN RAISE EXCEPTION 'Invalid channel or reference'; END IF;
  IF p_amount IS DISTINCT FROM o.amount_cents OR p_paid_at IS NULL OR p_paid_at<o.created_at OR p_paid_at>least(o.expires_at,t) OR p_reference IS NULL OR length(trim(p_reference)) NOT BETWEEN 1 AND 200 THEN RAISE EXCEPTION 'Invalid payment evidence'; END IF;
  PERFORM 1 FROM commercial.users WHERE id=o.user_id FOR UPDATE;
  IF EXISTS(SELECT 1 FROM commercial.subscriptions WHERE user_id=o.user_id AND status='active') THEN RAISE EXCEPTION 'Existing active subscription requires review'; END IF;
