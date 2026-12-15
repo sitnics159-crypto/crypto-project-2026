@@ -146,3 +146,25 @@ test('failed cancellation keeps the recovered request locked and permits retry',
   assert.match(result.status.textContent,/не подтвердил отмену/);
   assert.equal(result.calls.length,0);
 });
+
+test('embedded Tonkeeper proof with noncanonical device appName still reaches cryptographic verification', async()=>{
+  const result = await scenario([external, embedded]);
+  result.onWallet({device:{appName:'Tonkeeper'},account:{chain:'-239',address:'0:'+'c'.repeat(64)},connectItems:{tonProof:{proof:{payload,signature:'mock-signature'}}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  const verify = result.requests.find(r=>r.path.endsWith('/verify'));
+  assert.ok(verify, 'unsigned SDK appName metadata must not block a matching proof');
+  assert.equal(JSON.parse(verify.options.body).proof.payload,payload);
+});
+
+test('missing device appName cannot bypass nonce matching or mainnet checks', async()=>{
+  const result = await scenario([embedded]);
+  const account = {chain:'-239',address:'0:'+'c'.repeat(64)};
+  result.onWallet({account,connectItems:{tonProof:{proof:{payload:'d'.repeat(64),signature:'mock-stale'}}}});
+  result.onWallet({account:{...account,chain:'-3'},connectItems:{tonProof:{proof:{payload,signature:'mock-testnet'}}}});
+  result.onWallet({account,connectItems:{}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(result.requests.some(r=>r.path.endsWith('/verify')),false);
+  result.onWallet({account,connectItems:{tonProof:{proof:{payload,signature:'mock-signature'}}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(result.requests.filter(r=>r.path.endsWith('/verify')).length,1);
+});
