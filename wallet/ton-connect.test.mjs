@@ -199,3 +199,17 @@ test('ordinary mobile browser offers native wallet link before HTTPS fallback',a
   assert.match(links[0].href,/^tonkeeper-tc:\/\//);
   assert.match(links[1].href,/^https:\/\/app\.tonkeeper\.com\/ton-connect/);
 });
+
+test('successful registered TON signature disables repeated signing and survives disconnect events',async()=>{
+ const r=await scenario([embedded]);
+ const address='0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
+ r.onWallet({account:{chain:'-239',address},connectItems:{tonProof:{proof:{payload,signature:'mock-signature'}}}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(r.button.disabled,true);
+ assert.equal(r.button.hidden,true);
+ assert.match(r.status.textContent,/Повторная подпись не требуется/);
+ r.onWallet(null);
+ await r.button.handlers.click();
+ assert.match(r.status.textContent,/Владение TON подтверждено/);
+ assert.equal(r.requests.filter(x=>x.path.endsWith('/challenge')).length,1);
+});
