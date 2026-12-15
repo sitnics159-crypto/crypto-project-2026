@@ -154,12 +154,12 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
  const sync=document.createElement('p');sync.setAttribute('aria-live','polite');
  message.after(sync);
- let refreshingOwnership=false;
+ let refreshingOwnership=false, lastOwnershipShown=false;
  const refreshOwnership=async()=>{
   if(refreshingOwnership)return;
   refreshingOwnership=true;
   try{
-   const response=await fetch('/api/account/finance',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+   const response=await fetch('/api/account/wallet/ownership',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
@@ -172,8 +172,9 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
     const row=rows.find(entry=>entry.network===network);
     indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
    }
+   lastOwnershipShown=true;
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';document.querySelectorAll('[data-shared-ownership]').forEach(node=>{node.textContent='Единый реестр временно недоступен; актуальный статус неизвестен.';});}
+  }catch{sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
   finally{refreshingOwnership=false;}
  };
  void refreshOwnership();
