@@ -20,7 +20,7 @@ class Element {
   insertAdjacentElement() {}
   remove() { this.parentElement.children = this.parentElement.children.filter(node => node !== this); }
 }
-async function scenario(wallets, { mobile = true, remote = false, recover = false, cancelStatus = 200 } = {}) {
+async function scenario(wallets, { mobile = true, remote = false, recover = false, cancelStatus = 200, liveBridge = false, failRegistry = false, keeperUA = false } = {}) {
   const mount = new Element('div'), status = new Element('p');
   status.parentElement = new Element('div');
   const calls = [], requests = [], storage = new Map();
@@ -47,14 +47,14 @@ async function scenario(wallets, { mobile = true, remote = false, recover = fals
     constructor() { this.connector = connector; this.connectionRestored = Promise.resolve(); this.connected = false; }
     setConnectionNetwork(network) { assert.equal(network, '-239'); }
     setConnectRequestParameters() {}
-    async getWallets() { return wallets; }
+    async getWallets() { if (failRegistry) throw Error('registry unavailable'); return wallets; }
     async disconnect() {}
   }
   const json = data => ({ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=>data});
   const context = vm.createContext({
     document: {getElementById: id => id==='ton-connect' ? mount : status, createElement: tag => new Element(tag), createTextNode: text => text, addEventListener() {}},
-    window: {TON_CONNECT_UI:{TonConnectUI:UI},addEventListener(){},dispatchEvent(){}},
-    navigator: {userAgent: mobile?'Android':'Desktop'}, location:{origin},
+    window: {TON_CONNECT_UI:{TonConnectUI:UI},...(liveBridge?{tonkeeper:{tonconnect:{connect(){}}}}:{}),addEventListener(){},dispatchEvent(){}},
+    navigator: {userAgent: keeperUA?'Android Tonkeeper':mobile?'Android':'Desktop'}, location:{origin},
     sessionStorage: {getItem:key=>storage.get(key),setItem:(key,value)=>storage.set(key,value),removeItem:key=>storage.delete(key)},
     fetch: async (path, options) => {
       requests.push({path, options});
@@ -79,7 +79,7 @@ async function scenario(wallets, { mobile = true, remote = false, recover = fals
     assert.equal(button.disabled,false);
     await button.handlers.click();
   }
-  return {calls,requests,connector,onWallet,status,button,cancel,oldPayload};
+  return {calls,requests,connector,onWallet,status,button,cancel,oldPayload,mount,replace:mount.children.find(node=>node.textContent==='Заменить прежний запрос и подписать здесь')};
 }
 
 test('embedded mobile Tonkeeper uses local JS bridge and submits matching proof, not a deep link', async()=>{
@@ -167,4 +167,35 @@ test('missing device appName cannot bypass nonce matching or mainnet checks', as
   result.onWallet({account,connectItems:{tonProof:{proof:{payload,signature:'mock-signature'}}}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(result.requests.filter(r=>r.path.endsWith('/verify')).length,1);
+});
+
+test('live Tonkeeper JS bridge works without the wallet registry and never creates a remote link',async()=>{
+  const r=await scenario([], {liveBridge:true,failRegistry:true});
+  assert.equal(r.calls.length,1);
+  assert.equal(r.calls[0].source.jsBridgeKey,'tonkeeper');
+  assert.equal(r.calls[0].params.tonProof,payload);
+  assert.equal(r.requests.some(x=>x.path.endsWith('/handoff')&&x.options?.method==='POST'),false);
+});
+test('mobile Tonkeeper replaces recovered remote link in one action and requests local proof',async()=>{
+  const r=await scenario([], {liveBridge:true,recover:true,failRegistry:true});
+  assert.equal(r.mount.children.find(n=>n.tagName==='a').hidden,true);
+  assert.equal(r.replace.hidden,false);
+  await r.replace.handlers.click();
+  assert.equal(r.calls.length,1);
+  assert.equal(r.calls[0].source.jsBridgeKey,'tonkeeper');
+  assert.equal(r.requests.filter(x=>x.path.endsWith('/challenge')).length,1);
+  const cancelled=r.requests.find(x=>x.path.endsWith('/handoff')&&x.options?.method==='POST');
+  assert.deepEqual(JSON.parse(cancelled.options.body),{cancel:true,payload:r.oldPayload});
+});
+test('identified Tonkeeper webview without bridge does not relaunch itself',async()=>{
+  const r=await scenario([external], {keeperUA:true});
+  assert.equal(r.calls.length,0);
+  assert.match(r.status.textContent,/Повторное открытие приложения заблокировано/);
+});
+test('ordinary mobile browser offers native wallet link before HTTPS fallback',async()=>{
+  const r=await scenario([external]);
+  const links=r.mount.children.filter(n=>n.tagName==='a'&&!n.hidden);
+  assert.equal(links.length,2);
+  assert.match(links[0].href,/^tonkeeper-tc:\/\//);
+  assert.match(links[1].href,/^https:\/\/app\.tonkeeper\.com\/ton-connect/);
 });
