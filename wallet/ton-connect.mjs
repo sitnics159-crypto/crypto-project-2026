@@ -5,6 +5,7 @@ const manifestUrl = origin + '/tonconnect-manifest.json';
 const expectedNetwork = '-239';
 let ui;
 let verifying = false;
+let cancelling = false;
 let verifiedAddress = '';
 let pendingPayload = null;
 let pendingExpiry = 0;
@@ -68,7 +69,7 @@ async function issueChallenge() {
   return result.payload;
 }
 async function verifyProof(wallet) {
-  if (verifying || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
+  if (verifying || cancelling || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
   if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
     report('Для подтверждения используйте только Tonkeeper.');
     return;
@@ -189,7 +190,7 @@ async function start() {
     // A background tab may miss the SDK status event. Re-read the SDK's authenticated
     // wallet state on return; verifyProof still checks the exact pending nonce.
     const recoverPendingProof = () => {
-      if (!pendingPayload || verifying) return;
+      if (!pendingPayload || verifying || preparing) return;
       if (pendingExpiry && pendingExpiry <= Date.now()) {
         if (preparing) return;
         preparing = true;
@@ -202,7 +203,7 @@ async function start() {
             const response = await fetch('/api/account/ton/handoff', {
               method: 'POST', credentials: 'same-origin', cache: 'no-store',
               headers: {'content-type':'application/json'},
-              body: JSON.stringify({cancel:true}), signal: AbortSignal.timeout(5000)
+              body: JSON.stringify({cancel:true,payload:expiredPayload}), signal: AbortSignal.timeout(5000)
             });
             diagnostic('expiry_cancel_http_' + response.status);
           } catch { diagnostic('expiry_cancel_failed'); }
@@ -250,24 +251,35 @@ async function start() {
       button.disabled = false;
       useLink.disabled = false;
       cancel.hidden = true;
+      remote.hidden = true;
+      remote.removeAttribute('href');
+      remoteExpiry = 0;
       for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport) node.remove();
       ui.setConnectRequestParameters(null);
     };
     cancel.addEventListener('click', async () => {
-      if (!busy || preparing || verifying) return;
+      if (!busy || preparing || verifying || !pendingPayload) return;
+      const cancellingPayload = pendingPayload;
+      cancelling = true;
+      preparing = true;
       cancel.disabled = true;
-      clearPending();
-      pendingPayload = null;
       try {
-        await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true}),signal:AbortSignal.timeout(5000)}).catch(()=>{});
-        if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
-        else ui.connector.pauseConnection();
+        const response = await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true,payload:cancellingPayload}),signal:AbortSignal.timeout(5000)});
+        if (!response.ok && response.status !== 409) throw Error('CANCEL_HTTP');
+        try {
+          if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
+          else ui.connector.pauseConnection();
+        } catch { diagnostic('cancel_disconnect_failed'); }
         finishAttempt();
-        report('Запрос отменён. Можно начать новую попытку.');
+        report(response.ok ? 'Запрос отменён. Можно начать новую попытку.' : 'Прежний запрос уже недействителен. Проверяем наличие нового запроса.');
       } catch {
-        finishAttempt();
-        report('Локальный запрос отменён. Код: DISCONNECT_FAILED.');
-      } finally { cancel.disabled = false; }
+        report('Сервер не подтвердил отмену. Повторите отмену запроса.');
+      } finally {
+        cancelling = false;
+        preparing = false;
+        cancel.disabled = false;
+        if (!busy) void refreshRemote();
+      }
     });
     button.addEventListener('click', async () => {
       if (busy || verifying || refreshingRemote || (!remote.hidden && remoteExpiry>Date.now())) return;
@@ -404,15 +416,17 @@ async function start() {
         if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
-        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=true;
         const request=JSON.parse(link.searchParams.get('r')||'null');
         const nonce=request?.items?.find(item=>item.name==='ton_proof')?.payload;
-        if(/^[0-9a-f]{64}$/.test(nonce??'')&&request.manifestUrl===manifestUrl){
-          pendingPayload=nonce;
-          savePending(nonce,data.expiresAt);
-          report('Найден действующий запрос TON Proof в авторизованном кабинете. Не создавайте новый запрос; вернитесь в исходную вкладку для получения ответа кошелька.');
-          recoverPendingProof();
-        }
+        if(!/^[0-9a-f]{64}$/.test(nonce??'')||request.manifestUrl!==manifestUrl)throw Error('invalid handoff request');
+        // The owner may cancel a recovered handoff on this device, even
+        // if it was created in a different independently authenticated session.
+        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;
+        busy=true;button.disabled=true;useLink.disabled=true;cancel.hidden=false;
+        pendingPayload=nonce;
+        savePending(nonce,data.expiresAt);
+        report('Найден действующий запрос TON Proof. Вернитесь в исходную вкладку или отмените прежний запрос, чтобы подписать на этом устройстве.');
+        recoverPendingProof();
       }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;if(!busy&&!preparing)button.disabled=false;}
       finally{refreshingRemote=false;}
     }

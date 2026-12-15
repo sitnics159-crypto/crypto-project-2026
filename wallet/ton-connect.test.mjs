@@ -20,11 +20,16 @@ class Element {
   insertAdjacentElement() {}
   remove() { this.parentElement.children = this.parentElement.children.filter(node => node !== this); }
 }
-async function scenario(wallets, { mobile = true, remote = false } = {}) {
+async function scenario(wallets, { mobile = true, remote = false, recover = false, cancelStatus = 200 } = {}) {
   const mount = new Element('div'), status = new Element('p');
   status.parentElement = new Element('div');
   const calls = [], requests = [], storage = new Map();
   let onWallet;
+  let activeHandoff = recover;
+  const oldPayload = 'e'.repeat(64);
+  const oldLink = new URL(external.universalLink);
+  oldLink.searchParams.set('id','f'.repeat(64));
+  oldLink.searchParams.set('r',JSON.stringify({manifestUrl:origin+'/tonconnect-manifest.json',items:[{name:'ton_addr',network:'-239'},{name:'ton_proof',payload:oldPayload}]}));
   const connector = {
     wallet: null,
     onStatusChange(callback) { onWallet = callback; },
@@ -56,7 +61,11 @@ async function scenario(wallets, { mobile = true, remote = false } = {}) {
       if(path.endsWith('manifest.json')) return json({url:origin,name:'Crypto Project 2026',iconUrl:'https://example.com/icon.png'});
       if(path.endsWith('/challenge')) return json({payload,expiresAt:Math.floor(Date.now()/1000)+300});
       if(path.endsWith('/verify')) return json({verified:true,scope:'signature_only',financialActivation:false,persisted:true});
-      return json(options?.method==='POST'?{ok:true}:{link:null});
+      if(path.endsWith('/handoff') && options?.method==='POST' && JSON.parse(options.body).cancel) {
+        if(cancelStatus===200) activeHandoff=false;
+        return {...json({ok:cancelStatus===200}),ok:cancelStatus===200,status:cancelStatus};
+      }
+      return json(options?.method==='POST'?{ok:true}:activeHandoff?{link:oldLink.href,expiresAt:Date.now()+300000}:{link:null});
     },
     URL, AbortSignal, Event, setTimeout, clearTimeout, setInterval(){}, console:{info(){}}
   });
@@ -65,9 +74,12 @@ async function scenario(wallets, { mobile = true, remote = false } = {}) {
   await new Promise(resolve=>setImmediate(resolve));
   const button = mount.children.find(node=>node.tagName==='button');
   if(remote) mount.children[0].children[0].checked = true;
-  assert.equal(button.disabled,false);
-  await button.handlers.click();
-  return {calls,requests,connector,onWallet,status};
+  const cancel = mount.children.find(node=>node.textContent==='Отменить запрос TON Proof');
+  if(!recover) {
+    assert.equal(button.disabled,false);
+    await button.handlers.click();
+  }
+  return {calls,requests,connector,onWallet,status,button,cancel,oldPayload};
 }
 
 test('embedded mobile Tonkeeper uses local JS bridge and submits matching proof, not a deep link', async()=>{
@@ -109,4 +121,28 @@ test('mobile prefers embedded Tonkeeper over a non-embedded injected wallet and 
   result.onWallet({device:{appName:'tonkeeper'},account:{chain:'-239',address:'0:'+'c'.repeat(64)},connectItems:{tonProof:{proof:{payload:'d'.repeat(64),signature:'mock-stale'}}}});
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(result.requests.some(r=>r.path.endsWith('/verify')),false);
+});
+
+test('recovered remote handoff can be cancelled before starting a fresh embedded signature',async()=>{
+  const result=await scenario([external,embedded],{recover:true});
+  assert.equal(result.button.disabled,true);
+  assert.equal(result.cancel.hidden,false);
+  await result.cancel.handlers.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  const cancellation=result.requests.find(r=>r.path.endsWith('/handoff')&&r.options?.method==='POST');
+  assert.deepEqual(JSON.parse(cancellation.options.body),{cancel:true,payload:result.oldPayload});
+  assert.equal(result.button.disabled,false);
+  await result.button.handlers.click();
+  assert.equal(result.calls.length,1);
+  assert.equal(result.calls[0].source.jsBridgeKey,'tonkeeper');
+});
+
+test('failed cancellation keeps the recovered request locked and permits retry',async()=>{
+  const result=await scenario([embedded],{recover:true,cancelStatus:503});
+  await result.cancel.handlers.click();
+  assert.equal(result.button.disabled,true);
+  assert.equal(result.cancel.hidden,false);
+  assert.equal(result.cancel.disabled,false);
+  assert.match(result.status.textContent,/не подтвердил отмену/);
+  assert.equal(result.calls.length,0);
 });

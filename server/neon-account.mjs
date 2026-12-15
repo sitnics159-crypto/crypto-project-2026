@@ -210,8 +210,20 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         const input=await readBoundedJson(request,8192);
         if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
         if (isTonHandoff) {
-          if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.session !== data.session.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
-          if (Object.keys(input).length===1 && input.cancel===true) {tonChallenge.cancel?.(data.session.id);tonHandoff=null;return json(200,{ok:true});}
+          if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
+          if (input.cancel===true) {
+            const sameSession=tonHandoff.session===data.session.id;
+            const exactNonce=Object.keys(input).length===2 && typeof input.payload==='string' && input.payload===tonHandoff.payload;
+            const legacyCancel=sameSession && Object.keys(input).length===1;
+            // Only the authenticated owner can revoke their specific published
+            // handoff across sessions. Publishing and signing remain restricted.
+            if (!(legacyCancel || (exactNonce && (sameSession || tonHandoff.link)))) return json(409,{error:'no_active_challenge'});
+            tonChallenge.cancel(tonHandoff.session);
+            tonHandoff=null;
+            console.info(JSON.stringify({event:'ton_proof',stage:'handoff_cancelled'}));
+            return json(200,{ok:true});
+          }
+          if (tonHandoff.session !== data.session.id) return json(409,{error:'no_active_challenge'});
           try {
             if(Object.keys(input).length!==1 || typeof input.link!=='string' || input.link.length>4096)throw Error('invalid');
             const link=new URL(input.link);
