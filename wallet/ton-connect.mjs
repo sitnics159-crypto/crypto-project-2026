@@ -70,10 +70,12 @@ async function issueChallenge() {
 }
 async function verifyProof(wallet) {
   if (verifying || cancelling || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
-  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
-    report('Для подтверждения используйте только Tonkeeper.');
-    return;
-  }
+  // The Tonkeeper transport is selected by the connection flow. The wallet's
+  // self-reported device.appName is advisory metadata, not authenticated identity.
+  // Older embedded clients may omit it or report a different name. Do not block
+  // a nonce-bound proof on that basis: the server verifies the actual signature,
+  // trusted public key, address and network before recording ownership.
+  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) diagnostic('wallet_name_noncanonical');
   if (wallet.account?.chain !== expectedNetwork) {
     report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
     return;
