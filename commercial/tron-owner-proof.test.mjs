@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTronSessionChallenge} from './tron-owner-proof.mjs';
+import {ethereumKeccak256,recoverAddress} from './ethereum-owner-proof.mjs';
+import {OWNER} from '../wallet/tron-preview.mjs';
+test('known synthetic secp256k1 key verifies with TRON TIP-191 prefix, not Ethereum',()=>{
+ const N=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+ const r=0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
+ const message='Crypto Project 2026 synthetic TRON test';
+ // Fixed public test-only private scalar and nonce = 1. Never a real wallet.
+ const digest=BigInt(ethereumKeccak256('\x19TRON Signed Message:\n'+Buffer.byteLength(message)+message));
+ let s=(digest+r)%N,v=27;if(s>N/2n){s=N-s;v=28;}
+ const sig='0x'+r.toString(16).padStart(64,'0')+s.toString(16).padStart(64,'0')+v.toString(16);
+ assert.equal(recoverAddress(message,sig,'TRON'),'0x7e5f4552091a69125d5dfcb7b8c2659029395bdf');
+ assert.notEqual(recoverAddress(message,sig,'Ethereum'),'0x7e5f4552091a69125d5dfcb7b8c2659029395bdf');
+});
+test('TRON challenge is address-bound, session-bound and expires',()=>{
+ let now=1000;const c=createTronSessionChallenge({clock:()=>now});
+ const fresh=c.issue('owner-a',OWNER);assert.equal(fresh.expiresAt,1300);
+ assert.match(fresh.message,/Network: TRON Mainnet/);
+ assert.throws(()=>c.issue('owner-a','wrong'));
+ assert.equal(c.verify('owner-b',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
+ assert.equal(c.verify('owner-a',{address:'wrong',signature:'0x'+'00'.repeat(65)}),false);
+ now=1301;assert.equal(c.verify('owner-a',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
+});
