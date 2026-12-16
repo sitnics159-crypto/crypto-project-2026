@@ -22,8 +22,19 @@ try {
  const tronButton=page.locator('#connect-tron');
  const tronStatus=page.locator('#tron-owner-status');
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
+ // Exercise the new mobile path with a mocked SDK bundle, not a real wallet/session.
+ await page.route('**/wallet/okx-mobile-bundle.mjs',route=>route.fulfill({contentType:'application/javascript',body:`export async function connectOkxMobile(onLink){onLink('https://web3.okx.com/ul/connect?topic=synthetic');await new Promise(resolve=>{window.__finishOkxMobile=resolve;});return 'TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';}`}));
  await tronButton.click();
- assert.match(await tronStatus.textContent(),/не обнаружен.*жёлтую ссылку/);
+ const mobileLink=page.locator('#okx-mobile-request');
+ await mobileLink.waitFor({state:'visible'});
+ assert.equal(await mobileLink.getAttribute('href'),'https://web3.okx.com/ul/connect?topic=synthetic');
+ assert.match(await tronStatus.textContent(),/Запрос готов/);
+ assert.equal(await tronButton.isDisabled(),true);
+ await page.evaluate(()=>window.__finishOkxMobile());
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('OKX вернул указанный адрес'));
+ assert.equal(await mobileLink.isVisible(),false);
+ await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
+
  // Only the real injected OKX provider can return the owner-selected address.
  const address='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
  await page.evaluate(address=>{
