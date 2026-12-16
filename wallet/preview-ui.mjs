@@ -172,6 +172,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
     const row=rows.find(entry=>entry.network===network);
     indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
    }
+   const confirmedEthereum=rows.find(entry=>entry.network==='ethereum');
+   if(confirmedEthereum)message.textContent='Владение Ethereum подтверждено и сохранено в едином реестре: '+confirmedEthereum.address+'. Повторная подпись не требуется.';
    lastOwnershipShown=true;
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
   }catch{sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
