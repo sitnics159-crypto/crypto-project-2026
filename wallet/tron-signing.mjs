@@ -83,3 +83,15 @@ export function readableError(error){
  if(error?.code===4001||error==='Confirmation declined by user')return 'Подпись отклонена владельцем.';
  return error instanceof Error?error.message:'Подпись не подтверждена.';
 }
+
+// Connection-only OKX path. The new owner-supplied address is not a registry configuration.
+export const OKX_TRON_CONNECT_ADDRESS='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
+export async function connectOkxTron(root){
+ const provider=root.okxwallet?.tronLink;
+ if(typeof provider?.request!=='function')throw Error('OKX Wallet не обнаружен. Откройте публичную страницу в DApp-браузере OKX или браузере с расширением OKX Wallet.');
+ try{await provider.request({method:'tron_requestAccounts'});}
+ catch(error){if(isDeclined(error))throw Error('Подключение TRON отклонено в OKX Wallet.');throw Error('OKX Wallet не подтвердил подключение.');}
+ const address=provider.tronWeb?.defaultAddress?.base58;
+ if(address!==OKX_TRON_CONNECT_ADDRESS)throw Error('OKX не предоставил указанный адрес TRON. Выберите его в кошельке и повторите подключение.');
+ return address;
+}
