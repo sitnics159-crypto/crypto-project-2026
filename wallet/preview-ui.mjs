@@ -126,7 +126,7 @@ byId('load-ton').addEventListener('click',async()=>{
 });
 
 // Owner-designated public Ethereum address; not proof of control or payment authority.
-if(location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/'){
+if(location.origin==='https://crypto-project-2026.onrender.com' &&  /^\/account\/wallet\/?$/.test(location.pathname)){
  byId('network').value='ethereum';
  byId('address').value='0x61a53b4908a5651e903ca8dc154bc615e821bcf3';
  byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
@@ -275,7 +275,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  button.addEventListener('click',async()=>{
   if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
   try{
-   const wallets=await discoverEthereumWallets();
+   let discoveryTimer;
+   const wallets=await Promise.race([discoverEthereumWallets(),new Promise((_,reject)=>{discoveryTimer=setTimeout(()=>reject(Error('Wallet discovery timeout')),3000);})]).finally(()=>clearTimeout(discoveryTimer));
    if(!wallets.length){message.textContent='Совместимый кошелёк не найден. Откройте защищённую страницу в браузере с установленным Ethereum-кошельком (не MetaMask). Используйте WalletConnect с ручным вводом ссылки.';return;}
    message.textContent='Выберите кошелёк, содержащий указанный адрес проекта.';
    for(const wallet of wallets){
