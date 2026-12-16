@@ -473,7 +473,15 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   }
   if (isProductionOrigin) {
     try {
-      const {installProductionIdentity}=await import('./production-identity-startup.mjs');
+      const {installProductionIdentity,probeProductionIdentity}=await import('./production-identity-startup.mjs');
+      if (env.COMMERCIAL_MANUAL_ORDER_PROBE_ENABLED==='true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED!=='true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED!=='true' && env.COMMERCIAL_MANUAL_ORDERS_ENABLED!=='true') {
+        try {
+          const ready=await probeProductionIdentity(env,auth.href,database);
+          console.info(JSON.stringify({event:'production_identity_connection_probe',ready}));
+        } catch {
+          console.warn(JSON.stringify({event:'production_identity_connection_probe',ready:false}));
+        }
+      }
       productionBind=await installProductionIdentity(env,server,auth.href,database);
     } catch {
       console.warn('Production identity startup: blocked');

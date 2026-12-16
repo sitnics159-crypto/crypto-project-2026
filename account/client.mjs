@@ -4,6 +4,7 @@ const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
 const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
 const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
+const manualOrdersEnabled = document.documentElement.dataset.manualOrders === 'enabled';
 const credentials = document.querySelector('#credentials');
 const verification = document.querySelector('#verification');
 const signup = document.querySelector('#signup');
@@ -103,7 +104,7 @@ function showProfile(user) {
   profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
   profileEmail.textContent = user.email;
   profile.hidden = false;
-  manualPanel.hidden = document.documentElement.dataset.manualOrders !== 'enabled';
+  manualPanel.hidden = !manualOrdersEnabled;
   sessionWallet.hidden = !googleOnly;
 }
 const recoveryEmail = document.querySelector('#recovery-email');
@@ -216,7 +217,8 @@ async function refresh({autoRetry = true} = {}) {
   showProfile(session.data.user);
   await refreshFinance();
   await refreshEntitlements();
-  status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + ' (тестовый режим).';
+  status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + (manualOrdersEnabled ? '.' : ' (тестовый режим).');
+  if (manualOrdersEnabled) paymentMode.textContent = 'Заказ подписки доступен. Автоматическая оплата отключена.';
   refreshPlan.hidden = false;
   if (result.plan === 'free' && result.testCheckout === true) {
     checkout.hidden = false;
