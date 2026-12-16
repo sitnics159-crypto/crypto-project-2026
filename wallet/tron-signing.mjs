@@ -23,10 +23,13 @@ export function readMobileChallenge(hash,now){
  challengeExpiry(message,now);
  return message;
 }
+export function hasTronSignatureFormat(value){
+ return typeof value==='string'&&/^(?:0x)?[0-9a-fA-F]{130}$/.test(value.trim());
+}
 export function normalizeSignature(value){
  if(typeof value!=='string')throw Error('Некорректная цифровая подпись.');
  const signature=value.trim();
- if(!/^(?:0x)?[0-9a-fA-F]{130}$/.test(signature))throw Error('Некорректная цифровая подпись.');
+ if(!hasTronSignatureFormat(signature))throw Error('Некорректная цифровая подпись.');
  return signature.startsWith('0x')?signature:'0x'+signature;
 }
 export async function authorizedTronWeb(root){
