@@ -276,7 +276,11 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
   try{
    const wallets=await discoverEthereumWallets();
-   if(!wallets.length){message.textContent='Совместимый кошелёк не найден. Откройте защищённую страницу в браузере с установленным Ethereum-кошельком (не MetaMask). Используйте WalletConnect с ручным вводом ссылки.';return;}
+   if(mobileDevice||!wallets.length){
+    const trust=document.createElement('button');trust.type='button';trust.textContent='Trust Wallet — подключить через WalletConnect';
+    trust.addEventListener('click',()=>{if(!button.disabled&&!attempt)external.click();});choices.append(trust);
+   }
+   if(!wallets.length){message.textContent='Выберите Trust Wallet через WalletConnect. Расширение браузера не требуется.';choices.firstElementChild?.focus();return;}
    message.textContent='Выберите кошелёк, содержащий указанный адрес проекта.';
    for(const wallet of wallets){
     const option=document.createElement('button');option.type='button';option.textContent=wallet.name;
