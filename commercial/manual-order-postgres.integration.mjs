@@ -121,6 +121,84 @@ try {
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,1);
   console.log('PASS: fixture-only settlement upgrades Free atomically after verified evidence input; duplicate reference rolls back; dedicated workers denied.');
   console.log('PASS: verified session fixture -> dedicated identity and order logins -> HTTP handler -> real PostgreSQL pending order; concurrent retry idempotent, Free subscription unchanged by order; paid subscription guard; no payment.');
+  // Finance ledger fixture mirrors the production receipt fields and constraints.
+  // Only the disposable localhost database above is used, never the real ledger.
+  await admin.query(`
+    CREATE SCHEMA owner_finance;
+    CREATE TABLE owner_finance.receipts(
+      receipt_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+      channel text NOT NULL, external_id text NOT NULL, currency text NOT NULL,
+      amount_atomic numeric NOT NULL CHECK(amount_atomic>0), decimals smallint NOT NULL,
+      recipient text NOT NULL CHECK(length(recipient) BETWEEN 4 AND 160),
+      received_at timestamptz NOT NULL, verified_at timestamptz NOT NULL DEFAULT now(),
+      evidence_ref text NOT NULL CHECK(length(evidence_ref) BETWEEN 8 AND 500),
+      purpose text NOT NULL DEFAULT 'unclassified' CHECK(purpose IN ('unclassified','revenue','investment','sponsorship')),
+      UNIQUE(channel,external_id),
+      CHECK(length(external_id) BETWEEN 8 AND 160 AND external_id=trim(external_id)),
+      CHECK(verified_at>=received_at),
+      CONSTRAINT receipts_channel_check CHECK(channel IN ('paynet_bank','ethereum','ton')),
+      CONSTRAINT receipts_check1 CHECK(
+        (channel='paynet_bank' AND currency IN ('MDL','EUR','GBP') AND decimals=2)
+        OR (channel='ethereum' AND currency='ETH' AND decimals=18 AND external_id ~ '^0x[0-9a-f]{64}
+  await Promise.all([worker?.end(),identity?.end()]);
+  await admin.end();
+}
+ AND recipient ~ '^0x[0-9a-f]{40}
+  await Promise.all([worker?.end(),identity?.end()]);
+  await admin.end();
+}
+)
+        OR (channel='ton' AND currency='USDT' AND decimals=6 AND external_id ~ '^[0-9a-f]{64}
+  await Promise.all([worker?.end(),identity?.end()]);
+  await admin.end();
+}
+ AND recipient ~ '^0:[0-9a-f]{64}
+  await Promise.all([worker?.end(),identity?.end()]);
+  await admin.end();
+}
+))
+    );
+  `);
+  const migration=await readFile(new URL('manual-usd-ledger-atomic-v2.sql',import.meta.url),'utf8');
+  // Refuse migration if existing settlements have not been reconciled.
+  await assert.rejects(admin.query(migration),/Existing manual settlements/);
+  await admin.query('ROLLBACK');
+  // Reset legacy fabricated settlement in this fixture only.
+  await admin.query('DELETE FROM commercial.manual_settlements');
+  await admin.query("DELETE FROM commercial.subscriptions WHERE user_id=$1 AND plan_id='pro'",[uid]);
+  await admin.query("UPDATE commercial.subscriptions SET status='active' WHERE user_id=$1 AND plan_id='free'",[uid]);
+  await admin.query(migration);
+  const settleLedger='SELECT commercial.settle_manual_order($1,$2,$3,$4,$5,$6,$7) AS sid';
+  const ledgerEvidence=[...evidence,'fixture-merchant','fixture-evidence-doc-1'];
+  const counts=async()=> (await admin.query('SELECT (SELECT count(*)::int FROM owner_finance.receipts) AS receipts,(SELECT count(*)::int FROM commercial.manual_settlements) AS settlements')).rows[0];
+  assert.deepEqual(await counts(),{receipts:0,settlements:0});
+  await assert.rejects(admin.query(settleLedger,ledgerEvidence),/Live payment not approved/);
+  await assert.rejects(admin.query(settleSql,evidence),/Legacy settlement disabled/);
+  await assert.rejects(worker.query(settleLedger,ledgerEvidence),{code:'42501'});
+  await assert.rejects(identity.query(settleLedger,ledgerEvidence),{code:'42501'});
+  await assert.rejects(worker.query('UPDATE commercial.manual_orders SET live_payment_approved=true'),{code:'42501'});
+  await admin.query('UPDATE commercial.manual_orders SET live_payment_approved=true WHERE id=$1',[one.id]);
+  await assert.rejects(admin.query(settleLedger,[...ledgerEvidence.slice(0,6),'']),/Invalid verified payment evidence/);
+  await assert.rejects(admin.query(settleLedger,[...ledgerEvidence.slice(0,3),1,...ledgerEvidence.slice(4)]),/Invalid verified payment evidence/);
+  assert.deepEqual(await counts(),{receipts:0,settlements:0});
+  // Force a late error AFTER receipt and subscription writes. All changes must roll back.
+  await admin.query("CREATE FUNCTION commercial.fixture_fail_settlement() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture late failure'; END $; CREATE TRIGGER fixture_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_fail_settlement()");
+  await assert.rejects(admin.query(settleLedger,ledgerEvidence),/fixture late failure/);
+  assert.deepEqual(await counts(),{receipts:0,settlements:0});
+  assert.deepEqual((await admin.query("SELECT plan_id,status FROM commercial.subscriptions WHERE user_id=$1",[uid])).rows,[{plan_id:'free',status:'active'}]);
+  await admin.query('DROP TRIGGER fixture_fail ON commercial.manual_settlements; DROP FUNCTION commercial.fixture_fail_settlement()');
+  const {rows:[live]}=await admin.query(settleLedger,ledgerEvidence);
+  assert.equal((await admin.query(settleLedger,ledgerEvidence)).rows[0].sid,live.sid);
+  assert.deepEqual(await counts(),{receipts:1,settlements:1});
+  const {rows:[joined]}=await admin.query('SELECT r.currency,r.amount_atomic::text AS amount,r.decimals,r.purpose,s.subscription_id FROM owner_finance.receipts r JOIN commercial.manual_settlements s USING(receipt_id) WHERE s.order_id=$1',[one.id]);
+  assert.deepEqual(joined,{currency:'USD',amount:'2900',decimals:2,purpose:'revenue',subscription_id:live.sid});
+  await assert.rejects(admin.query(settleLedger,[...ledgerEvidence.slice(0,6),'different-evidence']),/Order already settled/);
+  await admin.query('UPDATE commercial.manual_orders SET live_payment_approved=true WHERE id=$1',[secondOrder.id]);
+  await assert.rejects(admin.query(settleLedger,[secondOrder.id,'bank_transfer',evidence[2],2900,secondPayment.paid_at,'fixture-merchant','fixture-evidence-doc-2']),{code:'23505'});
+  assert.deepEqual(await counts(),{receipts:1,settlements:1});
+  assert.equal((await admin.query("SELECT plan_id FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[secondUid])).rows[0].plan_id,'free');
+  console.log('PASS: ledger receipt + subscription atomic, test orders blocked, duplicate reference and forced late failure roll back, workers denied.');
+
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
   await admin.end();
