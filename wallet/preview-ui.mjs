@@ -298,21 +298,42 @@ const okxTronButton=byId('connect-tron'),okxTronStatus=byId('tron-owner-status')
 if(okxTronButton&&okxTronStatus){
  byId('tron-okx-address').textContent=OKX_TRON_CONNECT_ADDRESS;
  okxTronButton.disabled=false;
- const openOkx=byId('open-okx-tron');
+ const openOkx=byId('open-okx-tron'),mobileLink=byId('okx-mobile-request'),mobileButton=byId('connect-tron-mobile');
+ const injected=()=>typeof window.okxwallet?.tronLink?.request==='function';
+ mobileButton.hidden=!injected();mobileButton.disabled=false;
  okxTronStatus.textContent='Подключение OKX не выполнено. Владение не подтверждено.';
  openOkx?.addEventListener('click',()=>{
-  okxTronStatus.textContent='Открываем OKX Wallet. Если приложение не открылось, скопируйте адрес ниже и откройте его в DApp-браузере OKX.';
+  okxTronStatus.textContent='Резервное открытие OKX Wallet. Если перехода нет, используйте фиолетовую кнопку OKX Connect.';
  });
- okxTronButton.addEventListener('click',async()=>{
+ async function connect(forceMobile=false){
   if(okxTronButton.disabled)return;
-  if(typeof window.okxwallet?.tronLink?.request!=='function'){
-   okxTronStatus.textContent='OKX Wallet не обнаружен в этом браузере. Нажмите жёлтую ссылку «откройте Crypto Project 2026 в OKX Wallet» ниже. Если приложение не откроется, скопируйте адрес в DApp-браузер OKX.';
-   return;
+  okxTronButton.disabled=true;mobileButton.disabled=true;
+  let timer;
+  try{
+   let address;
+   if(!forceMobile&&injected()){
+    mobileButton.hidden=false;
+    okxTronStatus.textContent='Запрашиваем публичный адрес TRON в OKX Wallet…';
+    address=await connectOkxTron(window);
+   }else{
+    okxTronStatus.textContent='Готовим отдельный мобильный запрос OKX Connect без QR…';
+    timer=setTimeout(()=>{
+     okxTronStatus.textContent='OKX ещё не ответил. Если запрос не открылся, обновите страницу и попробуйте заново в Web3 Wallet, а не в разделе биржи.';
+    },90000);
+    const {connectOkxMobile}=await import('./okx-mobile-bundle.mjs');
+    address=await connectOkxMobile(url=>{
+     mobileLink.href=url; mobileLink.hidden=false;
+     okxTronStatus.textContent='Запрос готов. Нажмите ссылку «Открыть запрос подключения в OKX Wallet» и подтвердите подключение.';
+    });
+   }
+   okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';
+  }catch(error){
+   okxTronStatus.textContent='Не удалось подключить OKX. '+(error instanceof Error?error.message:'Проверьте Web3 Wallet и повторите попытку.');
+   if(!forceMobile&&injected())okxTronStatus.textContent+=' Используйте отдельную кнопку OKX Connect ниже.';
+  }finally{
+   clearTimeout(timer);mobileLink.hidden=true;mobileLink.removeAttribute('href');okxTronButton.disabled=false;mobileButton.disabled=false;
   }
-  okxTronButton.disabled=true;
-  okxTronStatus.textContent='Запрашиваем публичный адрес TRON в OKX Wallet…';
-  try{const address=await connectOkxTron(window);okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';}
-  catch(error){okxTronStatus.textContent=error instanceof Error?error.message:'Не удалось подключить OKX Wallet.';}
-  finally{okxTronButton.disabled=false;}
- });
+ }
+ okxTronButton.addEventListener('click',()=>void connect());
+ mobileButton.addEventListener('click',()=>void connect(true));
 }

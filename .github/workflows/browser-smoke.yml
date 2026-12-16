@@ -35,6 +35,7 @@ jobs:
       - name: Install Playwright
         run: |
           npm ci --ignore-scripts
+          npm run build:okx-mobile
           npx playwright install --with-deps chromium
       - name: Start local preview server
         run: |

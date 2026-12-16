@@ -36,3 +36,15 @@ test('OKX direct link is a proper app launch with a fixed public URL, not a self
  assert.deepEqual([...url.searchParams],[['dappUrl',publicPage]]);
  assert.ok(html.includes('id="okx-tron-page-url" type="url" readonly value="'+publicPage+'"'));
 });
+
+test('Pages deploy includes the pinned, generated OKX Connect bundle and verifies it after publishing',()=>{
+ const workflow=read('.github/workflows/static.yml');
+ assert.ok(workflow.includes('npm run build:okx-mobile'));
+ const stage=workflow.split('\n').find(line=>line.trim().startsWith('install -m 644 wallet/index.html '));
+ const verify=workflow.split('\n').find(line=>line.includes('for file in index.html '));
+ assert.ok(stage.split(/\s+/).includes('wallet/okx-mobile-bundle.mjs'));
+ assert.ok(verify.split(/[\s;]+/).includes('wallet/okx-mobile-bundle.mjs'));
+ const pkg=JSON.parse(read('package.json'));
+ assert.equal(pkg.dependencies['@okxconnect/universal-provider'],'1.9.1');
+ assert.match(read('wallet/preview-ui.mjs'),/import\('\.\/okx-mobile-bundle\.mjs'\)/);
+});

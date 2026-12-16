@@ -48,3 +48,14 @@ test('OKX connection requests only public account and exact new address; no sign
  wallet.request=async()=>{throw {code:4001};};
  await assert.rejects(connectOkxTron({okxwallet:{tronLink:wallet}}),/отклонено/);
 });
+
+import {okxMobileAccount,okxMobileLink} from './tron-signing.mjs';
+test('mobile connection validates the requested TRON mainnet account and rejects other accounts/networks',()=>{
+ const session=accounts=>({namespaces:{tron:{accounts}}});
+ assert.equal(okxMobileAccount(session(['tron:mainnet:'+OKX_TRON_CONNECT_ADDRESS])),OKX_TRON_CONNECT_ADDRESS);
+ for(const accounts of [[],['tron:mainnet:'+TRON_OWNER],['tron:testnet:'+OKX_TRON_CONNECT_ADDRESS]])assert.throws(()=>okxMobileAccount(session(accounts)));
+});
+test('mobile link only accepts OKX SDK HTTPS connection endpoints',()=>{
+ assert.equal(okxMobileLink('https://web3.okx.com/ul/connect?topic=abc'),'https://web3.okx.com/ul/connect?topic=abc');
+ for(const url of ['https://web3.okx.com.evil.test/ul/connect?topic=abc','https://web3.okx.com/ul/connect','javascript:alert(1)','https://web3.okx.com/other?topic=abc'])assert.throws(()=>okxMobileLink(url));
+});

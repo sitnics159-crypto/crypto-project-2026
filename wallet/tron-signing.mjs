@@ -95,3 +95,18 @@ export async function connectOkxTron(root){
  if(address!==OKX_TRON_CONNECT_ADDRESS)throw Error('OKX не предоставил указанный адрес TRON. Выберите его в кошельке и повторите подключение.');
  return address;
 }
+
+// Validate only the exact address in an official OKX Connect TRON mainnet session.
+export function okxMobileAccount(session){
+ const accounts=session?.namespaces?.tron?.accounts;
+ if(!Array.isArray(accounts)||!accounts.includes('tron:mainnet:'+OKX_TRON_CONNECT_ADDRESS))
+  throw Error('OKX Connect не вернул указанный адрес TRON Mainnet. Проверьте выбранный Web3-кошелёк.');
+ return OKX_TRON_CONNECT_ADDRESS;
+}
+export function okxMobileLink(raw){
+ const url=new URL(raw);
+ if(!['https://web3.okx.com','https://web3link.okx.com','https://link.okx.com'].includes(url.origin)
+  ||url.pathname!=='/ul/connect'||!url.searchParams.get('topic')||url.username||url.password||url.hash)
+  throw Error('Небезопасный или неподдерживаемый адрес OKX Connect.');
+ return url.href;
+}

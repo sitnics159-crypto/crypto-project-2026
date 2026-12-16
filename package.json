@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "build:account": "esbuild account/client.mjs --bundle --format=esm --outfile=dist/account.js && npm run build:walletconnect",
-    "build:walletconnect": "esbuild wallet/walletconnect-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/walletconnect-bundle.mjs && esbuild wallet/ton-qr-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/ton-qr.mjs"
+    "build:walletconnect": "esbuild wallet/walletconnect-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/walletconnect-bundle.mjs && esbuild wallet/ton-qr-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/ton-qr.mjs",
+    "build:okx-mobile": "esbuild wallet/okx-mobile-entry.mjs --bundle --platform=browser --format=esm --outfile=wallet/okx-mobile-bundle.mjs"
   },
   "description": "Pinned browser-test dependencies for Crypto Project 2026 CI",
   "devDependencies": {
@@ -14,8 +15,9 @@
   },
   "dependencies": {
     "@neon/auth": "0.8.2",
-    "pg": "8.16.3",
+    "@okxconnect/universal-provider": "1.9.1",
     "@walletconnect/universal-provider": "2.21.8",
+    "pg": "8.16.3",
     "qrcode": "1.5.4"
   }
 }
