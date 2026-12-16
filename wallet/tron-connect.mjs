@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,normalizeSignature,signOwnership,authorizedTronWeb,authorizedBybitTron,signBybitOwnership,readableError} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,normalizeSignature,hasTronSignatureFormat,signOwnership,authorizedTronWeb,authorizedBybitTron,signBybitOwnership,readableError} from './tron-signing.mjs';
 const button=document.getElementById('connect-tron');
 const status=document.getElementById('tron-owner-status');
 async function post(action,data){
@@ -31,7 +31,7 @@ if(button&&status){
   const submit=document.getElementById('tron-mobile-verify');
   const details=document.getElementById('tron-mobile-details');
   let pending=null,busy=false;
-  const lock=value=>{busy=value;button.disabled=value;bybit.disabled=value;prepare.disabled=value;submit.disabled=value||!pending;};
+  const lock=value=>{busy=value;button.disabled=value;bybit.disabled=value;prepare.disabled=value;submit.disabled=value||!pending||!hasTronSignatureFormat(input.value);};
   const clear=()=>{pending=null;input.value='';url.value='';link.removeAttribute('href');details.hidden=true;};
   mobile.hidden=false;
   button.addEventListener('click',async()=>{
@@ -68,8 +68,14 @@ if(button&&status){
    }catch(error){clear();status.textContent=readableError(error);}
    finally{lock(false);}
   });
-  submit.addEventListener('click',async()=>{
+  input.addEventListener('input',()=>{
    if(busy||!pending)return;
+   const valid=hasTronSignatureFormat(input.value);
+   submit.disabled=!valid;
+   status.textContent=valid?'Формат подписи принят. Нажмите «Проверить и сохранить подпись TRON». Владение пока не подтверждено.':input.value.trim()?'Вставьте только цифровую подпись из кошелька: 130 шестнадцатеричных символов (с необязательным 0x), не адрес или ссылку.':'Подпись ещё не получена. Подпишите сообщение в кошельке и вставьте результат сюда.';
+  });
+  submit.addEventListener('click',async()=>{
+   if(busy||!pending||!hasTronSignatureFormat(input.value))return;
    lock(true);
    try{challengeExpiry(pending);await verify(input.value);clear();}
    catch(error){status.textContent=readableError(error);}
