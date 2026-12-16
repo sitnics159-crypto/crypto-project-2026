@@ -165,7 +165,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
+   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string'&&(row.network!=='tron'||row.address===OKX_TRON_CONNECT_ADDRESS));
    for(const network of ['ethereum','ton','tron']){
     const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
     if(!section)continue;
