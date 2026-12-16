@@ -1,5 +1,5 @@
 // Signing-only helpers. Never request a transaction, allowance, or private key.
-export const TRON_OWNER='TN3EZbMdEtQ6MYTckofZz5cgmTDcdJM3Fa';
+export const TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
 export const TRON_ORIGIN='https://crypto-project-2026.onrender.com';
 const prefix='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: ';
 export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
