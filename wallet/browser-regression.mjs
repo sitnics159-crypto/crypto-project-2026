@@ -15,6 +15,25 @@ try {
  await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result:p.method==='eth_chainId'?'0x1f34f':'0xde0b6b3a7640000'},headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto('http://127.0.0.1:4173/wallet/');
+ const publicPage='https://sitnics159-crypto.github.io/crypto-project-2026/wallet/';
+ const openOkx=page.locator('#open-okx-tron');
+ assert.equal(await openOkx.getAttribute('href'),'okx://wallet/dapp/url?dappUrl='+encodeURIComponent(publicPage));
+ assert.equal(await page.locator('#okx-tron-page-url').inputValue(),publicPage);
+ const tronButton=page.locator('#connect-tron');
+ const tronStatus=page.locator('#tron-owner-status');
+ await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
+ await tronButton.click();
+ assert.match(await tronStatus.textContent(),/не обнаружен.*жёлтую ссылку/);
+ // Only the real injected OKX provider can return the owner-selected address.
+ const address='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
+ await page.evaluate(address=>{
+  window.__okxRequests=[];
+  window.okxwallet={tronLink:{request:async req=>{window.__okxRequests.push(req);},tronWeb:{defaultAddress:{base58:address}}}};
+ },address);
+ await tronButton.click();
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('OKX вернул указанный адрес'));
+ assert.match(await tronStatus.textContent(),/не цифровая подпись.*Владение не подтверждено/);
+ assert.deepEqual(await page.evaluate(()=>window.__okxRequests),[{method:'tron_requestAccounts'}]);
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
  await page.locator('#address').fill(a);

@@ -298,9 +298,17 @@ const okxTronButton=byId('connect-tron'),okxTronStatus=byId('tron-owner-status')
 if(okxTronButton&&okxTronStatus){
  byId('tron-okx-address').textContent=OKX_TRON_CONNECT_ADDRESS;
  okxTronButton.disabled=false;
+ const openOkx=byId('open-okx-tron');
  okxTronStatus.textContent='Подключение OKX не выполнено. Владение не подтверждено.';
+ openOkx?.addEventListener('click',()=>{
+  okxTronStatus.textContent='Открываем OKX Wallet. Если приложение не открылось, скопируйте адрес ниже и откройте его в DApp-браузере OKX.';
+ });
  okxTronButton.addEventListener('click',async()=>{
   if(okxTronButton.disabled)return;
+  if(typeof window.okxwallet?.tronLink?.request!=='function'){
+   okxTronStatus.textContent='OKX Wallet не обнаружен в этом браузере. Нажмите жёлтую ссылку «откройте Crypto Project 2026 в OKX Wallet» ниже. Если приложение не откроется, скопируйте адрес в DApp-браузер OKX.';
+   return;
+  }
   okxTronButton.disabled=true;
   okxTronStatus.textContent='Запрашиваем публичный адрес TRON в OKX Wallet…';
   try{const address=await connectOkxTron(window);okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';}
