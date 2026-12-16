@@ -1,3 +1,4 @@
+import {connectOkxTron,OKX_TRON_CONNECT_ADDRESS} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -164,8 +165,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton'].includes(row.network)&&typeof row.address==='string');
-   for(const network of ['ethereum','ton']){
+   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
+   for(const network of ['ethereum','ton','tron']){
     const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
     if(!section)continue;
     let indicator=section.querySelector('[data-shared-ownership]');
@@ -292,3 +293,18 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  });
 }else if(ownerConnect){ownerConnect.hidden=true;}
 
+
+const okxTronButton=byId('connect-tron'),okxTronStatus=byId('tron-owner-status');
+if(okxTronButton&&okxTronStatus){
+ byId('tron-okx-address').textContent=OKX_TRON_CONNECT_ADDRESS;
+ okxTronButton.disabled=false;
+ okxTronStatus.textContent='Подключение OKX не выполнено. Владение не подтверждено.';
+ okxTronButton.addEventListener('click',async()=>{
+  if(okxTronButton.disabled)return;
+  okxTronButton.disabled=true;
+  okxTronStatus.textContent='Запрашиваем публичный адрес TRON в OKX Wallet…';
+  try{const address=await connectOkxTron(window);okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';}
+  catch(error){okxTronStatus.textContent=error instanceof Error?error.message:'Не удалось подключить OKX Wallet.';}
+  finally{okxTronButton.disabled=false;}
+ });
+}
