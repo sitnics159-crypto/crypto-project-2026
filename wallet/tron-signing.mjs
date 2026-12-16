@@ -53,6 +53,24 @@ export async function signOwnership(root,message,onPrompt=()=>{}){
  challengeExpiry(message);
  return signature;
 }
+// Bybit uses its explicitly injected TRON provider; do not silently fall back to another wallet.
+export async function authorizedBybitTron(root){
+ const provider=root.bybitWallet?.tronLink;
+ if(!provider||typeof provider.request!=='function'||typeof provider.signMessage!=='function')throw Error('Откройте кабинет в Chrome с подключённым расширением Bybit Wallet, поддерживающим TRON.');
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)await provider.request({method:'tron_requestAccounts'});
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в Bybit Wallet.');
+ return provider;
+}
+export async function signBybitOwnership(provider,message,onPrompt=()=>{}){
+ challengeExpiry(message);
+ if(provider?.tronWeb?.defaultAddress?.base58!==TRON_OWNER||typeof provider.signMessage!=='function')throw Error('Выберите указанный адрес TRON в Bybit Wallet.');
+ onPrompt();
+ const signature=normalizeSignature(await provider.signMessage(message));
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
+ challengeExpiry(message);
+ // The server still independently recovers the exact TIP-191 message signer.
+ return signature;
+}
 export function readableError(error){
  if(error?.code===4001||error==='Confirmation declined by user')return 'Подпись отклонена владельцем.';
  return error instanceof Error?error.message:'Подпись не подтверждена.';
