@@ -1,5 +1,5 @@
 // Signing-only helpers. Never request a transaction, allowance, or private key.
-export const TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
+export const TRON_OWNER='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
 export const TRON_ORIGIN='https://crypto-project-2026.onrender.com';
 const prefix='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: ';
 export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
@@ -148,4 +148,21 @@ export function okxMobileLink(raw){
   ||url.pathname!=='/ul/connect'||!url.searchParams.get('topic')||url.username||url.password||url.hash)
   throw Error('Небезопасный или неподдерживаемый адрес OKX Connect.');
  return url.href;
+}
+
+// OKX ownership proof: message only, no transaction or allowance.
+export async function signOkxOwnership(root,message,onPrompt=()=>{}){
+ challengeExpiry(message);
+ const provider=root.okxwallet?.tronLink;
+ const wallet=provider?.tronWeb;
+ if(wallet?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в OKX Wallet.');
+ if(typeof wallet.trx?.signMessageV2!=='function')throw Error('OKX Wallet не предоставляет подпись TIP-191 в этом браузере.');
+ onPrompt();
+ let raw;
+ try{raw=await wallet.trx.signMessageV2(message);}
+ catch(error){if(isDeclined(error))throw Error('Подпись отклонена в OKX Wallet.');throw error;}
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
+ challengeExpiry(message);
+ // Signature format is not proof; server must independently verify and consume nonce.
+ return normalizeSignature(raw);
 }
