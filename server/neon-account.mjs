@@ -1,4 +1,4 @@
-import { createManualOrderService } from './manual-orders.mjs';
+import { installProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
@@ -484,7 +484,15 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
   const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
-  const manualOrdersEnabled = isProductionOrigin && !identityOnly && googleEnabled && typeof productionBind === 'function' && env.COMMERCIAL_MANUAL_ORDERS_ENABLED === 'true';
+  let requestManualOrder;
+  if (isProductionOrigin && !identityOnly && googleEnabled && typeof productionBind === 'function') {
+    try {
+      requestManualOrder = await installProductionManualOrders(env,server,auth.href,database);
+    } catch {
+      console.warn('Production manual orders startup: blocked');
+    }
+  }
+  const manualOrdersEnabled = typeof requestManualOrder === 'function';
   let renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
   if (manualOrdersEnabled) renderedAccount = renderedAccount.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-manual-orders="enabled"');
   const assets = new Map([
@@ -538,7 +546,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance,
-      requestManualOrder: manualOrdersEnabled ? createManualOrderService(db,auth.href) : null,
+      requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,
