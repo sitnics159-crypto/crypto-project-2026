@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,normalizeSignature,signOwnership,authorizedTronWeb,readableError} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,normalizeSignature,signOwnership,authorizedTronWeb,authorizedBybitTron,signBybitOwnership,readableError} from './tron-signing.mjs';
 const button=document.getElementById('connect-tron');
 const status=document.getElementById('tron-owner-status');
 async function post(action,data){
@@ -21,6 +21,8 @@ const verify=async signature=>{
 if(button&&status){
  if(location.origin!==TRON_ORIGIN||location.pathname!=='/account/wallet/')button.disabled=true;
  else{
+  const bybit=document.getElementById('bybit-tron');
+  bybit.disabled=false;
   const mobile=document.getElementById('tron-mobile');
   const prepare=document.getElementById('tron-mobile-prepare');
   const link=document.getElementById('tron-mobile-open');
@@ -29,7 +31,7 @@ if(button&&status){
   const submit=document.getElementById('tron-mobile-verify');
   const details=document.getElementById('tron-mobile-details');
   let pending=null,busy=false;
-  const lock=value=>{busy=value;button.disabled=value;prepare.disabled=value;submit.disabled=value||!pending;};
+  const lock=value=>{busy=value;button.disabled=value;bybit.disabled=value;prepare.disabled=value;submit.disabled=value||!pending;};
   const clear=()=>{pending=null;input.value='';url.value='';link.removeAttribute('href');details.hidden=true;};
   mobile.hidden=false;
   button.addEventListener('click',async()=>{
@@ -39,6 +41,17 @@ if(button&&status){
     await authorizedTronWeb(window);
     const message=await issue();
     const signature=await signOwnership(window,message,()=>{status.textContent='Подтвердите подпись сообщения в кошельке. Перевод не требуется.';});
+    await verify(signature);
+   }catch(error){status.textContent=readableError(error);}
+   finally{lock(false);}
+  });
+  bybit.addEventListener('click',async()=>{
+   if(busy)return;
+   clear();lock(true);
+   try{
+    const provider=await authorizedBybitTron(window);
+    const message=await issue();
+    const signature=await signBybitOwnership(provider,message,()=>{status.textContent='Подтвердите только подпись сообщения в Bybit Wallet. Перевод не требуется.';});
     await verify(signature);
    }catch(error){status.textContent=readableError(error);}
    finally{lock(false);}
