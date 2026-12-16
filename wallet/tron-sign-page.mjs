@@ -1,4 +1,4 @@
-import {TRON_ORIGIN,readMobileChallenge,signOwnership,readableError} from './tron-signing.mjs';
+import {TRON_ORIGIN,readMobileChallenge,signOwnership,signOkxOwnership,readableError} from './tron-signing.mjs';
 const byId=id=>document.getElementById(id);
 const button=byId('tron-sign-button'),status=byId('tron-sign-status'),output=byId('tron-sign-output');
 try{
@@ -6,11 +6,12 @@ try{
  const message=readMobileChallenge(location.hash);
  byId('tron-sign-message').value=message;
  status.textContent='Проверьте адрес и сообщение. Подтвердите только подпись, не транзакцию.';
+ button.textContent=window.okxwallet?.tronLink?'Подписать сообщение в OKX Wallet':'Подписать сообщение в TronLink';
  button.disabled=false;
  button.addEventListener('click',async()=>{
   button.disabled=true;
   try{
-   output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';});
+   output.value=await (window.okxwallet?.tronLink?signOkxOwnership:signOwnership)(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';});
    byId('tron-sign-result').hidden=false;
    status.textContent='Подпись сформирована. Владение будет подтверждено только после проверки в исходном кабинете.';
   }catch(error){status.textContent=readableError(error);button.disabled=false;}
