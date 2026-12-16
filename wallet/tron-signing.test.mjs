@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,readMobileChallenge,normalizeSignature,authorizedTronWeb,signOwnership} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,readMobileChallenge,normalizeSignature,hasTronSignatureFormat,authorizedTronWeb,signOwnership} from './tron-signing.mjs';
 const now=1000;
 const message='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: '+'ab'.repeat(32)+'\nIssued At: '+now;
 test('mobile URL carries only an exact, unexpired ownership message in fragment',()=>{
@@ -28,4 +28,11 @@ test('signing calls only signMessageV2 with exact fresh message and rejects unex
  assert.equal(await signOwnership({tronWeb:w},fresh),'0x'+signature);assert.equal(signed,fresh);
  assert.throws(()=>normalizeSignature('not a signature'));
  await assert.rejects(signOwnership({tronWeb:w},message));
+});
+
+test('manual signature guard rejects empty text, address and link before server submission',()=>{
+ for(const bad of ['', ' ', TRON_OWNER, 'https://example.invalid', '0x123', 'zz'.repeat(65)])assert.equal(hasTronSignatureFormat(bad),false);
+ assert.equal(hasTronSignatureFormat('ab'.repeat(65)),true);
+ assert.equal(hasTronSignatureFormat('0x'+'ab'.repeat(65)),true);
+ assert.equal(hasTronSignatureFormat('  0x'+'ab'.repeat(65)+'  '),true);
 });
