@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createNeonAccount} from './neon-account.mjs';
-import {OWNER} from '../wallet/tron-preview.mjs';
+import {TRON_OWNER as OWNER} from '../wallet/tron-signing.mjs';
 const origin='https://crypto-project-2026.onrender.com',email='owner@example.invalid';
 function fixture({enabled=true,authenticated=true,user={},registryAvailable=true}={}){
  const calls=[];

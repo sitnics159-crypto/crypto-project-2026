@@ -1,5 +1,5 @@
 import { OWNER } from '../commercial/ton-owner-proof.mjs';
-import { OWNER as TRON_OWNER } from '../wallet/tron-preview.mjs';
+import { TRON_OWNER } from '../wallet/tron-signing.mjs';
 const ethereum=new Set(['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']);
 export function createWalletRegistry(db){
  const subject=id=>{if(typeof id!=='string'||!id||id.length>255)throw Error('Invalid subject');return id;};

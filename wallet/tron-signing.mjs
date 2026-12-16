@@ -1,5 +1,5 @@
 // Signing-only helpers. Never request a transaction, allowance, or private key.
-export const TRON_OWNER='TN3EZbMdEtQ6MYTckofZz5cgmTDcdJM3Fa';
+export const TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
 export const TRON_ORIGIN='https://crypto-project-2026.onrender.com';
 const prefix='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: ';
 export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
@@ -51,6 +51,24 @@ export async function signOwnership(root,message,onPrompt=()=>{}){
  const signature=normalizeSignature(await wallet.trx.signMessageV2(message));
  if(wallet.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
  challengeExpiry(message);
+ return signature;
+}
+// Bybit uses its explicitly injected TRON provider; do not silently fall back to another wallet.
+export async function authorizedBybitTron(root){
+ const provider=root.bybitWallet?.tronLink;
+ if(!provider||typeof provider.request!=='function'||typeof provider.signMessage!=='function')throw Error('Откройте кабинет в Chrome с подключённым расширением Bybit Wallet, поддерживающим TRON.');
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)await provider.request({method:'tron_requestAccounts'});
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в Bybit Wallet.');
+ return provider;
+}
+export async function signBybitOwnership(provider,message,onPrompt=()=>{}){
+ challengeExpiry(message);
+ if(provider?.tronWeb?.defaultAddress?.base58!==TRON_OWNER||typeof provider.signMessage!=='function')throw Error('Выберите указанный адрес TRON в Bybit Wallet.');
+ onPrompt();
+ const signature=normalizeSignature(await provider.signMessage(message));
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
+ challengeExpiry(message);
+ // The server still independently recovers the exact TIP-191 message signer.
  return signature;
 }
 export function readableError(error){

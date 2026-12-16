@@ -1,4 +1,4 @@
-import {connectEthereumOwner,discoverEthereumWallets} from './ethereum-connect.mjs';
+import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
@@ -190,7 +190,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  button.after(choices);
  message.setAttribute('aria-live','polite');
  button.textContent='Выбрать Ethereum-кошелёк';
- const external=byId('signature-start');
+ const external=byId('signature-start'),bybit=byId('bybit-ethereum');
+ bybit.disabled=false;
  external.disabled=false;
  message.textContent='Владение не подтверждено. Начните цифровую подпись.';
  const qr=document.createElement('canvas');qr.hidden=true;
@@ -220,7 +221,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  function finish(current,status){
   if(attempt!==current)return;
   attempt=null;clearTimeout(current.timer);clearQr();cancel.hidden=true;
-  button.disabled=false;external.disabled=false;
+  button.disabled=false;external.disabled=false;bybit.disabled=false;
   if(status)message.textContent=status;
  }
  function stop(status){
@@ -233,7 +234,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   if(button.disabled||external.disabled||attempt)return;
   const current={controller:new AbortController(),timer:null};
   attempt=current;
-  button.disabled=true;external.disabled=true;cancel.hidden=false;choices.replaceChildren();
+  button.disabled=true;external.disabled=true;bybit.disabled=true;cancel.hidden=false;choices.replaceChildren();
   current.timer=setTimeout(()=>{if(attempt===current)stop('Время ожидания истекло. Начните новое подключение.');},120000);
   try{
    message.textContent='Подготовка WalletConnect…';
@@ -251,15 +252,20 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  });
 
  async function sign(wallet){
-  button.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
+  button.disabled=true;external.disabled=true;bybit.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
   try{
    const result=await connectEthereumOwner({provider:wallet.provider});
    void refreshOwnership();
    message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
   }catch(error){
    message.textContent=error?.code===4001?'Подписание отменено в кошельке.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';
-  }finally{button.disabled=false;}
+  }finally{button.disabled=false;external.disabled=false;bybit.disabled=false;}
  }
+ bybit.addEventListener('click',()=>{
+  if(button.disabled||attempt)return;
+  try{void sign({name:'Bybit Wallet',provider:bybitEthereumProvider(window)});}
+  catch(error){message.textContent=error.message;}
+ });
  button.addEventListener('click',async()=>{
   if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
   try{
