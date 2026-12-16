@@ -30,6 +30,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Build pinned OKX mobile bundle
+        run: |
+          npm ci --ignore-scripts
+          npm run build:okx-mobile
       - name: Stage site files
         run: |
           mkdir -p "${RUNNER_TEMP}/pages-site"
@@ -43,7 +51,7 @@ jobs:
           install -m 644 market-intelligence.html market-intelligence.css market-intelligence.mjs "${RUNNER_TEMP}/pages-site/"
           install -m 644 etherlink.html etherlink-demo.mjs "${RUNNER_TEMP}/pages-site/"
           mkdir -p "${RUNNER_TEMP}/pages-site/wallet"
-          install -m 644 wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs wallet/history.mjs wallet/transfers.mjs wallet/tron-signing.mjs wallet/ethereum-connect.mjs wallet/ton-preview.mjs "${RUNNER_TEMP}/pages-site/wallet/"
+          install -m 644 wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs wallet/history.mjs wallet/transfers.mjs wallet/tron-signing.mjs wallet/ethereum-connect.mjs wallet/ton-preview.mjs wallet/okx-mobile-bundle.mjs "${RUNNER_TEMP}/pages-site/wallet/"
           mkdir -p "${RUNNER_TEMP}/pages-site/server"
           install -m 644 server/etherlink-shadownet.mjs server/bounded-json.mjs "${RUNNER_TEMP}/pages-site/server/"
       - name: Upload artifact
@@ -93,7 +101,7 @@ jobs:
           mkdir -p "$actual_dir/server" "$actual_dir/wallet"
           for attempt in {1..10}; do
             matched=true
-            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html pricing.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs wallet/history.mjs wallet/transfers.mjs wallet/tron-signing.mjs wallet/ethereum-connect.mjs wallet/ton-preview.mjs; do
+            for file in index.html sepolia.html mainnet.html mainnet.mjs insight-report.mjs network-entry.mjs token-balances.mjs i18n.mjs legal.html pricing.html market-intelligence.html market-intelligence.css market-intelligence.mjs etherlink.html etherlink-demo.mjs server/etherlink-shadownet.mjs server/bounded-json.mjs wallet/index.html wallet/preview.css wallet/preview-ui.mjs wallet/address-preview.mjs wallet/balance.mjs wallet/tokens.mjs wallet/history.mjs wallet/transfers.mjs wallet/tron-signing.mjs wallet/ethereum-connect.mjs wallet/ton-preview.mjs wallet/okx-mobile-bundle.mjs; do
               if ! curl --fail --silent --show-error --max-time 15 \
                 -o "$actual_dir/$file" \
                 "${PAGE_URL%/}/$file?verify=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-$attempt" ||
