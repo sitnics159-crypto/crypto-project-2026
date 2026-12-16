@@ -388,7 +388,11 @@ document.querySelectorAll('[data-order-plan]').forEach(button=>button.addEventLi
  if(!response.ok)throw Error();
  const order=await response.json();
  if(order.plan!==plan||order.currency!=='USD'||order.amountCents!==({basic:900,pro:2900,business:9900})[plan]||!/^[a-f0-9-]{36}$/.test(order.id)||order.status!=='awaiting_payment_instructions')throw Error();
- manualStatus.textContent='Заказ '+order.id+' — +(order.amountCents/100).toFixed(2)+'. Ожидайте согласования реквизитов. Оплата пока не произведена.';
+ manualStatus.textContent='Заказ '+order.id+' —  согласования реквизитов. Оплата пока не произведена.';
+ }catch{manualStatus.textContent='Не удалось оформить заказ. Оплата не произведена.';}
+})));
+run(refresh);
++(order.amountCents/100).toFixed(2)+'. Ожидайте согласования реквизитов. Оплата пока не произведена.';
  }catch{manualStatus.textContent='Не удалось оформить заказ. Оплата не произведена.';}
 })));
 run(refresh);
