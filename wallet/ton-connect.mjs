@@ -3,8 +3,26 @@ const mount = document.getElementById('ton-connect');
 const origin = location.origin;
 const manifestUrl = origin + '/tonconnect-manifest.json';
 const expectedNetwork = '-239';
+// The live injected bridge is authoritative for transport selection, not the
+// remotely fetched wallet registry (which may be stale or unavailable).
+function liveKeeperBridge() {
+  for (const key of ['tonkeeper', 'tonkeeperPro']) {
+    try { if (typeof window[key]?.tonconnect?.connect === 'function') return {jsBridgeKey:key}; } catch {}
+  }
+  return null;
+}
+function listedKeeperBridge(wallets) {
+  const candidates = wallets.filter(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
+    wallet.injected === true && typeof wallet.jsBridgeKey === 'string' && wallet.jsBridgeKey.length > 0);
+  return candidates.find(wallet => wallet.embedded === true) || candidates[0];
+}
+function mobileKeeperContext() {
+  return !!liveKeeperBridge() || /tonkeeper/i.test(navigator.userAgent);
+}
 let ui;
 let verifying = false;
+let persistedOwnership = false;
+let cancelling = false;
 let verifiedAddress = '';
 let pendingPayload = null;
 let pendingExpiry = 0;
@@ -34,7 +52,7 @@ function deadline(p, label, ms=8000) {
 }
 
 function report(message) {
-  if (status) status.textContent = message;
+  if (status && !persistedOwnership) status.textContent = message;
 }
 async function waitForSdk() {
   for (let i = 0; i < 50; i++) {
@@ -60,7 +78,8 @@ async function issueChallenge() {
     signal: AbortSignal.timeout(10000)
   });
   if (response.status===409) throw new Error('ACTIVE_HANDOFF');
-  if (!response.ok) throw new Error('Challenge unavailable');
+  if (response.status===401 || response.status===403) throw new Error('SESSION_REQUIRED');
+  if (!response.ok) throw new Error('CHALLENGE_UNAVAILABLE');
   const result = await response.json();
   if (typeof result.payload !== 'string' || !/^[0-9a-f]{64}$/.test(result.payload) ||
       !Number.isSafeInteger(result.expiresAt)) throw new Error('Invalid challenge');
@@ -68,11 +87,13 @@ async function issueChallenge() {
   return result.payload;
 }
 async function verifyProof(wallet) {
-  if (verifying || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
-  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) {
-    report('Для подтверждения используйте только Tonkeeper.');
-    return;
-  }
+  if (persistedOwnership || verifying || cancelling || !wallet || !pendingPayload || (pendingExpiry && pendingExpiry <= Date.now())) return;
+  // The Tonkeeper transport is selected by the connection flow. The wallet's
+  // self-reported device.appName is advisory metadata, not authenticated identity.
+  // Older embedded clients may omit it or report a different name. Do not block
+  // a nonce-bound proof on that basis: the server verifies the actual signature,
+  // trusted public key, address and network before recording ownership.
+  if (!['tonkeeper','tonkeeper-pro'].includes(wallet.device?.appName)) diagnostic('wallet_name_noncanonical');
   if (wallet.account?.chain !== expectedNetwork) {
     report('Подключён кошелёк другой сети. Требуется TON Mainnet.');
     return;
@@ -127,9 +148,10 @@ async function verifyProof(wallet) {
       report('Цифровая подпись фактического TON-кошелька проверена для этой сессии: '+address+'. Платёжный адрес не изменён. Финансовое владение не подтверждено.');
       return;
     }
-    if (result.persisted === true) {
+    if (result.persisted === true && address === expectedOwner) {
+      report('Владение TON подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.');
+      persistedOwnership = true;
       window.dispatchEvent(new Event('wallet-ownership-changed'));
-      report('Владение TON подтверждено и сохранено в PostgreSQL. Переводы не включены.');
       return;
     }
     report('Подпись TON Proof проверена. Владение адресом подтверждено для этой сессии. Переводы и финансовая активация не включены.');
@@ -189,7 +211,7 @@ async function start() {
     // A background tab may miss the SDK status event. Re-read the SDK's authenticated
     // wallet state on return; verifyProof still checks the exact pending nonce.
     const recoverPendingProof = () => {
-      if (!pendingPayload || verifying) return;
+      if (!pendingPayload || verifying || preparing) return;
       if (pendingExpiry && pendingExpiry <= Date.now()) {
         if (preparing) return;
         preparing = true;
@@ -202,7 +224,7 @@ async function start() {
             const response = await fetch('/api/account/ton/handoff', {
               method: 'POST', credentials: 'same-origin', cache: 'no-store',
               headers: {'content-type':'application/json'},
-              body: JSON.stringify({cancel:true}), signal: AbortSignal.timeout(5000)
+              body: JSON.stringify({cancel:true,payload:expiredPayload}), signal: AbortSignal.timeout(5000)
             });
             diagnostic('expiry_cancel_http_' + response.status);
           } catch { diagnostic('expiry_cancel_failed'); }
@@ -230,7 +252,7 @@ async function start() {
     setInterval(() => { if (!document.hidden) recoverPendingProof(); }, 3000);
     const button = document.createElement('button');
     button.type = 'button';
-    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || /tonkeeper/i.test(navigator.userAgent);
     button.textContent = mobile ? 'Подписать напрямую на этом телефоне' : 'Подключить Tonkeeper на компьютере';
     const transport = document.createElement('label');
     const useLink = document.createElement('input');
@@ -243,41 +265,67 @@ async function start() {
     cancel.type = 'button';
     cancel.textContent = 'Отменить запрос TON Proof';
     cancel.hidden = true;
+    const replace = document.createElement('button');
+    replace.type = 'button';
+    replace.textContent = 'Заменить прежний запрос и подписать здесь';
+    replace.hidden = true;
     finishAttempt = () => {
       clearPending();
       pendingPayload = null;
       busy = false;
-      button.disabled = false;
-      useLink.disabled = false;
+      button.disabled = persistedOwnership;
+      button.hidden = persistedOwnership;
+      useLink.disabled = persistedOwnership;
+      if (persistedOwnership) transport.hidden = true;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport) node.remove();
+      replace.hidden = true;
+      remote.hidden = true;
+      remote.removeAttribute('href');
+      remoteExpiry = 0;
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport && node !== replace) node.remove();
       ui.setConnectRequestParameters(null);
     };
-    cancel.addEventListener('click', async () => {
-      if (!busy || preparing || verifying) return;
+    async function cancelAttempt(restart = false) {
+      if (!busy || preparing || verifying || !pendingPayload) return false;
+      const cancellingPayload = pendingPayload;
+      cancelling = true;
+      preparing = true;
       cancel.disabled = true;
-      clearPending();
-      pendingPayload = null;
+      replace.disabled = true;
+      let cancelled = false;
       try {
-        await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true}),signal:AbortSignal.timeout(5000)}).catch(()=>{});
-        if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
-        else ui.connector.pauseConnection();
+        const response = await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true,payload:cancellingPayload}),signal:AbortSignal.timeout(5000)});
+        if (!response.ok && response.status !== 409) throw Error('CANCEL_HTTP');
+        try {
+          if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT');
+          else ui.connector.pauseConnection();
+        } catch { diagnostic('cancel_disconnect_failed'); }
         finishAttempt();
-        report('Запрос отменён. Можно начать новую попытку.');
+        cancelled = response.ok;
+        report(response.ok ? 'Запрос отменён. Можно начать новую попытку.' : 'Прежний запрос уже недействителен. Проверяем наличие нового запроса.');
       } catch {
-        finishAttempt();
-        report('Локальный запрос отменён. Код: DISCONNECT_FAILED.');
-      } finally { cancel.disabled = false; }
-    });
-    button.addEventListener('click', async () => {
-      if (busy || verifying || refreshingRemote || (!remote.hidden && remoteExpiry>Date.now())) return;
+        report('Сервер не подтвердил отмену. Повторите отмену запроса.');
+      } finally {
+        cancelling = false;
+        preparing = false;
+        cancel.disabled = false;
+        replace.disabled = false;
+        if (!busy && (!restart || !cancelled)) void refreshRemote();
+      }
+      if (restart && cancelled) await beginAttempt();
+      return cancelled;
+    }
+    cancel.addEventListener('click', () => cancelAttempt());
+    replace.addEventListener('click', () => cancelAttempt(true));
+    async function beginAttempt() {
+      if (persistedOwnership || busy || verifying || refreshingRemote || (!remote.hidden && remoteExpiry>Date.now())) return;
       remote.hidden=true;remote.removeAttribute('href');
       busy = true;
       preparing = true;
       button.disabled = true;
       useLink.disabled = true;
       cancel.hidden = true;
-      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport) node.remove();
+      for (const node of [...mount.children]) if (node !== button && node !== cancel && node !== remote && node !== transport && node !== replace) node.remove();
       try {
         report('Восстанавливаем соединение…');
         await deadline(ui.connectionRestored, 'RESTORE_TIMEOUT');
@@ -299,22 +347,27 @@ async function start() {
         pendingPayload = payload;
         ui.setConnectRequestParameters({ state: 'ready', value: { tonProof: payload } });
         report('Откройте кошелёк и подтвердите только запрос TON Proof. Не подтверждайте перевод.');
-        const wallets = await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
-        if (!mobile && !useLink.checked) {
-          // Prefer the installed extension unless the owner explicitly selects the remote bridge.
-          const keeper = wallets.find(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) && wallet.injected === true && typeof wallet.jsBridgeKey === 'string');
-          if (!keeper) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
-          report('Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
-          // The SDK injected connect is event-driven; resume before starting a new attempt.
+        // An injected bridge can be present even if SDK registry loading fails
+        // or the wallet is listed under a new name. Do not relaunch the app.
+        let direct = liveKeeperBridge();
+        const wallets = direct && (mobile || !useLink.checked) ? [] : await deadline(ui.getWallets(), 'WALLET_LIST_TIMEOUT').catch(()=>[]);
+        direct = direct || liveKeeperBridge();
+        // In Tonkeeper's own mobile browser, use its injected JS bridge rather
+        // than opening Tonkeeper again via a remote link. Desktop users can
+        // still explicitly select the existing remote handoff.
+        const keeper = mobile || !useLink.checked ? (direct || listedKeeperBridge(wallets)) : undefined;
+        if (keeper) {
+          diagnostic(mobile ? 'mobile_injected_connect' : 'desktop_injected_connect');
+          report(mobile ? 'Подтвердите TON Proof прямо во встроенном браузере Tonkeeper.' : 'Подтвердите TON Proof в расширении Tonkeeper на компьютере.');
+          // The SDK injected connect is event-driven; resume before the request.
           ui.connector.unPauseConnection();
-          // Use the SDK's supported UI flow instead of manually driving its internal connector.
-          // Only an installed, injected Tonkeeper is eligible for this desktop flow.
-          // The single-wallet modal can select the remote QR transport even when
-          // the extension is installed. Explicitly select the injected bridge.
           ui.connector.connect({jsBridgeKey:keeper.jsBridgeKey},{tonProof:payload});
           void verifyProof(ui.connector.wallet);
           return;
         }
+        if (mobile && mobileKeeperContext()) throw new Error('EMBEDDED_BRIDGE_UNAVAILABLE');
+        if (!mobile && !useLink.checked) throw new Error('DESKTOP_KEEPER_NOT_FOUND');
+        diagnostic('remote_connect');
         {
           const path = '/ton-connect';
           const keeper = wallets.find(wallet => wallet.appName === 'tonkeeper' && typeof wallet.universalLink === 'string' && typeof wallet.bridgeUrl === 'string');
@@ -325,12 +378,13 @@ async function start() {
           const url = new URL(link);
           if (url.origin !== 'https://app.tonkeeper.com' || url.pathname !== path || !url.searchParams.has('r') || !url.searchParams.has('id')) throw new Error('Invalid Keeper handoff');
           const handoff = document.createElement('a');
-          handoff.href = url.href;
-          handoff.textContent = 'Открыть официальный Tonkeeper и подписать TON Proof без QR';
+          handoff.href = mobile ? 'tonkeeper-tc://' + url.search : url.href;
+          handoff.textContent = mobile ? 'Подписать TON Proof в приложении Tonkeeper' : 'Открыть официальный Tonkeeper и подписать TON Proof без QR';
           handoff.target = mobile ? '_self' : '_blank';
           handoff.rel = 'noopener noreferrer';
           handoff.addEventListener('click', event => {
             diagnostic('handoff_clicked');
+            try { ui.connector.unPauseConnection(); } catch {}
             if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
           });
           handoff.referrerPolicy = 'no-referrer';
@@ -360,9 +414,9 @@ async function start() {
           
           if (mobile) {
             const native = document.createElement('a');
-            native.href = 'tonkeeper-tc://' + url.search;
+            native.href = url.href;
             native.addEventListener('click', () => { try { ui.connector.unPauseConnection(); } catch {} });
-            native.textContent = 'Открыть установленный Tonkeeper напрямую (резервный способ)';
+            native.textContent = 'Открыть официальную HTTPS-ссылку (резервный способ)';
             native.addEventListener('click', event => {
               if (pendingPayload !== payload || pendingExpiry <= Date.now()) { event.preventDefault(); recoverPendingProof(); }
             });
@@ -370,19 +424,25 @@ async function start() {
           }
           if (pendingPayload !== payload || verifying) return;
           if(handoff.dataset.delivery==='failed'){report('Ссылка готова. Автоматическая передача на телефон не подтверждена; откройте официальную ссылку вручную.');return;}
-          report(mobile ? 'Откройте Tonkeeper по официальной HTTPS-ссылке. Если приложение не открылось, используйте резервную ссылку. Не создавайте новый запрос.' : 'Откройте официальную ссылку Tonkeeper. Подтвердите только TON Proof, оставив эту страницу открытой.');
+          report(mobile ? 'Откройте приложение Tonkeeper по прямой ссылке. Не создавайте повторный запрос. HTTPS-ссылка — только резервный способ.' : 'Откройте официальную ссылку Tonkeeper. Подтвердите только TON Proof, оставив эту страницу открытой.');
         }
       } catch (error) {
-        const code = ['DESKTOP_KEEPER_NOT_FOUND','INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','Challenge unavailable','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        const code = ['EMBEDDED_BRIDGE_UNAVAILABLE','DESKTOP_KEEPER_NOT_FOUND','INJECTED_CONNECT_TIMEOUT','RESTORE_TIMEOUT','DISCONNECT_TIMEOUT','SESSION_REQUIRED','CHALLENGE_UNAVAILABLE','Invalid challenge','Invalid Keeper handoff','MANIFEST_HTTP','MANIFEST_TYPE','MANIFEST_INVALID'].includes(error?.message) ? error.message : 'CONNECT_FAILED';
+        // Revoke an unstarted local challenge rather than leaving a stale request.
+        const failedPayload = pendingPayload;
         pendingPayload = null;
+        if (failedPayload) {
+          try { await fetch('/api/account/ton/handoff',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({cancel:true,payload:failedPayload}),signal:AbortSignal.timeout(5000)}); } catch {}
+        }
         try { if (ui.connected) await deadline(ui.connector.disconnect(), 'DISCONNECT_TIMEOUT'); else ui.connector.pauseConnection(); } catch {}
-        report(error?.message==='ACTIVE_HANDOFF'?'Уже существует действующий запрос TON Proof. Восстанавливаем ссылку.':code === 'DESKTOP_KEEPER_NOT_FOUND' ? 'Расширение Tonkeeper не обнаружено в этом браузере. Откройте кабинет в браузере, где оно установлено и включено.' : 'Не удалось начать проверку TON Proof. Код: '+code+'.');
+        report(error?.message==='ACTIVE_HANDOFF'?'Уже существует действующий запрос TON Proof. Восстанавливаем ссылку.':code === 'EMBEDDED_BRIDGE_UNAVAILABLE' ? 'Встроенный браузер Tonkeeper не предоставил JS-мост. Повторное открытие приложения заблокировано. Откройте кабинет в обычном Chrome или обновите Tonkeeper.' : code === 'DESKTOP_KEEPER_NOT_FOUND' ? 'Расширение Tonkeeper не обнаружено в этом браузере. Откройте кабинет в браузере, где оно установлено и включено.' : code === 'SESSION_REQUIRED' ? 'Сессия кабинета недоступна. Обновите страницу и войдите в аккаунт владельца.' : code === 'CHALLENGE_UNAVAILABLE' ? 'Сервер временно не выдал запрос TON Proof. Обновите статус реестра перед повтором.' : 'Не удалось начать проверку TON Proof. Код: '+code+'.');
         finishAttempt();
       } finally {
         preparing = false;
         if (busy) cancel.hidden = false; else void refreshRemote();
       }
-    });
+    }
+    button.addEventListener('click', beginAttempt);
     const remote = document.createElement('a');
     remote.hidden = true;
     remote.textContent = 'Открыть действующий запрос TON Proof (оставьте исходную вкладку открытой)';
@@ -391,7 +451,7 @@ async function start() {
     remote.referrerPolicy = 'no-referrer';
     let remoteExpiry=0, refreshingRemote=false;
     async function refreshRemote(){
-      if(busy||preparing||refreshingRemote)return;
+      if(persistedOwnership||busy||preparing||refreshingRemote)return;
       refreshingRemote=true;
       button.disabled=true;
       try{
@@ -401,20 +461,24 @@ async function start() {
         if(typeof data.link!=='string'||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())throw Error('no active handoff');
         const link=new URL(data.link);
         if(link.origin!=='https://app.tonkeeper.com'||link.pathname!=='/ton-connect')throw Error('invalid handoff');
-        remote.href=link.href;remoteExpiry=data.expiresAt;remote.hidden=false;button.disabled=true;
         const request=JSON.parse(link.searchParams.get('r')||'null');
         const nonce=request?.items?.find(item=>item.name==='ton_proof')?.payload;
-        if(/^[0-9a-f]{64}$/.test(nonce??'')&&request.manifestUrl===manifestUrl){
-          pendingPayload=nonce;
-          savePending(nonce,data.expiresAt);
-          report('Найден действующий запрос TON Proof в авторизованном кабинете. Не создавайте новый запрос; вернитесь в исходную вкладку для получения ответа кошелька.');
-          recoverPendingProof();
-        }
+        if(!/^[0-9a-f]{64}$/.test(nonce??'')||request.manifestUrl!==manifestUrl)throw Error('invalid handoff request');
+        // The owner may cancel a recovered handoff on this device, even
+        // if it was created in a different independently authenticated session.
+        const local = mobile && (mobileKeeperContext() || !!listedKeeperBridge(await deadline(ui.getWallets(),'WALLET_LIST_TIMEOUT').catch(()=>[])));
+        remote.href=mobile ? 'tonkeeper-tc://'+link.search : link.href;
+        remoteExpiry=data.expiresAt;remote.hidden=local;replace.hidden=!local;
+        busy=true;button.disabled=true;useLink.disabled=true;cancel.hidden=false;
+        pendingPayload=nonce;
+        savePending(nonce,data.expiresAt);
+        report(local ? 'Найден прежний запрос. Подпишите здесь: заменим только этот запрос и используем встроенный кошелёк без повторного открытия приложения.' : 'Найден действующий запрос TON Proof. Подтвердите его в кошельке; оставьте исходную вкладку открытой.');
+        recoverPendingProof();
       }catch{remote.hidden=true;remote.removeAttribute('href');remoteExpiry=0;if(!busy&&!preparing)button.disabled=false;}
       finally{refreshingRemote=false;}
     }
     remote.addEventListener('click',event=>{if(remote.hidden||remoteExpiry<=Date.now()){event.preventDefault();void refreshRemote();}});
-    mount.replaceChildren(transport,button,cancel,remote);
+    mount.replaceChildren(transport,button,cancel,remote,replace);
     {void refreshRemote();setInterval(()=>{if(!document.hidden)void refreshRemote();},5000);window.addEventListener('focus',()=>void refreshRemote());document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshRemote();});}
     pendingPayload = restorePending();
     if (pendingPayload) {

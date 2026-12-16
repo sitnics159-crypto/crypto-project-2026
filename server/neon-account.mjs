@@ -127,10 +127,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
     const isSubscription = pathname === '/api/account/subscription';
     const isManualOrder = pathname === '/api/account/manual-order';
-    if(isManualOrder && typeof requestManualOrder !== 'function') return json(404,{error:'not_found'});
+    if (isManualOrder && (identityOnly || !googleEnabled || typeof requestManualOrder !== 'function')) return json(404,{error:'not_found'});
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
     const isFinance = pathname === '/api/account/finance';
+    const isOwnership = pathname === '/api/account/wallet/ownership';
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
     const isTonHandoff = pathname === '/api/account/ton/handoff';
@@ -145,8 +146,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
     if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -174,7 +175,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isTonProof && !isEthereumProof && !isTronProof) {
+      if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
@@ -204,10 +205,10 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return signInRequired();
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
-      if(isManualOrder){
-        if(!googleEnabled || user.banned === true) return json(403,{error:'access_denied'});
-        const input=await readBoundedJson(request,1024);
-        if(!input || Object.keys(input).length!==1 || !['basic','pro','business'].includes(input.plan))return json(400,{error:'invalid_plan'});
+      if (isManualOrder) {
+        if (user.banned === true) return json(403,{error:'access_denied'});
+        const input = await readBoundedJson(request,1024);
+        if (!input || Object.keys(input).length !== 1 || !['basic','pro','business'].includes(input.plan)) return json(400,{error:'invalid_plan'});
         return json(200,await requestManualOrder(user.id,input.plan));
       }
       if (isTonProof) {
@@ -219,8 +220,20 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         const input=await readBoundedJson(request,8192);
         if (!input || typeof input !== 'object' || Array.isArray(input)) return json(400,{error:'invalid_request'});
         if (isTonHandoff) {
-          if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.session !== data.session.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
-          if (Object.keys(input).length===1 && input.cancel===true) {tonChallenge.cancel?.(data.session.id);tonHandoff=null;return json(200,{ok:true});}
+          if (!tonHandoff || tonHandoff.subject !== user.id || tonHandoff.expiresAt <= Date.now()) return json(409,{error:'no_active_challenge'});
+          if (input.cancel===true) {
+            const sameSession=tonHandoff.session===data.session.id;
+            const exactNonce=Object.keys(input).length===2 && typeof input.payload==='string' && input.payload===tonHandoff.payload;
+            const legacyCancel=sameSession && Object.keys(input).length===1;
+            // Only the authenticated owner can revoke their specific published
+            // handoff across sessions. Publishing and signing remain restricted.
+            if (!(legacyCancel || (exactNonce && (sameSession || tonHandoff.link)))) return json(409,{error:'no_active_challenge'});
+            tonChallenge.cancel(tonHandoff.session);
+            tonHandoff=null;
+            console.info(JSON.stringify({event:'ton_proof',stage:'handoff_cancelled'}));
+            return json(200,{ok:true});
+          }
+          if (tonHandoff.session !== data.session.id) return json(409,{error:'no_active_challenge'});
           try {
             if(Object.keys(input).length!==1 || typeof input.link!=='string' || input.link.length>4096)throw Error('invalid');
             const link=new URL(input.link);
@@ -280,6 +293,20 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(verified && walletRegistry) await walletRegistry.record(user.id,'tron',input.address);
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
+      // Ownership is independent of finance totals. Never query the ledger to
+      // report wallet verification, and never expose another subject's rows.
+      if (isOwnership) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        if (!walletRegistry) return json(503,{error:'registry_unavailable'});
+        try {
+          const ownership=await walletRegistry.read(user.id);
+          if (!Array.isArray(ownership)) return json(503,{error:'registry_unavailable'});
+          return json(200,{ownership,financialActivation:false});
+        } catch {
+          console.warn(JSON.stringify({event:'wallet_registry',stage:'read_unavailable'}));
+          return json(503,{error:'registry_unavailable'});
+        }
+      }
       if (isFinance) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
@@ -289,22 +316,29 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(walletRegistry){try{ownership=await walletRegistry.read(user.id);}catch{ownership=null;}}
         return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
-      const renderWallet = () => {
+      const renderWallet = async () => {
         const enabled = googleEnabled && tonChallenge && walletRegistry && financeOwnerEmail &&
           user.banned !== true && typeof user.email === 'string' && user.email.toLowerCase() === financeOwnerEmail;
-        const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
+        let confirmed = false;
+        if (enabled) {
+          try {
+            const rows = await walletRegistry.read(user.id);
+            confirmed = Array.isArray(rows) && rows.some(row => row.network === 'ton' && row.address === TON_FINANCIAL_OWNER);
+          } catch { /* A failed read is not proof of either ownership or its absence. */ }
+        }
+        const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", confirmed ? '<p>Подключение только для проверки владения. Переводы не выполняются.</p><p id="ton-connect-status" role="status">Владение TON подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.</p>' : '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
         return new Response(body,{headers:asset.headers});
       };
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
         if (user.banned === true) return json(403, {error:'access_denied'});
-        if (isWallet && googleEnabled && asset) return renderWallet();
+        if (isWallet && googleEnabled && asset) return await renderWallet();
         if (isSubscription || isEntitlements || isCheckout || isWallet) return json(503, {error:'unavailable'});
       }
       if (bindIdentity) await bindIdentity(data);
       if (isWallet) {
         if (!googleEnabled || typeof bindIdentity !== 'function' || !asset) return json(503, {error:'unavailable'});
-        return renderWallet();
+        return await renderWallet();
       }
       const subscription = await loadSubscription(user.id);
       const plan = effectiveLaunchPlan(subscription);
@@ -450,8 +484,9 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
   const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
+  const manualOrdersEnabled = isProductionOrigin && !identityOnly && googleEnabled && typeof productionBind === 'function' && env.COMMERCIAL_MANUAL_ORDERS_ENABLED === 'true';
   let renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
-  if(isProductionOrigin && googleEnabled && env.COMMERCIAL_MANUAL_ORDERS_ENABLED==='true') renderedAccount=renderedAccount.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-manual-orders="enabled"');
+  if (manualOrdersEnabled) renderedAccount = renderedAccount.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-manual-orders="enabled"');
   const assets = new Map([
     ['/account', { body: renderedAccount, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
       'content-security-policy': policy } }],
@@ -459,13 +494,18 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   ]);
   assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
-  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','ton-connect.mjs','tonconnect-manifest.json'];
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','tonconnect-manifest.json'];
   for (const file of walletFiles) {
     let body = await readFile(new URL('../wallet/'+file, import.meta.url));
     const htmlFile = file === 'index.html';
     if (htmlFile) body = body.toString('utf8').replace('href="../"','href="/account"').replace('href="https://crypto-project-2026.onrender.com/account"','href="/account"').replace('Войти в единый аккаунт','Личный кабинет и выход').replace('Google — после включения в основной среде. Публичные данные доступны без входа.','Сессия проверена сервером при открытии страницы. Только публичные данные.');
     assets.set('/account/wallet/'+(htmlFile?'':file), {body,headers:{...privateHeaders,'content-type':htmlFile?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8',...(htmlFile?{'content-security-policy':"default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://crypto-project-2026.onrender.com https://node.shadownet.etherlink.com https://tonapi.io https://toncenter.com https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}:{})}});
   }
+  // Public signing-only document: no session, network request, or registry mutation.
+  if (isProductionOrigin) assets.set('/account/wallet/tron-sign.html', {
+    body: await readFile(new URL('../wallet/tron-sign.html', import.meta.url)),
+    headers: {...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}
+  });
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
   // WalletConnect is optional; a missing bundle must not disable the account.
   const wcProjectId = (env.WALLETCONNECT_PROJECT_ID || '').trim();
@@ -498,7 +538,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance,
-      requestManualOrder: isProductionOrigin && env.COMMERCIAL_MANUAL_ORDERS_ENABLED==='true' ? createManualOrderService(db,auth.href) : null,
+      requestManualOrder: manualOrdersEnabled ? createManualOrderService(db,auth.href) : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,

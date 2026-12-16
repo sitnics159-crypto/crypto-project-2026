@@ -1,4 +1,4 @@
-import {connectEthereumOwner,discoverEthereumWallets} from './ethereum-connect.mjs';
+import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
@@ -154,17 +154,17 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
  const sync=document.createElement('p');sync.setAttribute('aria-live','polite');
  message.after(sync);
- let refreshingOwnership=false;
+ let refreshingOwnership=false, lastOwnershipShown=false;
  const refreshOwnership=async()=>{
   if(refreshingOwnership)return;
   refreshingOwnership=true;
   try{
-   const response=await fetch('/api/account/finance',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+   const response=await fetch('/api/account/wallet/ownership',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
-   for(const network of ['ethereum','ton','tron']){
+   const rows=data.ownership.filter(row=>['ethereum','ton'].includes(row.network)&&typeof row.address==='string');
+   for(const network of ['ethereum','ton']){
     const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
     if(!section)continue;
     let indicator=section.querySelector('[data-shared-ownership]');
@@ -172,8 +172,11 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
     const row=rows.find(entry=>entry.network===network);
     indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
    }
+   const confirmedEthereum=rows.find(entry=>entry.network==='ethereum');
+   if(confirmedEthereum)message.textContent='Владение Ethereum подтверждено и сохранено в едином реестре: '+confirmedEthereum.address+'. Повторная подпись не требуется.';
+   lastOwnershipShown=true;
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch{sync.textContent='Единый реестр недоступен. Подтверждение не установлено.';document.querySelectorAll('[data-shared-ownership]').forEach(node=>{node.textContent='Единый реестр временно недоступен; актуальный статус неизвестен.';});}
+  }catch{sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
   finally{refreshingOwnership=false;}
  };
  void refreshOwnership();
@@ -189,7 +192,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  button.after(choices);
  message.setAttribute('aria-live','polite');
  button.textContent='Выбрать Ethereum-кошелёк';
- const external=byId('signature-start');
+ const external=byId('signature-start'),bybit=byId('bybit-ethereum');
+ bybit.disabled=false;
  external.disabled=false;
  message.textContent='Владение не подтверждено. Начните цифровую подпись.';
  const qr=document.createElement('canvas');qr.hidden=true;
@@ -197,6 +201,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const pairing=document.createElement('div');pairing.hidden=true;
  const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
  const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
+ const mobileDevice=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const openWallet=document.createElement('a');
  openWallet.textContent='Открыть Trust Wallet на телефоне';
  openWallet.hidden=true;openWallet.rel='noreferrer noopener';
@@ -204,7 +209,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const hint=document.createElement('p');hint.textContent='На телефоне нажмите «Открыть Trust Wallet на телефоне». Подтвердите подключение, затем цифровую подпись. Не отправляйте временную ссылку другим людям.';
  pairing.append(openWallet,copy,uriField,hint);
  openWallet.addEventListener('click',event=>{
-  if(!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
+  if(!mobileDevice||!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
   else message.textContent='Подтвердите подключение в Trust Wallet, затем подпишите одноразовое сообщение.';
  });
  copy.addEventListener('click',async()=>{
@@ -219,7 +224,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  function finish(current,status){
   if(attempt!==current)return;
   attempt=null;clearTimeout(current.timer);clearQr();cancel.hidden=true;
-  button.disabled=false;external.disabled=false;
+  button.disabled=false;external.disabled=false;bybit.disabled=false;
   if(status)message.textContent=status;
  }
  function stop(status){
@@ -232,7 +237,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   if(button.disabled||external.disabled||attempt)return;
   const current={controller:new AbortController(),timer:null};
   attempt=current;
-  button.disabled=true;external.disabled=true;cancel.hidden=false;choices.replaceChildren();
+  button.disabled=true;external.disabled=true;bybit.disabled=true;cancel.hidden=false;choices.replaceChildren();
   current.timer=setTimeout(()=>{if(attempt===current)stop('Время ожидания истекло. Начните новое подключение.');},120000);
   try{
    message.textContent='Подготовка WalletConnect…';
@@ -240,7 +245,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(attempt!==current)return;
    const result=await startWalletConnect({
     canvas:qr,signal:current.controller.signal,
-    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=false;}message.textContent='Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.';},
+    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(mobileDevice&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=!mobileDevice;}message.textContent=mobileDevice?'Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.':'На компьютере не открывайте расширение Trust Wallet: используйте QR или скопируйте временную ссылку в WalletConnect на своём телефоне.';},
     onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
    void refreshOwnership();
@@ -250,15 +255,20 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  });
 
  async function sign(wallet){
-  button.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
+  button.disabled=true;external.disabled=true;bybit.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
   try{
    const result=await connectEthereumOwner({provider:wallet.provider});
    void refreshOwnership();
    message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
   }catch(error){
    message.textContent=error?.code===4001?'Подписание отменено в кошельке.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';
-  }finally{button.disabled=false;}
+  }finally{button.disabled=false;external.disabled=false;bybit.disabled=false;}
  }
+ bybit.addEventListener('click',()=>{
+  if(button.disabled||attempt)return;
+  try{void sign({name:'Bybit Wallet',provider:bybitEthereumProvider(window)});}
+  catch(error){message.textContent=error.message;}
+ });
  button.addEventListener('click',async()=>{
   if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
   try{
@@ -275,5 +285,3 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  });
 }else if(ownerConnect){ownerConnect.hidden=true;}
 
-const tronButton=byId('load-tron');
-if(tronButton){tronButton.addEventListener('click',async()=>{if(tronButton.disabled)return;tronButton.disabled=true;const output=byId('tron-balance');output.textContent='Получаем публичный баланс…';try{const response=await fetch('https://crypto-project-2026.onrender.com/api/wallet/tron',{signal:AbortSignal.timeout(12000)});if(!response.ok)throw new Error('HTTP');const data=await response.json();output.textContent=data.status==='available'&&typeof data.balance==='string'&&/^\d+\.\d{6}$/.test(data.balance)?'USDT: '+data.balance:'USDT: недоступен';}catch{output.textContent='USDT: недоступен';}finally{tronButton.disabled=false;}});if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/')tronButton.click();}

@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { recoverAddress } from './ethereum-owner-proof.mjs';
-import { OWNER as ADDRESS } from '../wallet/tron-preview.mjs';
+import { TRON_OWNER as ADDRESS } from '../wallet/tron-signing.mjs';
 const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function tronAddress(hex){
  const payload=Buffer.from('41'+hex.slice(2),'hex');

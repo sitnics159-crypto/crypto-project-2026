@@ -13,4 +13,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node --test wallet/tron-preview.test.mjs
+      - run: node --test wallet/bybit-ownership.test.mjs wallet/tron-preview.test.mjs wallet/tron-signing.test.mjs commercial/tron-owner-proof.test.mjs server/tron-owner-proof-api.test.mjs

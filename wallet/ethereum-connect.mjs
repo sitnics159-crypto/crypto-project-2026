@@ -6,6 +6,11 @@ async function post(path,body,fetcher=fetch){
  if(!response.ok||!data)throw Error(data?.error||'wallet_request_failed');
  return data;
 }
+export function bybitEthereumProvider(target=globalThis){
+ const provider=target.bybitWallet;
+ if(!provider||typeof provider.request!=='function')throw Error('Откройте кабинет в Chrome с подключённым расширением Bybit Wallet.');
+ return provider;
+}
 export async function discoverEthereumWallets(target=globalThis){
  const wallets=new Map(), blocked=new Set();
  const listener=event=>{
