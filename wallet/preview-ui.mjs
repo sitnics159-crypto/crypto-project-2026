@@ -199,6 +199,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const pairing=document.createElement('div');pairing.hidden=true;
  const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
  const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
+ const mobileDevice=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const openWallet=document.createElement('a');
  openWallet.textContent='Открыть Trust Wallet на телефоне';
  openWallet.hidden=true;openWallet.rel='noreferrer noopener';
@@ -206,7 +207,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const hint=document.createElement('p');hint.textContent='На телефоне нажмите «Открыть Trust Wallet на телефоне». Подтвердите подключение, затем цифровую подпись. Не отправляйте временную ссылку другим людям.';
  pairing.append(openWallet,copy,uriField,hint);
  openWallet.addEventListener('click',event=>{
-  if(!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
+  if(!mobileDevice||!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
   else message.textContent='Подтвердите подключение в Trust Wallet, затем подпишите одноразовое сообщение.';
  });
  copy.addEventListener('click',async()=>{
@@ -242,7 +243,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(attempt!==current)return;
    const result=await startWalletConnect({
     canvas:qr,signal:current.controller.signal,
-    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=false;}message.textContent='Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.';},
+    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(mobileDevice&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=!mobileDevice;}message.textContent=mobileDevice?'Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.':'На компьютере не открывайте расширение Trust Wallet: используйте QR или скопируйте временную ссылку в WalletConnect на своём телефоне.';},
     onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
    });
    void refreshOwnership();
