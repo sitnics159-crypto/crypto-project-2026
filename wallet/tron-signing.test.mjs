@@ -36,3 +36,15 @@ test('manual signature guard rejects empty text, address and link before server 
  assert.equal(hasTronSignatureFormat('0x'+'ab'.repeat(65)),true);
  assert.equal(hasTronSignatureFormat('  0x'+'ab'.repeat(65)+'  '),true);
 });
+
+import {connectOkxTron,OKX_TRON_CONNECT_ADDRESS} from './tron-signing.mjs';
+test('OKX connection requests only public account and exact new address; no signing',async()=>{
+ const calls=[];const wallet={request:async arg=>{calls.push(arg);},tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}}};
+ assert.equal(await connectOkxTron({okxwallet:{tronLink:wallet}}),OKX_TRON_CONNECT_ADDRESS);
+ assert.deepEqual(calls,[{method:'tron_requestAccounts'}]);
+ wallet.tronWeb.defaultAddress.base58=TRON_OWNER;
+ await assert.rejects(connectOkxTron({okxwallet:{tronLink:wallet}}),/не предоставил указанный адрес/);
+ await assert.rejects(connectOkxTron({tronLink:wallet}),/не обнаружен/);
+ wallet.request=async()=>{throw {code:4001};};
+ await assert.rejects(connectOkxTron({okxwallet:{tronLink:wallet}}),/отклонено/);
+});
