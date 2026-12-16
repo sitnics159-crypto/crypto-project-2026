@@ -9,6 +9,10 @@ export function manualOrderConfig(env,authIssuer,accountDatabase) {
       env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED!=='true' ||
       env.COMMERCIAL_GOOGLE_AUTH_ENABLED!=='true' ||
       env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED==='true') return null;
+  return manualOrderConnectionConfig(env,authIssuer,accountDatabase);
+}
+
+function manualOrderConnectionConfig(env,authIssuer,accountDatabase) {
   const url=new URL(env.COMMERCIAL_MANUAL_ORDER_DATABASE_URL);
   if (authIssuer!==issuer || !hosts.has(accountDatabase?.hostname) || accountDatabase.pathname!=='/neondb' ||
       !hosts.has(url.hostname)||!['postgres:','postgresql:'].includes(url.protocol)||
@@ -41,9 +45,7 @@ export const manualOrderPermissionCheck=`SELECT current_user AS role,
   WHERE n.nspname='commercial' AND f.oid IS DISTINCT FROM to_regprocedure('commercial.request_manual_order(text,text,text)')
   AND has_function_privilege(current_user,f.oid,'EXECUTE')) AS other_execute`;
 
-export async function installProductionManualOrders(env,server,authIssuer,accountDatabase,{openPool}={}) {
-  const config=manualOrderConfig(env,authIssuer,accountDatabase);
-  if (!config) return undefined;
+async function verifiedOrderPool(config,openPool) {
   if (!openPool) {
     const {Pool}=await import('pg');
     openPool=options=>new Pool(options);
@@ -56,6 +58,29 @@ export async function installProductionManualOrders(env,server,authIssuer,accoun
     if(result.rows?.length!==1||p?.role!==role||p.order_ok!==true||p.elevated!==false||
        p.memberships!==false||p.schema_create!==false||p.table_access!==false||p.other_execute!==false)
       throw Error('Invalid manual order permissions');
+    return db;
+  } catch(error) {
+    await db.end();
+    throw error;
+  }
+}
+
+// Explicit opt-in, catalog-only probe. It does not call the order function,
+// return a service, register a client route, change identity mode or write data.
+export async function probeProductionManualOrders(env,authIssuer,accountDatabase,{openPool}={}) {
+  if (env.COMMERCIAL_MANUAL_ORDER_PROBE_ENABLED!=='true' ||
+      env.COMMERCIAL_MANUAL_ORDERS_ENABLED==='true') return false;
+  const config=manualOrderConnectionConfig(env,authIssuer,accountDatabase);
+  const db=await verifiedOrderPool(config,openPool);
+  await db.end();
+  return true;
+}
+
+export async function installProductionManualOrders(env,server,authIssuer,accountDatabase,{openPool}={}) {
+  const config=manualOrderConfig(env,authIssuer,accountDatabase);
+  if (!config) return undefined;
+  const db=await verifiedOrderPool(config,openPool);
+  try {
     const request=createManualOrderService(db,config.authIssuer);
     server.once('close',()=>{void db.end();});
     return request;

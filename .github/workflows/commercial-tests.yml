@@ -790,4 +790,27 @@ jobs:
           test "$("${db[@]}" -c "SELECT checkpoint_sequence FROM commercial.test_recovery_gate WHERE singleton")" = "$sequence"
           test "$("${db[@]}" -c "SELECT count(*) FROM commercial.test_recovery_gate WHERE verified_until>clock_timestamp() AND server_started_at=pg_postmaster_start_time()")" = 0
 
-
+  manual-order-e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: manual_order_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U test -d manual_order_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Test HTTP order registration against disposable PostgreSQL
+        run: node commercial/manual-order-postgres.integration.mjs
