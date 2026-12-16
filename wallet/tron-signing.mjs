@@ -39,7 +39,8 @@ export async function authorizedTronWeb(root){
  let wallet=current();
  if(!wallet?.ready&&!wallet?.defaultAddress?.base58){
   if(typeof provider?.request!=='function')throw Error('Откройте страницу в DApp-браузере TronLink или совместимом кошельке.');
-  await provider.request({method:modern?'eth_requestAccounts':'tron_requestAccounts'});
+  try{await provider.request({method:modern?'eth_requestAccounts':'tron_requestAccounts'});}
+  catch(error){if(isDeclined(error))throw Error('Подключение TRON отклонено кошельком. Подпись ещё не запрашивалась.');throw error;}
   wallet=current();
  }
  if(wallet?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в кошельке.');
@@ -51,7 +52,10 @@ export async function signOwnership(root,message,onPrompt=()=>{}){
  const wallet=await authorizedTronWeb(root);
  challengeExpiry(message);
  onPrompt();
- const signature=normalizeSignature(await wallet.trx.signMessageV2(message));
+ let raw;
+ try{raw=await wallet.trx.signMessageV2(message);}
+ catch(error){if(isDeclined(error))throw Error('Кошелёк отклонил запрос подписи сообщения TRON.');throw error;}
+ const signature=normalizeSignature(raw);
  if(wallet.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
  challengeExpiry(message);
  return signature;
@@ -74,6 +78,7 @@ export async function signBybitOwnership(provider,message,onPrompt=()=>{}){
  // The server still independently recovers the exact TIP-191 message signer.
  return signature;
 }
+function isDeclined(error){return error?.code===4001||error==='Confirmation declined by user'||error?.message==='Confirmation declined by user';}
 export function readableError(error){
  if(error?.code===4001||error==='Confirmation declined by user')return 'Подпись отклонена владельцем.';
  return error instanceof Error?error.message:'Подпись не подтверждена.';
