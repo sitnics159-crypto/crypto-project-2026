@@ -160,6 +160,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
   refreshingOwnership=true;
   try{
    const response=await fetch('/api/account/wallet/ownership',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(response.status===401||response.status===403)throw Error('Registry authorization required');
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
@@ -174,9 +175,11 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    }
    const confirmedEthereum=rows.find(entry=>entry.network==='ethereum');
    if(confirmedEthereum)message.textContent='Владение Ethereum подтверждено и сохранено в едином реестре: '+confirmedEthereum.address+'. Повторная подпись не требуется.';
+   else if(!button.disabled)message.textContent='В едином реестре нет подтверждения Ethereum. Начните цифровую подпись.';
    lastOwnershipShown=true;
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch{sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
+  }catch(error){if(!button.disabled)message.textContent=error.message==='Registry authorization required'?'Для проверки владения Ethereum войдите в личный кабинет.':'Актуальный статус владения Ethereum неизвестен: реестр недоступен.';
+   sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
   finally{refreshingOwnership=false;}
  };
  void refreshOwnership();
@@ -195,7 +198,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  const external=byId('signature-start'),bybit=byId('bybit-ethereum');
  bybit.disabled=false;
  external.disabled=false;
- message.textContent='Владение не подтверждено. Начните цифровую подпись.';
+ message.textContent='Проверяем статус владения Ethereum в едином реестре…';
  const qr=document.createElement('canvas');qr.hidden=true;
  qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
  const pairing=document.createElement('div');pairing.hidden=true;
