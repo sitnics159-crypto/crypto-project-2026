@@ -45,6 +45,22 @@ try {
  await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('OKX вернул указанный адрес'));
  assert.match(await tronStatus.textContent(),/не цифровая подпись.*Владение не подтверждено/);
  assert.deepEqual(await page.evaluate(()=>window.__okxRequests),[{method:'tron_requestAccounts'}]);
+ // The page is already in an injected DApp browser: do not relaunch OKX.
+ assert.equal(await openOkx.isVisible(),false);
+ assert.equal(await page.locator('#connect-tron-mobile').count(),0);
+ await page.evaluate(()=>{window.okxwallet.tronLink.ready=true;});
+ await tronButton.click();
+ await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
+ assert.match(await tronStatus.textContent(),/OKX вернул указанный адрес/);
+ assert.deepEqual(await page.evaluate(()=>window.__okxRequests),[{method:'tron_requestAccounts'}]);
+ assert.equal(await mobileLink.isVisible(),false);
+ // A denied request must not treat a previously injected address as approval.
+ await page.evaluate(()=>{window.okxwallet.tronLink.ready=false;window.okxwallet.tronLink.request=async()=>({code:4001});});
+ await tronButton.click();
+ await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
+ assert.match(await tronStatus.textContent(),/отклонено/);
+ assert.doesNotMatch(await tronStatus.textContent(),/OKX вернул указанный адрес/);
+ assert.equal(await mobileLink.isVisible(),false);
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
  await page.locator('#address').fill(a);

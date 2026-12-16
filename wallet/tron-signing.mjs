@@ -86,14 +86,53 @@ export function readableError(error){
 
 // Connection-only OKX path. The new owner-supplied address is not a registry configuration.
 export const OKX_TRON_CONNECT_ADDRESS='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
-export async function connectOkxTron(root){
+// Reuse an outstanding native request rather than opening a second approval dialog.
+const okxPendingRequests=new WeakMap();
+const okxCode=value=>Number(value?.code??(typeof value==='number'||typeof value==='string'?value:NaN));
+const okxTimeoutMessage='OKX не ответил вовремя. Проверьте незавершённое окно подключения в Web3 Wallet. Повторное нажатие проверит текущий запрос.';
+function okxRequest(provider){
+ let pending=okxPendingRequests.get(provider);
+ if(!pending){
+  // Invoke synchronously on the click: Android WebView may require the user gesture.
+  try{pending=Promise.resolve(provider.request({method:'tron_requestAccounts'}));}
+  catch(error){pending=Promise.reject(error);}
+  okxPendingRequests.set(provider,pending);
+  const clear=()=>{if(okxPendingRequests.get(provider)===pending)okxPendingRequests.delete(provider);};
+  pending.then(clear,clear);
+ }
+ return pending;
+}
+export async function connectOkxTron(root,{timeoutMs=25000,pollMs=100,addressWaitMs=3000}={}){
  const provider=root.okxwallet?.tronLink;
  if(typeof provider?.request!=='function')throw Error('OKX Wallet не обнаружен. Откройте публичную страницу в DApp-браузере OKX или браузере с расширением OKX Wallet.');
- try{await provider.request({method:'tron_requestAccounts'});}
- catch(error){if(isDeclined(error))throw Error('Подключение TRON отклонено в OKX Wallet.');throw Error('OKX Wallet не подтвердил подключение.');}
- const address=provider.tronWeb?.defaultAddress?.base58;
- if(address!==OKX_TRON_CONNECT_ADDRESS)throw Error('OKX не предоставил указанный адрес TRON. Выберите его в кошельке и повторите подключение.');
- return address;
+ const currentAddress=()=>provider.tronWeb?.defaultAddress?.base58;
+ const expected=()=>{if(currentAddress()!==OKX_TRON_CONNECT_ADDRESS)throw Error('OKX не предоставил указанный адрес TRON. Выберите его в кошельке и повторите подключение.');return OKX_TRON_CONNECT_ADDRESS;};
+ // An already-authorized site does not need to open OKX or repeat authorization.
+ if(provider.ready===true&&currentAddress())return expected();
+ let timer;
+ let result,pendingApproval=false;
+ try{
+  result=await Promise.race([okxRequest(provider),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(okxTimeoutMessage)),timeoutMs);})]);
+ }catch(error){
+  if(error?.message===okxTimeoutMessage)throw error;
+  if(isDeclined(error)||okxCode(error)===4001)throw Error('Подключение TRON отклонено в OKX Wallet.');
+  if(okxCode(error)===4000)pendingApproval=true;
+  else throw Error('OKX Wallet не подтвердил подключение. Проверьте Web3 Wallet и разрешения сайта.');
+ }finally{clearTimeout(timer);}
+ const code=okxCode(result);
+ if(code===4001)throw Error('Подключение TRON отклонено в OKX Wallet.');
+ if(code===4000)pendingApproval=true;
+ else if(Number.isFinite(code)&&code!==200)throw Error('OKX Wallet вернул ошибку подключения ('+code+').');
+ // Native account injection can update after the request resolves. A duplicate
+ // request (4000) is not an approval: wait for the provider to report ready.
+ const deadline=Date.now()+(pendingApproval?timeoutMs:addressWaitMs);
+ do{
+  if(currentAddress()&&(provider.ready===true||(!pendingApproval&&provider.ready!==false)))return expected();
+  if(Date.now()>=deadline)break;
+  await new Promise(resolve=>setTimeout(resolve,Math.min(pollMs,Math.max(0,deadline-Date.now()))));
+ }while(true);
+ if(pendingApproval)throw Error('OKX уже обрабатывает запрос (4000). Завершите его в кошельке, не открывайте второй запрос.');
+ throw Error('OKX не вернул готовый адрес TRON. Проверьте выбранный Web3-кошелёк и разрешение сайта.');
 }
 
 // Validate only the exact address in an official OKX Connect TRON mainnet session.
