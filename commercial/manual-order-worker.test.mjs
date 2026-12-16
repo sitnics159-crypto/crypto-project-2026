@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { manualOrderConfig, installProductionManualOrders, manualOrderPermissionCheck } from '../server/manual-order-startup.mjs';
+import { manualOrderConfig, installProductionManualOrders, manualOrderPermissionCheck, probeProductionManualOrders } from '../server/manual-order-startup.mjs';
 
 const host='ep-ancient-fog-bg5vp81z.c-9.eu-central-1.aws.neon.tech';
 const issuer='https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
@@ -50,4 +50,18 @@ test('every missing or excessive privilege prevents endpoint startup and closes 
     assert.equal(f.calls.length,1);
     assert.equal(f.closed(),1);
   }
+});
+
+test('readiness probe uses only catalog query without opening orders or changing identity mode',async()=>{
+  const f=fixture(privileges);
+  assert.equal(await probeProductionManualOrders(env,issuer,account,f),false);
+  assert.equal(f.options.length,0);
+  const probeEnv={...env,COMMERCIAL_MANUAL_ORDERS_ENABLED:'false',COMMERCIAL_MANUAL_ORDER_PROBE_ENABLED:'true',COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED:'true',COMMERCIAL_GOOGLE_AUTH_ENABLED:'false'};
+  assert.equal(await probeProductionManualOrders(probeEnv,issuer,account,f),true);
+  assert.equal(f.calls.length,1);
+  assert.equal(f.calls[0].sql,manualOrderPermissionCheck);
+  assert.equal(f.closed(),1);
+  const denied=fixture({...privileges,table_access:true});
+  await assert.rejects(probeProductionManualOrders(probeEnv,issuer,account,denied));
+  assert.equal(denied.closed(),1);
 });

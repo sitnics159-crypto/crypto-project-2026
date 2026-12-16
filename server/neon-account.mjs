@@ -1,4 +1,4 @@
-import { installProductionManualOrders } from './manual-order-startup.mjs';
+import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
@@ -485,6 +485,14 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
   let requestManualOrder;
+  if (isProductionOrigin && env.COMMERCIAL_MANUAL_ORDER_PROBE_ENABLED==='true' && env.COMMERCIAL_MANUAL_ORDERS_ENABLED!=='true') {
+    try {
+      const ready=await probeProductionManualOrders(env,auth.href,database);
+      console.info(JSON.stringify({event:'manual_order_connection_probe',ready}));
+    } catch {
+      console.warn(JSON.stringify({event:'manual_order_connection_probe',ready:false}));
+    }
+  }
   if (isProductionOrigin && !identityOnly && googleEnabled && typeof productionBind === 'function') {
     try {
       requestManualOrder = await installProductionManualOrders(env,server,auth.href,database);
