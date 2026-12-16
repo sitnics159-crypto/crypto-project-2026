@@ -1,5 +1,6 @@
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
+import { isEmbeddedMobileAuth } from '../account/browser-auth.mjs';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
@@ -177,9 +178,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     try {
       if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
+          if (isEmbeddedMobileAuth(request.headers.get('user-agent') || '')) return json(400, {error:'external_browser_required'});
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
-              Object.keys(input).some(key => !['provider','callbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
+              (input.errorCallbackURL !== undefined && input.errorCallbackURL !== origin + '/account?auth=retry') ||
+              Object.keys(input).some(key => !['provider','callbackURL','errorCallbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
         }
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)

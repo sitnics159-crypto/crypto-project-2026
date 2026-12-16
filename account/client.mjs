@@ -1,8 +1,24 @@
 import { createAuthClient } from '@neon/auth';
+import { isEmbeddedMobileAuth, authRetryRequested } from './browser-auth.mjs';
 
 const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
 const googleOnly = document.documentElement.dataset.googleAuth === 'enabled';
+const mobileAuthBlocked = googleOnly && isEmbeddedMobileAuth(navigator.userAgent, Boolean(window.okxwallet || window.tronLink || window.tron?.isTronLink || window.bybitWallet || window.tonkeeper || window.ethereum?.isTrust));
+const browserHelp = document.querySelector('#external-browser-help');
+const browserLink = document.querySelector('#external-browser-url');
+const copyBrowserLink = document.querySelector('#copy-external-browser-url');
+browserLink.value = location.origin + '/account';
+browserHelp.hidden = !mobileAuthBlocked;
+copyBrowserLink.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(browserLink.value); copyBrowserLink.textContent = 'Ссылка скопирована'; }
+  catch { browserLink.focus(); browserLink.select(); copyBrowserLink.textContent = 'Скопируйте выделенную ссылку'; }
+});
+const loginPrompt = () => mobileAuthBlocked
+  ? 'Войдите через Google в Chrome, не во встроенном браузере кошелька.'
+  : googleOnly && authRetryRequested(location.search)
+    ? 'Вход не завершён. Начните новый вход через Google в том же обычном браузере.'
+    : 'Войдите или создайте аккаунт.';
 const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
 const manualOrdersEnabled = document.documentElement.dataset.manualOrders === 'enabled';
 const credentials = document.querySelector('#credentials');
@@ -178,11 +194,12 @@ async function refresh({autoRetry = true} = {}) {
   closeRecovery();
   email = session.data?.user?.email ?? '';
   credentials.hidden = googleOnly || Boolean(email);
-  google.hidden = !googleOnly || Boolean(email);
+  google.hidden = !googleOnly || Boolean(email) || mobileAuthBlocked;
+  browserHelp.hidden = !mobileAuthBlocked || Boolean(email);
   signout.hidden = !email;
   verification.hidden = true;
   if (!email) {
-    status.textContent = 'Войдите или создайте аккаунт.';
+    status.textContent = loginPrompt();
     return;
   }
   if (identityOnly) {
@@ -201,7 +218,8 @@ async function refresh({autoRetry = true} = {}) {
   if (response.status === 401) {
     email = '';
     credentials.hidden = googleOnly;
-    google.hidden = !googleOnly;
+    google.hidden = !googleOnly || mobileAuthBlocked;
+    browserHelp.hidden = !mobileAuthBlocked;
     signout.hidden = true;
     status.textContent = 'Сессия завершена. Войдите или создайте аккаунт.';
     return;
@@ -249,8 +267,13 @@ function run(operation) {
 }
 
 google.addEventListener('click', () => run(async () => {
-  const result = await auth.signIn.social({ provider: 'google', callbackURL: location.origin + '/account' });
-  if (result.error) throw new Error();
+  if (mobileAuthBlocked) { status.textContent = loginPrompt(); return; }
+  const result = await auth.signIn.social({
+    provider: 'google',
+    callbackURL: location.origin + '/account',
+    errorCallbackURL: location.origin + '/account?auth=retry'
+  });
+  if (result.error) { status.textContent = 'Вход не завершён. Откройте кабинет в Chrome и начните новый вход.'; return; }
 }));
 credentials.addEventListener('submit', event => {
   event.preventDefault();

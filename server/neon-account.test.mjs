@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { test } from 'node:test';
+import {isEmbeddedMobileAuth,authRetryRequested} from '../account/browser-auth.mjs';
 import { createNeonAccount, createSubscriptionReader } from './neon-account.mjs';
 import { createSepoliaHttpServer } from './sepolia-http.mjs';
 
@@ -455,4 +456,58 @@ test('finance ledger owner only and fails closed',async()=>{
  let result=await(await get()).json();assert.deepEqual(result.ledger,{status:'available',totals:[]});assert.equal(result.revenue,null);
  fail=true;result=await(await get()).json();assert.equal(result.ledger.status,'unavailable');
  user.email='other@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
+});
+
+test('mobile wallet OAuth is blocked before proxy; normal browser uses fixed retry URL', async t => {
+  const origin = 'https://account.example';
+  const calls = [];
+  const account = createNeonAccount({origin, googleEnabled:true, assets:new Map([
+    ['/account',{body:'account fixture',headers:{'content-type':'text/html','cache-control':'no-store'}}]
+  ]), proxy:async (request,path) => {
+    calls.push({path, body:await request.json()});
+    return Response.json({url:'https://accounts.google.com/'});
+  }});
+  const server = createSepoliaHttpServer({account:{origin,handle:account}});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const base='http://127.0.0.1:'+server.address().port;
+  const data={provider:'google',callbackURL:origin+'/account',errorCallbackURL:origin+'/account?auth=retry'};
+  const post=(ua,body=data)=>fetch(base+'/api/auth/sign-in/social',{method:'POST',headers:{origin,'content-type':'application/json','user-agent':ua},body:JSON.stringify(body)});
+  const okx='Mozilla/5.0 (Linux; Android 12; Mobile; wv) AppleWebKit/537.36 Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 OKXWallet';
+  const chrome='Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36';
+  const blocked=await post(okx);
+  assert.equal(blocked.status,400);
+  assert.deepEqual(await blocked.json(),{error:'external_browser_required'});
+  assert.equal(calls.length,0);
+  assert.equal((await post(chrome,{...data,errorCallbackURL:'https://attacker.example/'})).status,400);
+  assert.equal(calls.length,0);
+  assert.equal((await post(chrome)).status,200);
+  assert.deepEqual(calls,[{path:'sign-in/social',body:data}]);
+  const retry=await fetch(base+'/account?auth=retry');
+  assert.equal(retry.status,200);
+  assert.equal(await retry.text(),'account fixture');
+  const invalid=await fetch(base+'/account?neon_auth_session_verifier=invalid',{redirect:'manual'});
+  assert.equal(invalid.status,303);
+  assert.equal(invalid.headers.get('location'),origin+'/account?auth=retry');
+  assert.equal(calls.length,1);
+});
+test('Google OAuth compatibility guard distinguishes mobile WebViews from normal browsers',()=>{
+ const android='Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36';
+ const webview='Mozilla/5.0 (Linux; Android 12; Mobile; wv) AppleWebKit/537.36 Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36';
+ const iphone='Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15';
+ assert.equal(isEmbeddedMobileAuth(webview),true);
+ assert.equal(isEmbeddedMobileAuth(android+' OKXWallet'),true);
+ assert.equal(isEmbeddedMobileAuth(android,true),true);
+ assert.equal(isEmbeddedMobileAuth(iphone+' Mobile/15E148'),true);
+ assert.equal(isEmbeddedMobileAuth(android),false);
+ assert.equal(isEmbeddedMobileAuth(iphone+' Version/17.0 Mobile/15E148 Safari/604.1'),false);
+ assert.equal(isEmbeddedMobileAuth('Mozilla/5.0 (Windows NT 10.0) Chrome/126.0.0.0 Safari/537.36',true),false);
+ assert.equal(isEmbeddedMobileAuth(),false);
+});
+test('OAuth failure is an instruction to retry, never proof of login',()=>{
+ assert.equal(authRetryRequested('?auth=retry'),true);
+ assert.equal(authRetryRequested('?error=state_mismatch'),true);
+ assert.equal(authRetryRequested('?checkout=success'),false);
+ assert.equal(authRetryRequested(''),false);
 });
