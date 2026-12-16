@@ -8,6 +8,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 ALLOWED = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "0BSD", "BlueOak-1.0.0", "BSD-2-Clause", "(Apache-2.0 AND MIT)"}
+# Exact metadata exceptions reviewed from the two installed upstream LICENSE files.
+# This is NOT a commercial-use clearance or a generic Unlicense allowlist.
+REVIEWED_EXACT = {
+    ("node_modules/tweetnacl", "1.0.3", "Unlicense"),
+    ("node_modules/tweetnacl-util", "0.15.1", "Unlicense"),
+}
 DOCS = ("docs/LICENSING_PLAN.md", "THIRD_PARTY_NOTICES.md", "docs/AI_PROVENANCE.md")
 
 
@@ -24,7 +30,8 @@ def inventory(lock):
         version, license_id = pkg.get("version"), pkg.get("license")
         if not isinstance(version, str) or not version.strip():
             raise ValueError(f"Missing version: {path}")
-        if not isinstance(license_id, str) or license_id not in ALLOWED:
+        if not isinstance(license_id, str) or (license_id not in ALLOWED and
+                                                (path, version, license_id) not in REVIEWED_EXACT):
             raise ValueError(f"Missing or unreviewed declared license: {path}: {license_id!r}")
         result.append(dict(path=path, version=version, license=license_id,
                            dev=bool(pkg.get("dev")), optional=bool(pkg.get("optional"))))
@@ -57,6 +64,18 @@ class LicenseChecks(unittest.TestCase):
         self.lock["packages"]["node_modules/example"]["license"] = "AGPL-3.0-only"
         with self.assertRaises(ValueError):
             validate(self.lock, self.recorded)
+
+    def test_exact_reviewed_license(self):
+        self.lock["packages"]["node_modules/tweetnacl"] = {"version": "1.0.3", "license": "Unlicense"}
+        self.assertEqual(len(inventory(self.lock)["packages"]), 2)
+        self.lock["packages"]["node_modules/tweetnacl"]["version"] = "1.0.4"
+        with self.assertRaises(ValueError):
+            inventory(self.lock)
+
+    def test_other_unlicense_package_is_rejected(self):
+        self.lock["packages"]["node_modules/new"] = {"version": "1.0.3", "license": "Unlicense"}
+        with self.assertRaises(ValueError):
+            inventory(self.lock)
 
     def test_version_change(self):
         self.lock["packages"]["node_modules/example"]["version"] = "2.0.0"
