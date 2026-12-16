@@ -163,8 +163,8 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string');
-   for(const network of ['ethereum','ton','tron']){
+   const rows=data.ownership.filter(row=>['ethereum','ton'].includes(row.network)&&typeof row.address==='string');
+   for(const network of ['ethereum','ton']){
     const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
     if(!section)continue;
     let indicator=section.querySelector('[data-shared-ownership]');
@@ -285,5 +285,3 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
  });
 }else if(ownerConnect){ownerConnect.hidden=true;}
 
-const tronButton=byId('load-tron');
-if(tronButton){tronButton.addEventListener('click',async()=>{if(tronButton.disabled)return;tronButton.disabled=true;const output=byId('tron-balance');output.textContent='Получаем публичный баланс…';try{const response=await fetch('https://crypto-project-2026.onrender.com/api/wallet/tron',{signal:AbortSignal.timeout(12000)});if(!response.ok)throw new Error('HTTP');const data=await response.json();output.textContent=data.status==='available'&&typeof data.balance==='string'&&/^\d+\.\d{6}$/.test(data.balance)?'USDT: '+data.balance:'USDT: недоступен';}catch{output.textContent='USDT: недоступен';}finally{tronButton.disabled=false;}});if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/')tronButton.click();}
