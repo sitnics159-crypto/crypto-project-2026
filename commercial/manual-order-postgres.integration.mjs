@@ -61,6 +61,11 @@ try {
   assert.equal((await handler(request())).status,503); // DB rejects unverifiable assertion
   responseSession=session;
   assert.equal((await handler(request({plan:'pro',amountCents:1}))).status,400);
+  // Production starts with an active Free subscription; reproduce the old guard.
+  await admin.query("INSERT INTO commercial.subscriptions(user_id,plan_id,status,starts_at,ends_at) VALUES($1,'free','active',now()-interval '1 day',now()+interval '30 days')",[uid]);
+  assert.equal((await handler(request())).status,503);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_orders')).rows[0].n,0);
+  await admin.query(await readFile(new URL('manual-order-free-upgrade-v2.sql',import.meta.url),'utf8'));
   const results=await Promise.all([handler(request()),handler(request())]);
   for(const res of results) assert.equal(res.status,200);
   const [one,two]=await Promise.all(results.map(res=>res.json()));
@@ -72,8 +77,16 @@ try {
   assert.deepEqual(persisted,{id:one.id,user_id:uid,plan_id:'pro',amount_cents:2900,currency:'USD'});
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_orders')).rows[0].n,1);
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,0);
-  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.subscriptions')).rows[0].n,0);
-  console.log('PASS: verified session fixture -> dedicated identity and order logins -> HTTP handler -> real PostgreSQL pending order; concurrent retry idempotent, no payment or subscription.');
+  const {rows:[free]}=await admin.query('SELECT plan_id,status FROM commercial.subscriptions WHERE user_id=$1',[uid]);
+  assert.deepEqual(free,{plan_id:'free',status:'active'});
+  const {rows:[afterPrivileges]}=await worker.query(manualOrderPermissionCheck);
+  assert.deepEqual(afterPrivileges,privileges);
+  // Existing active paid subscriptions still cannot open another manual order.
+  await admin.query("UPDATE commercial.subscriptions SET plan_id='pro' WHERE user_id=$1",[uid]);
+  assert.equal((await handler(request({plan:'business'}))).status,503);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_orders')).rows[0].n,1);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,0);
+  console.log('PASS: verified session fixture -> dedicated identity and order logins -> HTTP handler -> real PostgreSQL pending order; concurrent retry idempotent, Free subscription unchanged by order; paid subscription guard; no payment.');
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
   await admin.end();
