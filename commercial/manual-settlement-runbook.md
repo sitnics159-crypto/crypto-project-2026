@@ -18,3 +18,13 @@ This flow is manual and has no automatic debit. A pending order is not a payment
 4. Verify settlement count/reference, active plan and absence of duplicates. Record income only after independent real evidence and accounting reconciliation, not merely an order or test.
 
 The migration does not enable any payment rail, send invoices, create payment evidence, grant settlement access to Render or book revenue. The integration test uses fabricated evidence only on disposable CI PostgreSQL.
+
+## Atomic USD ledger migration v2 (pending review)
+
+Use `manual-usd-ledger-atomic-v2.sql` only, replacing the earlier compatibility-only proposal. This is not a payment rail integration. Review and test in a disposable database before requesting explicit production approval. The migration refuses pre-existing manual settlements until reconciled, and disables the old settlement entry point.
+
+Existing orders (including the control order) and new orders default to `live_payment_approved=false`. Never mark a synthetic/control order as live. Only the database owner or a separately authorized operator may approve a **new genuine order** after independently checking a completed transfer, exact USD amount and timestamp, intended recipient, and unique external evidence. Record the approval with a parameterized, order-specific operation; never grant the frontend workers table or settlement access. An operator should record this approval and call the seven-argument settlement in the same database transaction, rolling back on any failure. No actual payment or settlement is permitted solely for testing production.
+
+The new entry point takes the order UUID, channel, provider/bank transaction reference (8–160 chars), exact cents, actual paid timestamp, verified recipient identifier (no sensitive account details in logs), and evidence reference (not payment credentials). The receipt, subscription and settlement linkage commit atomically. An exact retry returns the same subscription; conflicting evidence and duplicate transactions fail closed. USD amounts are now supported by the owner finance totals reader and dashboard. Test only on disposable CI PostgreSQL.
+
+Do not mark gross receipts as net profit. Expense reconciliation and the agreed 49%/51% net-profit allocation are a separate control; do not distribute money automatically. Production activation also requires approved merchant details/payment channel, user-level access tests, latest CI results, owner permission for migration, and verification on Render. No live traffic or payment has been enabled by this PR.
