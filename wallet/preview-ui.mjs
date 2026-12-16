@@ -298,42 +298,54 @@ const okxTronButton=byId('connect-tron'),okxTronStatus=byId('tron-owner-status')
 if(okxTronButton&&okxTronStatus){
  byId('tron-okx-address').textContent=OKX_TRON_CONNECT_ADDRESS;
  okxTronButton.disabled=false;
- const openOkx=byId('open-okx-tron'),mobileLink=byId('okx-mobile-request'),mobileButton=byId('connect-tron-mobile');
+ const openOkx=byId('open-okx-tron'),mobileLink=byId('okx-mobile-request'),fallback=byId('okx-open-fallback');
  const injected=()=>typeof window.okxwallet?.tronLink?.request==='function';
- mobileButton.hidden=!injected();mobileButton.disabled=false;
+ // Never launch the wallet again from its own injected DApp browser.
+ const updateMode=()=>{
+  fallback.hidden=injected();
+  okxTronButton.textContent=injected()?'Подключить TRON внутри OKX Wallet':'Подключить TRON через OKX Connect (без QR)';
+ };
+ updateMode();
  okxTronStatus.textContent='Подключение OKX не выполнено. Владение не подтверждено.';
- openOkx?.addEventListener('click',()=>{
-  okxTronStatus.textContent='Резервное открытие OKX Wallet. Если перехода нет, используйте фиолетовую кнопку OKX Connect.';
+ window.addEventListener('focus',updateMode);
+ openOkx?.addEventListener('click',event=>{
+  if(injected()){event.preventDefault();updateMode();return;}
+  okxTronStatus.textContent='Резервное открытие OKX Wallet. Если перехода нет, вставьте адрес страницы в DApp-браузер OKX.';
  });
- async function connect(forceMobile=false){
+ let mobilePending=false;
+ async function connect(){
   if(okxTronButton.disabled)return;
-  okxTronButton.disabled=true;mobileButton.disabled=true;
-  let timer;
+  updateMode();
+  const native=injected();
+  if(!native&&mobilePending){okxTronStatus.textContent='Мобильный запрос уже создан. Завершите его в OKX или обновите страницу для новой попытки.';return;}
+  okxTronButton.disabled=true;
+  let timer,active=true;
   try{
    let address;
-   if(!forceMobile&&injected()){
-    mobileButton.hidden=false;
-    okxTronStatus.textContent='Запрашиваем публичный адрес TRON в OKX Wallet…';
+   if(native){
+    okxTronStatus.textContent='Проверяем подключение и публичный адрес TRON внутри OKX Wallet…';
     address=await connectOkxTron(window);
    }else{
-    okxTronStatus.textContent='Готовим отдельный мобильный запрос OKX Connect без QR…';
-    timer=setTimeout(()=>{
-     okxTronStatus.textContent='OKX ещё не ответил. Если запрос не открылся, обновите страницу и попробуйте заново в Web3 Wallet, а не в разделе биржи.';
-    },90000);
-    const {connectOkxMobile}=await import('./okx-mobile-bundle.mjs');
-    address=await connectOkxMobile(url=>{
-     mobileLink.href=url; mobileLink.hidden=false;
-     okxTronStatus.textContent='Запрос готов. Нажмите ссылку «Открыть запрос подключения в OKX Wallet» и подтвердите подключение.';
-    });
+    okxTronStatus.textContent='Готовим мобильный запрос OKX Connect без QR…';
+    mobilePending=true;
+    const task=(async()=>{
+     const {connectOkxMobile}=await import('./okx-mobile-bundle.mjs');
+     return connectOkxMobile(url=>{
+      if(!active)return;
+      mobileLink.href=url;mobileLink.hidden=false;
+      okxTronStatus.textContent='Запрос готов. Нажмите ссылку «Открыть запрос подключения в OKX Wallet» и подтвердите подключение.';
+     });
+    })();
+    task.then(()=>{mobilePending=false;},()=>{mobilePending=false;});
+    address=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Время ожидания OKX Connect истекло. Завершите открытый запрос в кошельке или обновите страницу.')),90000);})]);
    }
    okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';
   }catch(error){
    okxTronStatus.textContent='Не удалось подключить OKX. '+(error instanceof Error?error.message:'Проверьте Web3 Wallet и повторите попытку.');
-   if(!forceMobile&&injected())okxTronStatus.textContent+=' Используйте отдельную кнопку OKX Connect ниже.';
+   if(native)okxTronStatus.textContent+=' Не открывайте OKX повторно из его DApp-браузера.';
   }finally{
-   clearTimeout(timer);mobileLink.hidden=true;mobileLink.removeAttribute('href');okxTronButton.disabled=false;mobileButton.disabled=false;
+   active=false;clearTimeout(timer);mobileLink.hidden=true;mobileLink.removeAttribute('href');okxTronButton.disabled=false;updateMode();
   }
  }
  okxTronButton.addEventListener('click',()=>void connect());
- mobileButton.addEventListener('click',()=>void connect(true));
 }

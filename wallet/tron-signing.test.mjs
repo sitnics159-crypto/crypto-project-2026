@@ -59,3 +59,40 @@ test('mobile link only accepts OKX SDK HTTPS connection endpoints',()=>{
  assert.equal(okxMobileLink('https://web3.okx.com/ul/connect?topic=abc'),'https://web3.okx.com/ul/connect?topic=abc');
  for(const url of ['https://web3.okx.com.evil.test/ul/connect?topic=abc','https://web3.okx.com/ul/connect','javascript:alert(1)','https://web3.okx.com/other?topic=abc'])assert.throws(()=>okxMobileLink(url));
 });
+
+test('already-authorized OKX WebView reuses the exact selected account instead of prompting again',async()=>{
+ let calls=0;
+ const provider={ready:true,request:()=>{calls++;throw Error('must not prompt');},tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}}};
+ assert.equal(await connectOkxTron({okxwallet:{tronLink:provider}}),OKX_TRON_CONNECT_ADDRESS);
+ assert.equal(calls,0);
+ provider.tronWeb.defaultAddress.base58=TRON_OWNER;
+ await assert.rejects(connectOkxTron({okxwallet:{tronLink:provider}}),/не предоставил указанный адрес/);
+ assert.equal(calls,0);
+});
+test('OKX status 200 may precede native account injection; wait without a second request',async()=>{
+ let calls=0;
+ const provider={ready:false,request:async()=>{calls++;setTimeout(()=>{provider.ready=true;provider.tronWeb={defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}};},10);return {code:200};}};
+ assert.equal(await connectOkxTron({okxwallet:{tronLink:provider}},{addressWaitMs:100,pollMs:2}),OKX_TRON_CONNECT_ADDRESS);
+ assert.equal(calls,1);
+});
+test('OKX 4000 is pending, not approval; 4001 response is refusal even with a stale address',async()=>{
+ const provider={ready:false,request:async()=>({code:4000}),tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}}};
+ const root={okxwallet:{tronLink:provider}};
+ await assert.rejects(connectOkxTron(root,{timeoutMs:10,pollMs:2}),/4000/);
+ provider.request=async()=>({code:4001});
+ await assert.rejects(connectOkxTron(root),/отклонено/);
+ provider.request=async()=>{throw {code:4000};};
+ setTimeout(()=>{provider.ready=true;},10);
+ assert.equal(await connectOkxTron(root,{timeoutMs:100,pollMs:2}),OKX_TRON_CONNECT_ADDRESS);
+});
+test('timeout releases the page and another click never duplicates an outstanding native request',async()=>{
+ let calls=0,finish;
+ const provider={ready:false,request:()=>{calls++;return new Promise(resolve=>{finish=resolve;});}};
+ const root={okxwallet:{tronLink:provider}};
+ await assert.rejects(connectOkxTron(root,{timeoutMs:10,pollMs:2}),/не ответил вовремя/);
+ const next=connectOkxTron(root,{timeoutMs:100,pollMs:2});
+ assert.equal(calls,1);
+ provider.ready=true;provider.tronWeb={defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}};finish({code:200});
+ assert.equal(await next,OKX_TRON_CONNECT_ADDRESS);
+ assert.equal(calls,1);
+});
