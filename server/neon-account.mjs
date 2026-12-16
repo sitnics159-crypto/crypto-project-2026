@@ -1,3 +1,4 @@
+import { createManualOrderService } from './manual-orders.mjs';
 import { readFile } from 'node:fs/promises';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
@@ -65,7 +66,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -125,6 +126,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     }
     const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
     const isSubscription = pathname === '/api/account/subscription';
+    const isManualOrder = pathname === '/api/account/manual-order';
+    if (isManualOrder && (identityOnly || !googleEnabled || typeof requestManualOrder !== 'function')) return json(404,{error:'not_found'});
     const isCheckout = pathname === '/api/account/test-checkout';
     const isEntitlements = pathname === '/api/account/entitlements';
     const isFinance = pathname === '/api/account/finance';
@@ -143,8 +146,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
     if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -172,7 +175,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
-      if (!isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
+      if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
@@ -202,6 +205,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (!data?.session || typeof user?.id !== 'string' || !user.id || user.id.length > 255 ||
           data.session.userId !== user.id) return signInRequired();
       if (user.emailVerified !== true) return json(403, { error: 'verify_email' });
+      if (isManualOrder) {
+        if (user.banned === true) return json(403,{error:'access_denied'});
+        const input = await readBoundedJson(request,1024);
+        if (!input || Object.keys(input).length !== 1 || !['basic','pro','business'].includes(input.plan)) return json(400,{error:'invalid_plan'});
+        return json(200,await requestManualOrder(user.id,input.plan));
+      }
       if (isTonProof) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
         if (isTonHandoff && request.method === 'GET') {
@@ -475,7 +484,9 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   const identityOnly = isProductionOrigin && auth.href === 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth' && env.COMMERCIAL_GOOGLE_SESSION_ONLY_ENABLED === 'true' && env.COMMERCIAL_PRODUCTION_IDENTITY_ENABLED !== 'true' && env.COMMERCIAL_GOOGLE_AUTH_ENABLED !== 'true';
   const googleEnabled = (isSandboxOrigin && typeof bindIdentity === 'function') || (isProductionOrigin && (identityOnly || (env.COMMERCIAL_GOOGLE_AUTH_ENABLED === 'true' && typeof productionBind === 'function')));
   const accountHtml = googleEnabled ? html.toString('utf8').replace('<html lang="ru">', '<html lang="ru" data-google-auth="enabled">') : html;
-  const renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
+  const manualOrdersEnabled = isProductionOrigin && !identityOnly && googleEnabled && typeof productionBind === 'function' && env.COMMERCIAL_MANUAL_ORDERS_ENABLED === 'true';
+  let renderedAccount = identityOnly ? accountHtml.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-identity-only="enabled"') : accountHtml;
+  if (manualOrdersEnabled) renderedAccount = renderedAccount.toString('utf8').replace('data-google-auth="enabled"','data-google-auth="enabled" data-manual-orders="enabled"');
   const assets = new Map([
     ['/account', { body: renderedAccount, headers: { ...privateHeaders, 'content-type': 'text/html; charset=utf-8',
       'content-security-policy': policy } }],
@@ -527,6 +538,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance,
+      requestManualOrder: manualOrdersEnabled ? createManualOrderService(db,auth.href) : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,
