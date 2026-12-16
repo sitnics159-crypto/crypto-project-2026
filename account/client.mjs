@@ -36,8 +36,8 @@ async function refreshFinance() {
     const set = (id,value) => { document.querySelector('#finance-'+id).textContent=value; };
     set('status','Подтверждённых данных о реальных поступлениях пока нет. Это не означает нулевой баланс.');
     set('revenue','Нет подтверждённых данных'); set('investments','Нет подтверждённых данных');
-    if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=24){
-      const sums=new Map();const personal=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2};
+    if(data.ledger?.status==='available'&&Array.isArray(data.ledger.totals)&&data.ledger.totals.length<=28){
+      const sums=new Map();const personal=new Map();const units={ETH:18,USDT:6,EUR:2,MDL:2,GBP:2,USD:2};
       const purposes={revenue:'Выручка',investment:'Инвестиции',sponsorship:'Спонсорские средства',unclassified:'Назначение не установлено'};
       for(const row of data.ledger.totals){
         if(!Object.hasOwn(purposes,row.purpose)||!Object.hasOwn(units,row.currency)||row.decimals!==units[row.currency]||typeof row.amountAtomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(row.amountAtomic))throw Error();
