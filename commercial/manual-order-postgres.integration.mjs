@@ -86,6 +86,40 @@ try {
   assert.equal((await handler(request({plan:'business'}))).status,503);
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_orders')).rows[0].n,1);
   assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,0);
+  // Settlement is never callable by the two browser worker roles.
+  const settleSql='SELECT commercial.settle_manual_order($1,$2,$3,$4,$5) AS sid';
+  await admin.query("UPDATE commercial.subscriptions SET plan_id='free' WHERE user_id=$1",[uid]);
+  const {rows:[payment]}=await admin.query("SELECT clock_timestamp() AS paid_at");
+  const evidence=[one.id,'bank_transfer','fixture-only-reference-1',2900,payment.paid_at];
+  await assert.rejects(admin.query(settleSql,evidence),/Existing active subscription requires review/);
+  await admin.query(await readFile(new URL('manual-settlement-free-upgrade-v2.sql',import.meta.url),'utf8'));
+  await admin.query("UPDATE commercial.subscriptions SET plan_id='pro' WHERE user_id=$1",[uid]);
+  await assert.rejects(admin.query(settleSql,evidence),/Existing active paid subscription requires review/);
+  await admin.query("UPDATE commercial.subscriptions SET plan_id='free' WHERE user_id=$1",[uid]);
+  await assert.rejects(worker.query(settleSql,evidence),{code:'42501'});
+  await assert.rejects(identity.query(settleSql,evidence),{code:'42501'});
+  await assert.rejects(admin.query(settleSql,[...evidence.slice(0,3),1,evidence[4]]),/Invalid payment evidence/);
+  await assert.rejects(admin.query(settleSql,[...evidence.slice(0,4),new Date('2099-01-01')]),/Invalid payment evidence/);
+  await assert.rejects(admin.query(settleSql,[one.id,'crypto','fixture-only-reference-1',2900,payment.paid_at]),/Invalid channel/);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,0);
+  assert.equal((await admin.query("SELECT plan_id FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid])).rows[0].plan_id,'free');
+  const {rows:[settled]}=await admin.query(settleSql,evidence);
+  assert.equal((await admin.query(settleSql,evidence)).rows[0].sid,settled.sid);
+  await assert.rejects(admin.query(settleSql,[one.id,'bank_transfer','conflicting-reference',2900,payment.paid_at]),/Order already settled/);
+  assert.deepEqual((await admin.query("SELECT plan_id,status FROM commercial.subscriptions WHERE user_id=$1 ORDER BY plan_id",[uid])).rows,[{plan_id:'free',status:'cancelled'},{plan_id:'pro',status:'active'}]);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,1);
+  assert.deepEqual((await worker.query(manualOrderPermissionCheck)).rows[0],privileges);
+  // A second verified customer cannot reuse the same payment reference.
+  const second='70d854c6-11ec-4103-bb23-316f4ec05167';
+  await admin.query('INSERT INTO neon_auth."user" VALUES($1,true,false)',[second]);
+  const secondUid=await bind({session:{userId:second},user:{id:second,emailVerified:true,banned:false}});
+  await admin.query("INSERT INTO commercial.subscriptions(user_id,plan_id,status,starts_at,ends_at) VALUES($1,'free','active',now()-interval '1 day',now()+interval '30 days')",[secondUid]);
+  const secondOrder=await orderService(second,'pro');
+  const {rows:[secondPayment]}=await admin.query('SELECT clock_timestamp() AS paid_at');
+  await assert.rejects(admin.query(settleSql,[secondOrder.id,'bank_transfer',evidence[2],2900,secondPayment.paid_at]),{code:'23505'});
+  assert.equal((await admin.query("SELECT plan_id FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[secondUid])).rows[0].plan_id,'free');
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.manual_settlements')).rows[0].n,1);
+  console.log('PASS: fixture-only settlement upgrades Free atomically after verified evidence input; duplicate reference rolls back; dedicated workers denied.');
   console.log('PASS: verified session fixture -> dedicated identity and order logins -> HTTP handler -> real PostgreSQL pending order; concurrent retry idempotent, Free subscription unchanged by order; paid subscription guard; no payment.');
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
