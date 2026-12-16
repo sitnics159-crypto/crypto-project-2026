@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,tronLinkDeepLink,readMobileChallenge,normalizeSignature,hasTronSignatureFormat,authorizedTronWeb,signOwnership} from './tron-signing.mjs';
 const now=1000;
+const OLD_TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
+test('ownership and OKX use the same new address',()=>{assert.equal(TRON_OWNER,OKX_TRON_CONNECT_ADDRESS);assert.notEqual(TRON_OWNER,OLD_TRON_OWNER);});
 const message='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: '+'ab'.repeat(32)+'\nIssued At: '+now;
 test('mobile URL carries only an exact, unexpired ownership message in fragment',()=>{
  const url=new URL(mobileSignUrl(message,now));
@@ -42,7 +44,7 @@ test('OKX connection requests only public account and exact new address; no sign
  const calls=[];const wallet={request:async arg=>{calls.push(arg);},tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}}};
  assert.equal(await connectOkxTron({okxwallet:{tronLink:wallet}}),OKX_TRON_CONNECT_ADDRESS);
  assert.deepEqual(calls,[{method:'tron_requestAccounts'}]);
- wallet.tronWeb.defaultAddress.base58=TRON_OWNER;
+ wallet.tronWeb.defaultAddress.base58=OLD_TRON_OWNER;
  await assert.rejects(connectOkxTron({okxwallet:{tronLink:wallet}}),/не предоставил указанный адрес/);
  await assert.rejects(connectOkxTron({tronLink:wallet}),/не обнаружен/);
  wallet.request=async()=>{throw {code:4001};};
@@ -53,7 +55,7 @@ import {okxMobileAccount,okxMobileLink} from './tron-signing.mjs';
 test('mobile connection validates the requested TRON mainnet account and rejects other accounts/networks',()=>{
  const session=accounts=>({namespaces:{tron:{accounts}}});
  assert.equal(okxMobileAccount(session(['tron:mainnet:'+OKX_TRON_CONNECT_ADDRESS])),OKX_TRON_CONNECT_ADDRESS);
- for(const accounts of [[],['tron:mainnet:'+TRON_OWNER],['tron:testnet:'+OKX_TRON_CONNECT_ADDRESS]])assert.throws(()=>okxMobileAccount(session(accounts)));
+ for(const accounts of [[],['tron:mainnet:'+OLD_TRON_OWNER],['tron:testnet:'+OKX_TRON_CONNECT_ADDRESS]])assert.throws(()=>okxMobileAccount(session(accounts)));
 });
 test('mobile link only accepts OKX SDK HTTPS connection endpoints',()=>{
  assert.equal(okxMobileLink('https://web3.okx.com/ul/connect?topic=abc'),'https://web3.okx.com/ul/connect?topic=abc');
@@ -65,7 +67,7 @@ test('already-authorized OKX WebView reuses the exact selected account instead o
  const provider={ready:true,request:()=>{calls++;throw Error('must not prompt');},tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}}};
  assert.equal(await connectOkxTron({okxwallet:{tronLink:provider}}),OKX_TRON_CONNECT_ADDRESS);
  assert.equal(calls,0);
- provider.tronWeb.defaultAddress.base58=TRON_OWNER;
+ provider.tronWeb.defaultAddress.base58=OLD_TRON_OWNER;
  await assert.rejects(connectOkxTron({okxwallet:{tronLink:provider}}),/не предоставил указанный адрес/);
  assert.equal(calls,0);
 });
