@@ -149,3 +149,20 @@ export function okxMobileLink(raw){
   throw Error('Небезопасный или неподдерживаемый адрес OKX Connect.');
  return url.href;
 }
+
+// OKX ownership proof: message only, no transaction or allowance.
+export async function signOkxOwnership(root,message,onPrompt=()=>{}){
+ challengeExpiry(message);
+ const provider=root.okxwallet?.tronLink;
+ const wallet=provider?.tronWeb;
+ if(wallet?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в OKX Wallet.');
+ if(typeof wallet.trx?.signMessageV2!=='function')throw Error('OKX Wallet не предоставляет подпись TIP-191 в этом браузере.');
+ onPrompt();
+ let raw;
+ try{raw=await wallet.trx.signMessageV2(message);}
+ catch(error){if(isDeclined(error))throw Error('Подпись отклонена в OKX Wallet.');throw error;}
+ if(provider.tronWeb?.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
+ challengeExpiry(message);
+ // Signature format is not proof; server must independently verify and consume nonce.
+ return normalizeSignature(raw);
+}
