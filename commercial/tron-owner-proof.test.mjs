@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTronSessionChallenge} from './tron-owner-proof.mjs';
 import {ethereumKeccak256,recoverAddress} from './ethereum-owner-proof.mjs';
-import {OWNER} from '../wallet/tron-preview.mjs';
+import {TRON_OWNER as OWNER} from '../wallet/tron-signing.mjs';
+import {OWNER as READ_ONLY_OWNER} from '../wallet/tron-preview.mjs';
 test('known synthetic secp256k1 key verifies with TRON TIP-191 prefix, not Ethereum',()=>{
  const N=0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
  const r=0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n;
@@ -19,6 +20,8 @@ test('TRON challenge is address-bound, session-bound and expires',()=>{
  const fresh=c.issue('owner-a',OWNER);assert.equal(fresh.expiresAt,1300);
  assert.match(fresh.message,/Network: TRON Mainnet/);
  assert.throws(()=>c.issue('owner-a','wrong'));
+ assert.notEqual(OWNER,READ_ONLY_OWNER);
+ assert.throws(()=>c.issue('owner-a',READ_ONLY_OWNER));
  assert.equal(c.verify('owner-b',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
  assert.equal(c.verify('owner-a',{address:'wrong',signature:'0x'+'00'.repeat(65)}),false);
  now=1301;assert.equal(c.verify('owner-a',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
