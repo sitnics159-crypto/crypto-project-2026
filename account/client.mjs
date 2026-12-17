@@ -1,5 +1,6 @@
 import { createAuthClient } from '@neon/auth';
 import { isEmbeddedMobileAuth, authRetryRequested } from './browser-auth.mjs';
+import { manualOrderAvailability } from './manual-order-availability.mjs';
 
 const auth = createAuthClient(location.origin + '/api/auth');
 const google = document.querySelector('#google-signin');
@@ -120,7 +121,6 @@ function showProfile(user) {
   profileName.textContent = name ? 'Здравствуйте, ' + name + '!' : 'Здравствуйте!';
   profileEmail.textContent = user.email;
   profile.hidden = false;
-  manualPanel.hidden = !manualOrdersEnabled;
   sessionWallet.hidden = !googleOnly;
 }
 const recoveryEmail = document.querySelector('#recovery-email');
@@ -186,7 +186,7 @@ async function refresh({autoRetry = true} = {}) {
   clearEntitlements();
   checkout.hidden = true;
   refreshPlan.hidden = true;
-  paymentMode.textContent = 'Проверка подписок в тестовом режиме. Оплата недоступна.';
+  paymentMode.textContent = 'Проверяем подписку. Оплата недоступна.';
   status.textContent = 'Проверяем актуальную подписку…';
   try {
   const session = await auth.getSession();
@@ -236,7 +236,15 @@ async function refresh({autoRetry = true} = {}) {
   await refreshFinance();
   await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + (manualOrdersEnabled ? '.' : ' (тестовый режим).');
-  if (manualOrdersEnabled) paymentMode.textContent = 'Заказ подписки доступен. Автоматическая оплата отключена.';
+  if (manualOrdersEnabled) {
+    const availability = manualOrderAvailability({enabled:manualOrdersEnabled, identityOnly, profileVisible:!profile.hidden && session.data.user?.banned !== true, plan:result.plan});
+    manualPanel.hidden = availability !== 'available';
+    paymentMode.textContent = availability === 'available'
+      ? 'Заказ подписки доступен. Автоматическая оплата отключена.'
+      : availability === 'active'
+        ? 'Подписка активна. Повторный заказ недоступен до окончания срока или отдельного согласования.'
+        : 'Заказ подписки недоступен.';
+  }
   refreshPlan.hidden = false;
   if (result.plan === 'free' && result.testCheckout === true) {
     checkout.hidden = false;
@@ -247,7 +255,10 @@ async function refresh({autoRetry = true} = {}) {
   }
   } catch {
     clearEntitlements();
+    manualPanel.hidden = true;
+    manualStatus.textContent = '';
     checkout.hidden = true;
+    paymentMode.textContent = 'Проверка подписки не завершена. Оплата недоступна.';
     refreshPlan.hidden = false;
     status.textContent = 'Подписка временно недоступна. Обновите тариф.';
     recoveryPending = true;
