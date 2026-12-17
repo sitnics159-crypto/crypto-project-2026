@@ -236,7 +236,7 @@ try {
   assert.equal(reportOrder.currency,'USD');
   assert.equal(reportOrder.live_payment_approved,false);
   const reportSettle='SELECT commercial.settle_report_order($1,$2,$3,$4,$5,$6,$7)::text AS rid';
-  const {rows:[reportPayment]}=await admin.query('SELECT clock_timestamp() AS paid_at');
+  const {rows:[reportPayment]}=await admin.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS paid_at");
   const reportEvidence=[reportOrder.id,'bank_transfer','fixture-report-reference-49',4900,reportPayment.paid_at,'fixture-merchant','fixture-report-evidence'];
   await assert.rejects(admin.query(reportSettle,reportEvidence),/Live report payment not approved/);
   await assert.rejects(worker.query(reportSettle,reportEvidence),{code:'42501'});
