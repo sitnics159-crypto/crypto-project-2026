@@ -565,7 +565,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     }
   }
   const walletDocument = assets.get('/account/wallet/');
-  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
+  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs?v=keeper-safe-1"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs?v=keeper-safe-1"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
   return {
     origin: origin.origin,
     handle: createNeonAccount({
