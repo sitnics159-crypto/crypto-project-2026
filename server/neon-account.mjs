@@ -13,6 +13,7 @@ import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-pro
 
 import { createTronSessionChallenge } from '../commercial/tron-owner-proof.mjs';
 import { createWalletRegistry } from './wallet-registry.mjs';
+import { createReportFinanceReader } from './report-finance.mjs';
 
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
@@ -67,7 +68,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -321,9 +322,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         // This readiness view intentionally cannot credit or infer real payments from test or staging ledgers.
         let ledger={status:'not_connected',totals:[]};
         if(typeof loadFinance==='function'){try{ledger={status:'available',totals:await loadFinance()};}catch{ledger={status:'unavailable',totals:[]};}}
+        let reports={status:'not_connected',summary:null};
+        if(typeof loadReportFinance==='function'){try{reports={status:'available',summary:await loadReportFinance()};}catch{reports={status:'unavailable',summary:null};}}
         let ownership=null;
         if(walletRegistry){try{ownership=await walletRegistry.read(user.id);}catch{ownership=null;}}
-        return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
+        return json(200,{ownership,mode:'read_only',coverage:'unverified',revenue:null,investments:null,ledger,reports,channels:{ethereum:'recipient_not_verified',ton:'reconciliation_not_connected',paynet:manualPaynet?'manual_transfer_only':'not_connected',card:manualPaynet?'manual_transfer_only':'not_connected'},notifications:'not_verified',manualPaynet});
       }
       const renderWallet = async () => {
         const enabled = googleEnabled && tonChallenge && walletRegistry && financeOwnerEmail &&
@@ -451,7 +454,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   });
   db.on('error', () => {});
   server.once('close', () => { void db.end(); });
-  let loadFinance;
+  let loadFinance, loadReportFinance;
   if(origin.origin==='https://crypto-project-2026.onrender.com'&&env.FINANCE_LEDGER_DATABASE_URL){
    try{
     const url=new URL(env.FINANCE_LEDGER_DATABASE_URL);
@@ -461,6 +464,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     financeDb.on('error',()=>{});
     server.once('close',()=>{void financeDb.end();});
     loadFinance=createFinanceReader(financeDb);
+     loadReportFinance=createReportFinanceReader(financeDb);
    }catch{console.warn('Finance ledger reader unavailable');}
   }
   let bindIdentity;
@@ -570,7 +574,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
-      googleEnabled, identityOnly, loadFinance,
+      googleEnabled, identityOnly, loadFinance, loadReportFinance,
       requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,

@@ -517,3 +517,13 @@ test('OAuth failure is an instruction to retry, never proof of login',()=>{
  assert.equal(authRetryRequested('?checkout=success'),false);
  assert.equal(authRetryRequested(''),false);
 });
+
+test('report summary owner-only and isolated from existing ledger errors',async()=>{
+ const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};let calls=0,fail=false;
+ const summary={currency:'USD',unpaidCount:'0',settledCount:'1',grossCents:'4900',reconciledCount:'1',expenseCents:'1000',taxCents:'500',netCents:'3400',ownerCents:'1666',projectCents:'1734'};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json({user,session:{userId:user.id}}),loadFinance:async()=>[],loadReportFinance:async()=>{calls++;if(fail)throw Error();return summary;}});
+ const get=()=>handler(new Request(origin+'/api/account/finance'));
+ let result=await(await get()).json();assert.deepEqual(result.reports,{status:'available',summary});
+ fail=true;result=await(await get()).json();assert.deepEqual(result.reports,{status:'unavailable',summary:null});assert.equal(result.ledger.status,'available');
+ user.email='another@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
+});

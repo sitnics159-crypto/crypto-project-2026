@@ -39,7 +39,7 @@ function clearFinance() {
   financePanel.hidden = true;
   document.querySelector('#finance-manual-paynet').hidden = true;
   document.querySelector('#finance-bank-details').textContent = '';
-  for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications']) document.querySelector('#finance-'+id).textContent = '';
+  for (const id of ['status','revenue','investments','ethereum','ton','paynet','card','notifications','report-unpaid','report-gross','report-costs','report-net','report-split','report-status']) document.querySelector('#finance-'+id).textContent = '';
 }
 async function refreshFinance() {
   const generation = ++financeGeneration;
@@ -70,6 +70,24 @@ async function refreshFinance() {
       }
       set('status',lines.length?'Зарегистрированные поступления: '+lines.join(' | ')+'. Полнота сверки источников не подтверждена.':'Рабочий реестр подключён. Зарегистрированных поступлений пока нет; это не означает нулевой баланс.');
     }else if(data.ledger?.status==='unavailable')set('status','Финансовый реестр временно недоступен. Баланс неизвестен.');
+    for(const key of ['report-unpaid','report-gross','report-costs','report-net','report-split'])set(key,'Нет подтверждённых данных');
+    set('report-status','Сводка разовых отчётов недоступна.');
+    const reports=data.reports?.summary;
+    if(data.reports?.status==='available'&&reports?.currency==='USD'){
+      const unsigned=value=>typeof value==='string'&&/^(0|[1-9][0-9]{0,37})$/.test(value);
+      const signed=value=>typeof value==='string'&&/^-?(0|[1-9][0-9]{0,38})$/.test(value);
+      const usd=value=>{const n=BigInt(value),raw=(n<0n?-n:n).toString().padStart(3,'0');return (n<0n?'-':'')+raw.slice(0,-2)+'.'+raw.slice(-2)+' USD';};
+      if(['unpaidCount','settledCount','grossCents','reconciledCount','expenseCents','taxCents'].every(key=>unsigned(reports[key]))){
+        set('report-unpaid',reports.unpaidCount);
+        set('report-gross',reports.settledCount+' / '+usd(reports.grossCents));
+        set('report-costs',usd(reports.expenseCents)+' / '+usd(reports.taxCents)+' (сверено '+reports.reconciledCount+' из '+reports.settledCount+')');
+        if(signed(reports.netCents)&&unsigned(reports.ownerCents)&&unsigned(reports.projectCents)){
+          set('report-net',usd(reports.netCents));
+          set('report-split',usd(reports.ownerCents)+' / '+usd(reports.projectCents));
+          set('report-status','Расчёт по сверенным разовым отчётам. Не выплата и не общая прибыль проекта.');
+        }else set('report-status',reports.settledCount==='0'?'Зарегистрированных оплат отчётов нет.':'Чистая прибыль и доли ожидают полной сверки расходов и налогов.');
+      }
+    }
     for (const key of ['ethereum','ton','paynet','card']) set(key,labels[data.channels?.[key]] || 'Не проверено');
     // Ownership and payment reconciliation are independent capabilities.
     const registry = Array.isArray(data.ownership) ? data.ownership : null;

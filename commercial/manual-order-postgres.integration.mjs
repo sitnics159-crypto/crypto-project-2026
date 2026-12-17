@@ -8,6 +8,7 @@ import { manualOrderPermissionCheck } from '../server/manual-order-startup.mjs';
 import { buildPilotReport, readPilotTransaction } from './mainnet-pilot-report.mjs';
 import { renderPilotPdf } from './pilot-report-pdf.mjs';
 import { allocateProfit } from './profit-allocation.mjs';
+import { createReportFinanceReader } from '../server/report-finance.mjs';
 
 // Hardcoded disposable CI PostgreSQL only. Never accept DATABASE_URL or production secrets.
 if (process.env.GITHUB_ACTIONS!=='true') throw Error('Requires disposable GitHub Actions database');
@@ -263,6 +264,25 @@ try {
   assert.deepEqual((await worker.query(manualOrderPermissionCheck)).rows[0],privileges);
   console.log('PASS: disposable USD 49 report order -> verified fixture receipt, exact retry, duplicate and late rollback; monthly subscriptions unchanged.');
 
+  // Test the exact new aggregate view on disposable CI, not production.
+  await admin.query('CREATE ROLE owner_finance_reader NOLOGIN; GRANT USAGE ON SCHEMA owner_finance TO owner_finance_reader');
+  await admin.query(await readFile(new URL('report-finance-summary-v1.sql',import.meta.url),'utf8'));
+  const readReports=createReportFinanceReader(admin);
+  assert.equal((await readReports()).netCents,null);
+  const subscriptionReceipt=(await admin.query('SELECT receipt_id FROM commercial.manual_settlements WHERE order_id=$1',[one.id])).rows[0].receipt_id;
+  await assert.rejects(admin.query('INSERT INTO owner_finance.report_reconciliations(receipt_id,expense_cents,tax_cents,evidence_ref) VALUES($1,0,0,$2)',[subscriptionReceipt,'fixture-not-report']),{code:'23503'});
+  await admin.query('INSERT INTO owner_finance.report_reconciliations(receipt_id,expense_cents,tax_cents,evidence_ref) VALUES($1,1000,500,$2)',[reportReceipt.rid,'fixture-verified-expense-tax']);
+  await assert.rejects(admin.query('INSERT INTO owner_finance.report_reconciliations(receipt_id,expense_cents,tax_cents,evidence_ref) VALUES($1,1000,500,$2)',[reportReceipt.rid,'fixture-duplicate']),{code:'23505'});
+  const expectedReport={currency:'USD',unpaidCount:'0',settledCount:'1',grossCents:'4900',reconciledCount:'1',expenseCents:'1000',taxCents:'500',netCents:'3400',ownerCents:'1666',projectCents:'1734'};
+  await admin.query('SET ROLE owner_finance_reader');
+  try {
+    assert.deepEqual(await readReports(),expectedReport);
+    await assert.rejects(admin.query('SELECT * FROM owner_finance.report_reconciliations'),{code:'42501'});
+    await assert.rejects(admin.query('INSERT INTO owner_finance.report_reconciliations(receipt_id,expense_cents,tax_cents,evidence_ref) VALUES($1,0,0,$2)',[reportReceipt.rid,'fixture-denied']),{code:'42501'});
+  } finally { await admin.query('RESET ROLE'); }
+  await assert.rejects(worker.query('SELECT * FROM owner_finance.report_summary'),{code:'42501'});
+  await assert.rejects(identity.query('SELECT * FROM owner_finance.report_summary'),{code:'42501'});
+  console.log('PASS: read-only report totals and reconciled 49/51, dedicated reader only, no subscription or duplicate receipts.');
 
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
