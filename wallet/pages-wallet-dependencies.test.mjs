@@ -51,3 +51,15 @@ test('Pages deploy includes the pinned, generated OKX Connect bundle and verifie
  assert.equal(pkg.dependencies['@okxconnect/universal-provider'],'1.9.1');
  assert.doesNotMatch(read('wallet/preview-ui.mjs'),/import\('\.\/okx-mobile-bundle\.mjs'\)/);
 });
+
+test('TRON QR is local, optional and shares the validated direct-link challenge',()=>{
+ const html=read('wallet/index.html'),ui=read('wallet/preview-ui.mjs'),entry=read('wallet/ton-qr-entry.mjs');
+ assert.match(html,/id="keeper-tron-qr-wrap" hidden/);
+ assert.match(html,/canvas id="keeper-tron-qr"/);
+ assert.match(ui,/renderTronQr\(qr,url.value\)/);
+ assert.match(ui,/QR-код недоступен. Используйте прямую ссылку/);
+ assert.match(ui,/expiryTimer=setTimeout/);
+ assert.match(entry,/validatedTronQrUrl\(link\)/);
+ assert.match(entry,/QRCode\.toCanvas/);
+ assert.doesNotMatch(ui,/api\.qrserver\.com|chart\.googleapis\.com/);
+});
