@@ -370,8 +370,8 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
-  resetWalletReturn(returnStorage);
   clearProfile();
+  resetWalletReturn(returnStorage);
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
