@@ -302,6 +302,41 @@ try {
   await assert.rejects(identity.query('SELECT * FROM owner_finance.report_summary'),{code:'42501'});
   console.log('PASS: read-only report totals and reconciled 49/51, dedicated reader only, no subscription or duplicate receipts.');
 
+
+  // Expired-but-still-active paid records: the order API already allows renewal.
+  // Reproduce the mismatch before applying the follow-up migration.
+  await admin.query("UPDATE commercial.subscriptions SET starts_at=now()-interval '32 days', ends_at=now()-interval '1 day' WHERE id=$1",[live.sid]);
+  const renewal=await orderService(subject,'pro');
+  assert.equal(renewal.status,'awaiting_payment_instructions');
+  assert.notEqual(renewal.id,one.id);
+  const {rows:[renewalTime]}=await admin.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS paid_at");
+  const renewalEvidence=[renewal.id,'bank_transfer','fixture-renewal-reference-1',2900,renewalTime.paid_at,'fixture-merchant','fixture-renewal-evidence'];
+  await admin.query('UPDATE commercial.manual_orders SET live_payment_approved=true WHERE id=$1',[renewal.id]);
+  await assert.rejects(admin.query(settleLedger,renewalEvidence),/Existing active paid subscription requires review/);
+  assert.deepEqual(await counts(),{receipts:2,settlements:1});
+  await admin.query(await readFile(new URL('manual-usd-expired-subscription-v3.sql',import.meta.url),'utf8'));
+  await assert.rejects(worker.query(settleLedger,renewalEvidence),{code:'42501'});
+  await assert.rejects(identity.query(settleLedger,renewalEvidence),{code:'42501'});
+  await assert.rejects(admin.query(settleSql,renewalEvidence.slice(0,5)),/Legacy settlement disabled/);
+  // A genuinely unexpired active paid subscription is still protected.
+  await admin.query("UPDATE commercial.subscriptions SET ends_at=now()+interval '1 day' WHERE id=$1",[live.sid]);
+  await assert.rejects(admin.query(settleLedger,renewalEvidence),/Existing active paid subscription requires review/);
+  await admin.query("UPDATE commercial.subscriptions SET ends_at=now()-interval '1 day' WHERE id=$1",[live.sid]);
+  await admin.query("CREATE FUNCTION commercial.fixture_renewal_fail() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture renewal late failure'; END; $; CREATE TRIGGER fixture_renewal_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_renewal_fail()");
+  await assert.rejects(admin.query(settleLedger,renewalEvidence),/fixture renewal late failure/);
+  assert.deepEqual(await counts(),{receipts:2,settlements:1});
+  assert.equal((await admin.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[live.sid])).rows[0].status,'active');
+  await admin.query('DROP TRIGGER fixture_renewal_fail ON commercial.manual_settlements; DROP FUNCTION commercial.fixture_renewal_fail()');
+  const {rows:[renewed]}=await admin.query(settleLedger,renewalEvidence);
+  assert.notEqual(renewed.sid,live.sid);
+  assert.equal((await admin.query(settleLedger,renewalEvidence)).rows[0].sid,renewed.sid);
+  assert.deepEqual(await counts(),{receipts:3,settlements:2});
+  assert.equal((await admin.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[live.sid])).rows[0].status,'expired');
+  assert.deepEqual((await admin.query("SELECT id,plan_id,status FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid])).rows,[{id:renewed.sid,plan_id:'pro',status:'active'}]);
+  assert.deepEqual(await readReports(),expectedReport);
+  assert.deepEqual((await worker.query(manualOrderPermissionCheck)).rows[0],privileges);
+  console.log('PASS: expired subscription renewal with atomic receipt, idempotent retry, rollback, active paid guard and worker denial.');
+
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
   await admin.end();
