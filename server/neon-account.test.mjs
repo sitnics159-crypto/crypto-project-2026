@@ -569,3 +569,32 @@ test('actual versioned wallet entry URLs load via HTTP without exposing protecte
  assert.equal(document.status,303);
  assert.equal(document.headers.get('location'),origin+'/account');
 });
+
+test('TRON code exchange never creates ownership outside the original owner session',async()=>{
+ const {createTronSessionChallenge}=await import('../commercial/tron-owner-proof.mjs');
+ const {TRON_OWNER}=await import('../wallet/tron-signing.mjs');
+ const origin='https://account.example';let records=0,sessionReads=0;
+ const handler=createNeonAccount({origin,assets:new Map(),googleEnabled:true,financeOwnerEmail:'owner@example.com',
+  tronChallenge:createTronSessionChallenge(),walletRegistry:{record:async()=>{records++;}},proxy:async request=>{
+   sessionReads++;const cookie=request.headers.get('cookie');
+   if(!cookie)return Response.json(null);
+   const id=cookie==='owner-a'?'a':cookie==='owner-b'?'b':'other';
+   return Response.json({user:{id,email:id==='other'?'other@example.com':'owner@example.com',emailVerified:true},session:{id,userId:id}});
+  }});
+ const post=(path,body,cookie='',source=origin)=>handler(new Request(origin+'/api/account/tron/'+path,{method:'POST',headers:{origin:source,'content-type':'application/json',cookie},body:JSON.stringify(body)}));
+ assert.equal((await post('challenge',{address:TRON_OWNER})).status,401);
+ assert.equal((await post('challenge',{address:TRON_OWNER},'other')).status,403);
+ const challenge=await (await post('challenge',{address:TRON_OWNER},'owner-a')).json();
+ assert.match(challenge.code,/^[0-9a-f]{16}$/);
+ const before=sessionReads;
+ assert.equal((await post('handoff',{code:challenge.code},'','https://other.example')).status,403);
+ assert.equal((await post('handoff?v=1',{code:challenge.code})).status,404);
+ assert.deepEqual(await (await post('handoff',{code:challenge.code})).json(),{message:challenge.message,expiresAt:challenge.expiresAt});
+ const invalid='0x'+'00'.repeat(65);
+ assert.deepEqual(await (await post('handoff',{code:challenge.code,signature:invalid})).json(),{received:true,verified:false});
+ assert.equal(sessionReads,before);assert.equal(records,0);
+ assert.equal((await post('verify',{address:TRON_OWNER,code:challenge.code})).status,401);
+ assert.equal((await post('verify',{address:TRON_OWNER,code:challenge.code},'owner-b')).status,409);
+ assert.equal((await post('verify',{address:TRON_OWNER,code:challenge.code},'owner-a')).status,403);
+ assert.equal(records,0);
+});
