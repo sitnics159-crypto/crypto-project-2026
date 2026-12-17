@@ -216,3 +216,29 @@ export async function waitKeeperTronCapabilities(root,{timeoutMs=1500,pollMs=100
  }
  return c;
 }
+
+// Explicit account-only permission: shares the same selection and native request
+// as signing, but never invokes signMessageV2.
+export function keeperTronAccountState(root){
+ const c=keeperTronCapabilities(root);
+ return {detected:c.detected,hasAddress:c.addressAvailable,addressMatches:c.addressMatches,canSignMessage:c.canSignMessage,canRequest:typeof selectedTron(root).provider?.request==='function'};
+}
+export async function requestKeeperTronAccounts(root,{timeoutMs=20000,addressWaitMs=3000,pollMs=100}={}){
+ const before=keeperTronAccountState(root);
+ if(before.hasAddress)return before;
+ discoverTronProvider(root);
+ const {provider,method,current}=selectedTron(root);
+ if(typeof provider?.request!=='function'||!method)throw Error('Распознанный API подключения TRON недоступен. Это ограничение совместимости кошелька.');
+ try{
+  const result=await requestTronAuthorization(provider,method,timeoutMs);
+  if(Number(result?.code)===4001)throw {code:4001};
+  if(Number.isFinite(Number(result?.code))&&Number(result.code)!==200)throw Error('Кошелёк не подтвердил подключение TRON ('+result.code+').');
+ }catch(error){
+  if(isDeclined(error))throw Error('Доступ к адресу отклонён владельцем. Подпись не запрашивалась.');
+  throw error;
+ }
+ const deadline=Date.now()+addressWaitMs;
+ while(!connected(current())&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,pollMs));
+ if(selectedTron(root).provider!==provider)throw Error('Провайдер кошелька изменился. Повторите проверку.');
+ return keeperTronAccountState(root);
+}

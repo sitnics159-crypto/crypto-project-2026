@@ -25,10 +25,6 @@ try {
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
  await tronButton.click();
  await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен'));
- await page.evaluate(()=>{window.tron={tronWeb:false,request:()=>{throw Error('probe must not request');}};});
- await tronButton.click();
- assert.match(await tronStatus.textContent(),/ещё не авторизован/);
- await page.evaluate(()=>{delete window.tron;});
  // Synthetic provider: capability detection must not request accounts, signatures or transactions.
  await page.evaluate(address=>{
   window.__tronCalls=[];
@@ -47,6 +43,22 @@ try {
  assert.equal(await tronButton.isDisabled(),false);
  assert.equal(page.url(),initialUrl);
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
+ // Mobile-style delayed account injection: explicit permission reads address only.
+ await page.evaluate(address=>{
+  delete window.tronLink;
+  window.tron={isTronLink:true,tronWeb:false,request:async request=>{
+   window.__tronCalls.push(request.method);
+   setTimeout(()=>{window.tron.tronWeb={defaultAddress:{base58:address},trx:{signMessageV2:()=>{throw Error('must not sign');}}};},50);
+   return [address];
+  }};
+ },address);
+ await tronButton.click();
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('адрес не предоставлен'));
+ await page.locator('#keeper-tron-connect-address').click();
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Адрес совпадает;'),{timeout:10000});
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),['eth_requestAccounts']);
+ assert.equal(page.url(),initialUrl);
+
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
  await page.locator('#address').fill(a);

@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,keeperTronCapabilities,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,keeperTronAccountState,requestKeeperTronAccounts,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -299,9 +299,24 @@ if(keeperButton&&keeperStatus){
  byId('tron-keeper-address').textContent=TRON_OWNER;
  keeperButton.disabled=false;
  keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
- keeperButton.addEventListener('click',()=>{
-  const c=keeperTronCapabilities(window);
-  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. Откройте страницу в DApp-браузере Keeper и выберите TRON.':!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON. Проверьте выбранный аккаунт и разрешения сайта.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
+ const connectAddress=byId('keeper-tron-connect-address');
+ const showState=c=>{
+  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. В обычном Chrome его может не быть. Если в браузере Keeper результат тот же, поддержка TIP-191 не подтверждена; не создавайте перевод.':!c.hasAddress?(c.canRequest?'TRON API обнаружен, но адрес не предоставлен. Нажмите «Разрешить чтение адреса TRON».':'TRON API обнаружен, но адрес не предоставлен; распознанный API подключения недоступен.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
+ };
+ keeperButton.addEventListener('click',async()=>{
+   if(keeperButton.disabled)return;
+   keeperButton.disabled=true;connectAddress.disabled=true;
+   try{await waitKeeperTronCapabilities(window);showState(keeperTronAccountState(window));}
+   catch{keeperStatus.textContent='Не удалось прочитать TRON API. Владение не подтверждено.';}
+   finally{keeperButton.disabled=false;connectAddress.disabled=false;}
+  });
+ connectAddress.addEventListener('click',async()=>{
+  if(connectAddress.disabled)return;
+  connectAddress.disabled=true;keeperButton.disabled=true;
+  keeperStatus.textContent='Запрашиваем только разрешение на чтение адреса TRON…';
+  try{showState(await requestKeeperTronAccounts(window));}
+  catch(error){keeperStatus.textContent=error.message;}
+  finally{connectAddress.disabled=false;keeperButton.disabled=false;}
  });
  if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
   const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
