@@ -24,5 +24,19 @@ test('TRON challenge is address-bound, session-bound and expires',()=>{
  assert.throws(()=>c.issue('owner-a',READ_ONLY_OWNER));
  assert.equal(c.verify('owner-b',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
  assert.equal(c.verify('owner-a',{address:'wrong',signature:'0x'+'00'.repeat(65)}),false);
- now=1301;assert.equal(c.verify('owner-a',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
+ now=1300;assert.equal(c.verify('owner-a',{address:OWNER,signature:'0x'+'00'.repeat(65)}),false);
+});
+
+test('Keeper TRON challenge rejects both superseded owner addresses',()=>{
+ const c=createTronSessionChallenge({clock:()=>1000});
+ assert.equal(OWNER,'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
+ for(const old of ['TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS','TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM'])assert.throws(()=>c.issue('owner-a',old),/Invalid challenge/);
+ assert.match(c.issue('owner-a',OWNER).message,/Address: TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E/);
+});
+
+test('expired challenges free capacity at the exact 300 second boundary',()=>{
+ let now=1000;const c=createTronSessionChallenge({clock:()=>now});
+ for(let i=0;i<128;i++)c.issue('owner-'+i,OWNER);
+ now=1299;assert.throws(()=>c.issue('other',OWNER),/Capacity/);
+ now=1300;assert.doesNotThrow(()=>c.issue('other',OWNER));
 });

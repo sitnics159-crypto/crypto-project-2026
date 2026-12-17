@@ -144,7 +144,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
           body = Buffer.concat(chunks);
         }
         const headers = new Headers();
-        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest']) {
+        for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'user-agent']) {
           if (incoming.headers[key]) headers.set(key, incoming.headers[key]);
         }
         const request = new Request(account.origin + incoming.url, {

@@ -11,7 +11,7 @@ function tronAddress(hex){
 }
 export function createTronSessionChallenge({clock=()=>Math.floor(Date.now()/1000)}={}){
  const pending=new Map();
- function prune(now){for(const [id,c] of pending)if(now<c.time||now-c.time>300)pending.delete(id);}
+ function prune(now){for(const [id,c] of pending)if(now<c.time||now-c.time>=300)pending.delete(id);}
  return {
  issue(id,address){
   if(typeof id!=='string'||!id||id.length>255||address!==ADDRESS)throw Error('Invalid challenge');

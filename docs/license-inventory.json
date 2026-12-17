@@ -318,6 +318,69 @@
       "optional": false
     },
     {
+      "path": "node_modules/@okxconnect/core",
+      "version": "1.9.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/core/node_modules/base-x",
+      "version": "4.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/core/node_modules/bs58",
+      "version": "5.0.0",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/core/node_modules/cross-fetch",
+      "version": "4.1.0",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/core/node_modules/multiformats",
+      "version": "9.4.2",
+      "license": "(Apache-2.0 AND MIT)",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/core/node_modules/uint8arrays",
+      "version": "3.1.0",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/universal-provider",
+      "version": "1.9.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/universal-provider/node_modules/base-x",
+      "version": "4.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@okxconnect/universal-provider/node_modules/bs58",
+      "version": "5.0.0",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/@scure/base",
       "version": "1.2.6",
       "license": "MIT",
@@ -367,6 +430,62 @@
       "optional": false
     },
     {
+      "path": "node_modules/@stablelib/binary",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/ed25519",
+      "version": "1.0.3",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/hash",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/int",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/random",
+      "version": "1.0.2",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/sha256",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/sha512",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@stablelib/wipe",
+      "version": "1.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/@standard-schema/spec",
       "version": "1.1.0",
       "license": "MIT",
@@ -377,6 +496,55 @@
       "path": "node_modules/@supabase/auth-js",
       "version": "2.79.0",
       "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@types/lodash",
+      "version": "4.17.28",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/app",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/base",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/core",
+      "version": "1.1.2",
+      "license": "Apache-2.0",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/errors",
+      "version": "0.1.2",
+      "license": "Apache-2.0",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/features",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/@wallet-standard/wallet",
+      "version": "1.1.1",
+      "license": "Apache-2.0",
       "dev": false,
       "optional": false
     },
@@ -689,6 +857,13 @@
       "optional": false
     },
     {
+      "path": "node_modules/chalk",
+      "version": "5.6.2",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/chokidar",
       "version": "5.0.0",
       "license": "MIT",
@@ -717,8 +892,22 @@
       "optional": false
     },
     {
+      "path": "node_modules/commander",
+      "version": "13.1.0",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/cookie-es",
       "version": "1.2.3",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/core-js",
+      "version": "2.6.12",
       "license": "MIT",
       "dev": false,
       "optional": false
@@ -733,6 +922,13 @@
     {
       "path": "node_modules/crossws",
       "version": "0.3.5",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/crypto-js",
+      "version": "4.2.0",
       "license": "MIT",
       "dev": false,
       "optional": false
@@ -871,6 +1067,13 @@
       "optional": false
     },
     {
+      "path": "node_modules/immediate",
+      "version": "3.0.6",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/inherits",
       "version": "2.0.4",
       "license": "ISC",
@@ -899,6 +1102,13 @@
       "optional": false
     },
     {
+      "path": "node_modules/isutf8",
+      "version": "4.0.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/jose",
       "version": "6.2.19",
       "license": "MIT",
@@ -916,6 +1126,20 @@
       "path": "node_modules/kysely",
       "version": "0.29.9",
       "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/lie",
+      "version": "3.1.1",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/localforage",
+      "version": "1.10.0",
+      "license": "Apache-2.0",
       "dev": false,
       "optional": false
     },
@@ -1179,6 +1403,13 @@
       "optional": false
     },
     {
+      "path": "node_modules/process",
+      "version": "0.11.10",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/process-warning",
       "version": "1.0.0",
       "license": "MIT",
@@ -1361,8 +1592,36 @@
       "optional": false
     },
     {
+      "path": "node_modules/tweetnacl",
+      "version": "1.0.3",
+      "license": "Unlicense",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/tweetnacl-util",
+      "version": "0.15.1",
+      "license": "Unlicense",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/ua-parser-js",
+      "version": "1.0.42",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
       "path": "node_modules/ufo",
       "version": "1.6.4",
+      "license": "MIT",
+      "dev": false,
+      "optional": false
+    },
+    {
+      "path": "node_modules/uint8array-extras",
+      "version": "1.6.0",
       "license": "MIT",
       "dev": false,
       "optional": false

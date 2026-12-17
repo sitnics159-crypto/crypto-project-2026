@@ -1,5 +1,6 @@
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
+import { isEmbeddedMobileAuth } from '../account/browser-auth.mjs';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
@@ -177,9 +178,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     try {
       if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
+          if (isEmbeddedMobileAuth(request.headers.get('user-agent') || '')) return json(400, {error:'external_browser_required'});
           const input = await readBoundedJson(request.clone(), 4096);
           if (input?.provider !== 'google' || input.callbackURL !== origin + '/account' ||
-              Object.keys(input).some(key => !['provider','callbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
+              (input.errorCallbackURL !== undefined && input.errorCallbackURL !== origin + '/account?auth=retry') ||
+              Object.keys(input).some(key => !['provider','callbackURL','errorCallbackURL','disableRedirect'].includes(key))) return json(400, {error:'invalid_social_request'});
         }
         const upstreamRequest = pathname === '/api/auth/get-session'
           ? new Request(request.url + '?disableCookieCache=true', request)
@@ -290,7 +293,13 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
         const verified=tronChallenge.verify(data.session.id,input);
-        if(verified && walletRegistry) await walletRegistry.record(user.id,'tron',input.address);
+        if(verified && walletRegistry){
+           try{await walletRegistry.record(user.id,'tron',input.address);}
+           catch(error){
+             if(error?.code==='wallet_registry_conflict')return json(409,{error:'wallet_registry_conflict',verified:false,scope:'signature_only',financialActivation:false,persisted:false});
+             throw error;
+           }
+         }
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
       // Ownership is independent of finance totals. Never query the ledger to
@@ -556,7 +565,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     }
   }
   const walletDocument = assets.get('/account/wallet/');
-  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
+  walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs?v=keeper-safe-1"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs?v=keeper-safe-1"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
   return {
     origin: origin.origin,
     handle: createNeonAccount({
@@ -565,7 +574,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
-      tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' ? createTronSessionChallenge() : null,
+      tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' && env.KEEPER_TRON_REGISTRY_V7_READY === 'true' ? createTronSessionChallenge() : null,
       ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge({expectedAddresses:['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']}) : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,

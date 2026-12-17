@@ -83,3 +83,7 @@ jobs:
           if missing:
               raise SystemExit("Missing checks: " + ", ".join(missing))
           PY
+
+      - name: Verify Pages wallet module dependencies
+        run: |
+          node --test wallet/tron-signing.test.mjs wallet/pages-wallet-dependencies.test.mjs

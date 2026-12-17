@@ -15,6 +15,23 @@ try {
  await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result:p.method==='eth_chainId'?'0x1f34f':'0xde0b6b3a7640000'},headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto('http://127.0.0.1:4173/wallet/');
+ const tronStatus=page.locator('#tron-owner-status');
+ assert.equal(await page.locator('#tron-keeper-address').textContent(),'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
+ assert.equal(await page.locator('#keeper-tron-owner-flow').isVisible(),false);
+ assert.equal(await page.locator('#open-okx-tron').count(),0);
+ assert.equal(await page.locator('#connect-tron').count(),0);
+ assert.equal(await page.locator('#keeper-tron-connect-address').count(),0);
+ assert.match(await tronStatus.textContent(),/Подключение Keeper временно приостановлено/);
+ const initialUrl=page.url();
+ await page.evaluate(()=>{
+  window.__tronCalls=[];
+  Object.defineProperty(window,'tron',{configurable:true,get(){window.__tronCalls.push('provider access');return {request:()=>{throw Error('unexpected request');}};}});
+  window.addEventListener('TIP6963:requestProvider',()=>window.__tronCalls.push('provider discovery'));
+ });
+ await tronStatus.click();
+ assert.equal(page.url(),initialUrl);
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
+
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
  await page.locator('#address').fill(a);

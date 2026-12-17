@@ -37,6 +37,12 @@
 </section>
 <p id="entitlements-status" role="status" hidden></p>
 <button type="button" id="google-signin" hidden aria-label="Войти через Google"><strong>Войти через Google</strong></button>
+<section id="external-browser-help" hidden aria-label="Безопасный вход">
+<p>Для входа через Google откройте адрес ниже в обычном Chrome или Safari. Не входите через Google в браузере OKX, TronLink или другого кошелька. После входа вернитесь в кабинет и используйте доступный способ подписи.</p>
+<label for="external-browser-url">Адрес кабинета</label>
+<input id="external-browser-url" type="url" readonly>
+<button type="button" id="copy-external-browser-url">Скопировать ссылку кабинета</button>
+</section>
 <form id="credentials" hidden>
 <label>Электронная почта <input name="email" type="email" autocomplete="email" required maxlength="254"></label>
 <label>Пароль <input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
