@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,keeperTronAccountState,requestKeeperTronAccounts,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -294,30 +294,11 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
 }else if(ownerConnect){ownerConnect.hidden=true;}
 
 
-const keeperButton=byId('connect-tron'),keeperStatus=byId('tron-owner-status');
-if(keeperButton&&keeperStatus){
+// Keeper's TRON-specific provider API is not documented/verified. The public
+// preview must not discover, read, or invoke any injected TRON provider.
+const keeperStatus=byId('tron-owner-status');
+if(keeperStatus){
  byId('tron-keeper-address').textContent=TRON_OWNER;
- keeperButton.disabled=false;
- keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
- const connectAddress=byId('keeper-tron-connect-address');
- const showState=c=>{
-  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. В обычном Chrome его может не быть. Если в браузере Keeper результат тот же, поддержка TIP-191 не подтверждена; не создавайте перевод.':!c.hasAddress?('TRON API обнаружен, но адрес не предоставлен. Автоматическое подключение заблокировано во избежание открытия другого кошелька.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
- };
- keeperButton.addEventListener('click',async()=>{
-   if(keeperButton.disabled)return;
-   keeperButton.disabled=true;connectAddress.disabled=true;
-   try{await waitKeeperTronCapabilities(window);showState(keeperTronAccountState(window));}
-   catch{keeperStatus.textContent='Не удалось прочитать TRON API. Владение не подтверждено.';}
-   finally{keeperButton.disabled=false;connectAddress.disabled=false;}
-  });
- connectAddress.addEventListener('click',async()=>{
-  if(connectAddress.disabled)return;
-  connectAddress.disabled=true;keeperButton.disabled=true;
-  keeperStatus.textContent='Проверяем уже разрешённый адрес TRON без открытия кошелька…';
-  try{showState(await requestKeeperTronAccounts(window));}
-  catch(error){keeperStatus.textContent=error.message;}
-  finally{connectAddress.disabled=false;keeperButton.disabled=false;}
- });
  if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
   const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
   flow.hidden=false;
