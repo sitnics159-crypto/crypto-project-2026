@@ -101,12 +101,13 @@ function requestTronAuthorization(provider,method,timeoutMs){
  let timer;
  return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Кошелёк не ответил. Завершите открытый запрос подключения; повторное нажатие не создаст второй запрос.')),timeoutMs);})]).finally(()=>clearTimeout(timer));
 }
-export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000,allowAuthorization=true}={}){
- const selection=selectedTron(root);
+export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000,allowAuthorization=true,keeperOnly=false}={}){
+ const select=keeperOnly?selectedKeeperTron:selectedTron;
+ const selection=select(root);
  const {provider,current,method}=selection;
  let wallet=current();
  if(!connected(wallet)){
-  if(!allowAuthorization)throw Error('Не найден уже разрешённый TRON-адрес. Автоматическое открытие другого кошелька заблокировано.');
+  if(keeperOnly||!allowAuthorization)throw Error('Не найден уже разрешённый TRON-адрес. Автоматическое открытие другого кошелька заблокировано.');
   if(typeof provider?.request!=='function'||!method)throw Error('Совместимый TRON API не обнаружен или кошелёк не авторизован. Откройте запрос в DApp-браузере с поддержкой TIP-191.');
   try{
    const result=await requestTronAuthorization(provider,method,timeoutMs);
@@ -124,16 +125,17 @@ export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000
 }
 export async function signOwnership(root,message,onPrompt=()=>{},options={}){
  challengeExpiry(message);
+ const select=options.keeperOnly?selectedKeeperTron:selectedTron;
+ const selection=select(root);
  const wallet=await authorizedTronWeb(root,options);
- const selection=selectedTron(root);
  const sameAccount=()=>{const current=selection.current();return current===wallet&&connected(current)&&current.defaultAddress.base58===TRON_OWNER;};
  challengeExpiry(message);
- if(!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
+ if(select(root).provider!==selection.provider||!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
  onPrompt();
  let raw;
  try{raw=await wallet.trx.signMessageV2(message);}
  catch(error){if(isDeclined(error))throw Error('Кошелёк отклонил запрос подписи сообщения TRON.');throw error;}
- if(selectedTron(root).provider!==selection.provider||!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
+ if(select(root).provider!==selection.provider||!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
  const signature=normalizeSignature(raw);
  challengeExpiry(message);
  return signature;
