@@ -5,6 +5,8 @@ import { createNeonAccount } from '../server/neon-account.mjs';
 import { createManualOrderService } from '../server/manual-orders.mjs';
 import { createProductionIdentityBinder } from './production-identity.mjs';
 import { manualOrderPermissionCheck } from '../server/manual-order-startup.mjs';
+import { buildPilotReport, readPilotTransaction } from './mainnet-pilot-report.mjs';
+import { renderPilotPdf } from './pilot-report-pdf.mjs';
 
 // Hardcoded disposable CI PostgreSQL only. Never accept DATABASE_URL or production secrets.
 if (process.env.GITHUB_ACTIONS!=='true') throw Error('Requires disposable GitHub Actions database');
@@ -182,6 +184,44 @@ try {
   assert.deepEqual(await counts(),{receipts:1,settlements:1});
   assert.equal((await admin.query("SELECT plan_id FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[secondUid])).rows[0].plan_id,'free');
   console.log('PASS: ledger receipt + subscription atomic, test orders blocked, duplicate reference and forced late failure roll back, workers denied.');
+
+  // Continue the same disposable order exercise through operator report generation.
+  // This is not a production entitlement or delivery endpoint; no real payment or network I/O.
+  const {rows:[active]}=await admin.query(
+    "SELECT id,plan_id,status FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid]);
+  assert.deepEqual(active,{id:live.sid,plan_id:'pro',status:'active'});
+  const hash='0x'+'a'.repeat(64), missing='0x'+'b'.repeat(64);
+  let fetchCalls=0;
+  const readFixture=hashValue=>readPilotTransaction(hashValue,{fetcher:async(url,options)=>{
+    fetchCalls++;
+    assert.equal(url,'https://crypto-project-2026.onrender.com/api/mainnet/transactions/'+hashValue);
+    assert.equal(options.method,'GET');
+    if(hashValue===missing)return new Response(null,{status:404});
+    return Response.json({
+      hash:hashValue, status:'ok', block_number:123, timestamp:'2026-12-17T08:00:00.000Z',
+      from:{hash:'0x'+'1'.repeat(40)},to:{hash:'0x'+'2'.repeat(40)},
+      value:'1000000000000000001', fee:{type:'actual',value:'21000000000000'}
+    });
+  }});
+  const fullReport=await buildPilotReport([hash],{read:readFixture,pause:async()=>{}});
+  assert.equal(fullReport.complete,true);
+  const pdf=renderPilotPdf(fullReport,{fixture:true}).toString('ascii');
+  for(const expected of ['%PDF-1.4','/Count 1','SYNTHETIC DEMONSTRATION','1.000000000000000001','0.000021',hash,'All hashes observed']) {
+    assert.ok(pdf.includes(expected),expected);
+  }
+  for(const secret of [uid,one.id,live.sid,ledgerEvidence[2],ledgerEvidence[5],ledgerEvidence[6],'/Subtype /Link']) {
+    assert.ok(!pdf.includes(secret),'Fixture PDF must not contain order/customer/evidence identifiers or live links');
+  }
+  const partial=await buildPilotReport([hash,missing],{read:readFixture,pause:async()=>{}});
+  assert.equal(partial.complete,false);
+  const partialPdf=renderPilotPdf(partial,{fixture:true}).toString('ascii');
+  assert.ok(partialPdf.includes('PARTIAL COVERAGE'));
+  assert.ok(partialPdf.includes('Not found'));
+  assert.equal(fetchCalls,3);
+  assert.deepEqual(await counts(),{receipts:1,settlements:1}); // report generation is read-only
+  assert.deepEqual((await admin.query("SELECT id,plan_id,status FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid])).rows,[active]);
+  console.log('PASS: disposable verified customer -> pending order -> atomic fixture settlement -> active Pro -> complete and partial watermarked PDF; no payment, external request, delivery or ledger mutation by report.');
+
 
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
