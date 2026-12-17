@@ -15,45 +15,22 @@ try {
  await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result:p.method==='eth_chainId'?'0x1f34f':'0xde0b6b3a7640000'},headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto('http://127.0.0.1:4173/wallet/');
- const tronButton=page.locator('#connect-tron');
  const tronStatus=page.locator('#tron-owner-status');
- const address='TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E';
- assert.equal(await page.locator('#tron-keeper-address').textContent(),address);
+ assert.equal(await page.locator('#tron-keeper-address').textContent(),'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
  assert.equal(await page.locator('#keeper-tron-owner-flow').isVisible(),false);
  assert.equal(await page.locator('#open-okx-tron').count(),0);
+ assert.equal(await page.locator('#connect-tron').count(),0);
+ assert.equal(await page.locator('#keeper-tron-connect-address').count(),0);
+ assert.match(await tronStatus.textContent(),/Подключение Keeper временно приостановлено/);
  const initialUrl=page.url();
- await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
- await tronButton.click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен'));
- // Synthetic provider: capability detection must not request accounts, signatures or transactions.
- await page.evaluate(address=>{
-  window.__tronCalls=[];
-  const record=method=>async()=>{window.__tronCalls.push(method);throw Error('probe must not invoke wallet');};
-  window.tronLink={request:record('request'),tronWeb:{defaultAddress:{base58:address},trx:{signMessageV2:record('signMessageV2'),sendTransaction:record('sendTransaction')}}};
- },address);
- await tronButton.click();
- assert.match(await tronStatus.textContent(),/Адрес совпадает; метод подписи TIP-191 обнаружен.*проверка настоящей подписи сервером/);
- assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
- await page.evaluate(()=>{window.tronLink.tronWeb.defaultAddress.base58='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';});
- await tronButton.click();
- assert.match(await tronStatus.textContent(),/не предоставил выбранный адрес/);
- await page.evaluate(address=>{window.tronLink.tronWeb.defaultAddress.base58=address;delete window.tronLink.tronWeb.trx.signMessageV2;},address);
- await tronButton.click();
- assert.match(await tronStatus.textContent(),/API подписи сообщений TIP-191 недоступен.*Владение не подтверждено/);
- assert.equal(await tronButton.isDisabled(),false);
- assert.equal(page.url(),initialUrl);
- assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
- // Conflicting generic provider must never open another wallet on Keeper path.
  await page.evaluate(()=>{
-  delete window.tronLink;
-  window.tron={isTronLink:true,tronWeb:false,request:async request=>{window.__tronCalls.push(request.method);throw Error('wrong wallet opened');}};
+  window.__tronCalls=[];
+  Object.defineProperty(window,'tron',{configurable:true,get(){window.__tronCalls.push('provider access');return {request:()=>{throw Error('unexpected request');}};}});
+  window.addEventListener('TIP6963:requestProvider',()=>window.__tronCalls.push('provider discovery'));
  });
- await tronButton.click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('адрес не предоставлен'));
- await page.locator('#keeper-tron-connect-address').click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Автоматическое подключение TRON заблокировано'));
- assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
+ await tronStatus.click();
  assert.equal(page.url(),initialUrl);
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
 
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
