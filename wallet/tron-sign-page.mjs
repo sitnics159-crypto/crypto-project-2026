@@ -5,7 +5,7 @@ try{
  if(location.origin!==TRON_ORIGIN||location.pathname!=='/account/wallet/tron-sign.html')throw Error('Откройте официальный запрос Crypto Project 2026.');
  const message=readMobileChallenge(location.hash);
  byId('tron-sign-message').value=message;
- status.textContent='Проверьте адрес и сообщение. Подтвердите только подпись, не транзакцию.';
+ status.textContent='Откройте эту страницу в DApp-браузере Keeper и выберите TRON. Проверьте адрес и подтвердите только подпись сообщения, не транзакцию.';
  button.disabled=false;
  button.addEventListener('click',async()=>{
   button.disabled=true;
