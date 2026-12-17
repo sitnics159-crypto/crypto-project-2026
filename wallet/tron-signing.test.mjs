@@ -216,3 +216,86 @@ test('direct signing link automatically recovers the exact 16-character handoff 
  assert.throws(()=>handoffCode(message,1300));
  assert.throws(()=>handoffCode(message.replace(TRON_OWNER,'other'),now));
 });
+
+
+// Exercise the actual signing-page DOM handlers without a real wallet, network,
+// credentials or private keys. A fake signature is deliberately never verified.
+function fakeTronDom(){
+ const elements=new Map();
+ const get=id=>{
+  if(!elements.has(id)){
+   const handlers=new Map();
+   elements.set(id,{value:'',textContent:'',disabled:false,hidden:false,
+    addEventListener:(event,handler)=>handlers.set(event,handler),
+    trigger:async event=>{if(event==='click'&&get(id).disabled)return;await handlers.get(event)?.();},
+    setAttribute:(name,value)=>{get(id)[name]=value;}});
+  }
+  return elements.get(id);
+ };
+ return {get,document:{getElementById:get}};
+}
+test('mobile signing automatically delivers only after explicit signature click and supports retry without re-signing',async()=>{
+ const {get,document}=fakeTronDom();
+ const fresh=message.replace(/1000$/,String(Math.floor(Date.now()/1000)));
+ const code='ab'.repeat(8),signature='0x'+'cd'.repeat(65),calls=[],rpc=[];
+ const root=keeperRoot({request:()=>rpc.push('request'),tronWeb:{defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:async value=>{rpc.push(value);return signature;}}}});
+ const original={document:globalThis.document,location:globalThis.location,window:globalThis.window,fetch:globalThis.fetch};
+ let rejectDelivery=true;
+ try{
+  Object.assign(globalThis,{document,location:{origin:TRON_ORIGIN,pathname:'/account/wallet/tron-sign.html',hash:''},window:root,fetch:async(path,options)=>{
+   assert.equal(path,'/api/account/tron/handoff');assert.equal(options.credentials,'omit');
+   const body=JSON.parse(options.body);calls.push(body);
+   if(!body.signature)return {ok:true,json:async()=>({message:fresh})};
+   if(rejectDelivery)return {ok:false,status:503};
+   return {ok:true,json:async()=>({received:true,verified:false})};
+  }});
+  get('tron-sign-button').disabled=true;
+  await import('./tron-sign-page.mjs?regression=automatic');
+  get('tron-sign-code').value=code;
+  await get('tron-sign-load').trigger('click');
+  assert.equal(get('tron-sign-button').disabled,false);
+  assert.deepEqual(calls,[{code}]);assert.deepEqual(rpc,[]);
+  await get('tron-sign-button').trigger('click');
+  assert.deepEqual(rpc,[fresh]);assert.deepEqual(calls,[{code},{code,signature}]);
+  assert.match(get('tron-sign-status').textContent,/не доставлена/);
+  assert.equal(get('tron-sign-send').hidden,false);
+  rejectDelivery=false;
+  await get('tron-sign-send').trigger('click');
+  assert.deepEqual(rpc,[fresh]);assert.deepEqual(calls,[{code},{code,signature},{code,signature}]);
+  assert.match(get('tron-sign-status').textContent,/ещё не проверена/);
+  assert.equal(get('tron-sign-send').hidden,true);
+  await get('tron-sign-send').trigger('click');
+  assert.equal(calls.length,3);
+  // Edited/invalid codes must clear the previous message and signature.
+  get('tron-sign-code').value='wrong';
+  await get('tron-sign-code').trigger('input');
+  assert.equal(get('tron-sign-output').value,'');
+  assert.equal(get('tron-sign-message').value,'');
+  assert.equal(get('tron-sign-button').disabled,true);
+  await get('tron-sign-load').trigger('click');
+  await get('tron-sign-button').trigger('click');
+  assert.equal(calls.length,3);
+ }finally{Object.assign(globalThis,original);}
+});
+test('owner UI identifies pasted URL and never submits it as a signature',async()=>{
+ const {get,document}=fakeTronDom();
+ const original={document:globalThis.document,location:globalThis.location,window:globalThis.window,fetch:globalThis.fetch};
+ let requests=0;
+ try{
+  Object.assign(globalThis,{document,location:{origin:TRON_ORIGIN,pathname:'/account/wallet/'},window:new EventTarget(),fetch:async()=>{requests++;throw Error('unexpected request');}});
+  await import('./tron-owner-ui.mjs?regression=invalid-signature');
+  const input=get('keeper-tron-signature');
+  input.value=TRON_ORIGIN+'/account/wallet/';
+  await input.trigger('input');
+  assert.equal(input['aria-invalid'],'true');
+  assert.match(get('keeper-tron-signature-hint').textContent,/Вставлена ссылка/);
+  assert.equal(get('keeper-tron-verify').disabled,true);
+  await get('keeper-tron-verify').trigger('click');
+  assert.equal(requests,0);
+  input.value='0x'+'ab'.repeat(65);
+  await input.trigger('input');
+  assert.equal(input['aria-invalid'],'false');
+  assert.match(get('keeper-tron-signature-hint').textContent,/Формат подписи принят/);
+  assert.equal(get('keeper-tron-verify').disabled,true); // no challenge
+ }finally{Object.assign(globalThis,original);}
+});
