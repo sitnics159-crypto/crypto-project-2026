@@ -34,7 +34,7 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  const ui=read('wallet/preview-ui.mjs');
  assert.doesNotMatch(ui,/keeperTronAccountState|requestKeeperTronAccounts|waitKeeperTronCapabilities|discoverTronProvider/);
  assert.doesNotMatch(html,/id="(?:connect-tron|keeper-tron-connect-address)"/);
- assert.match(html,/preview-ui\.mjs\?v=keeper-safe-1/);
+ assert.match(html,/preview-ui\.mjs\?v=ownership-status-2/);
  assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
  assert.match(ui,/mobileSignUrl\(pending\)/);
  assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
@@ -65,3 +65,8 @@ test('TRON QR is local, optional and shares the validated direct-link challenge'
 });
 
 test('TRON signing page opts out of generic wallet account authorization',()=>{assert.match(read('wallet/tron-sign-page.mjs'),/allowAuthorization:false/);});
+
+test('Ethereum initial status does not assert unverified ownership before JavaScript runs',()=>{
+ const html=read('wallet/index.html');
+ assert.match(html,/id="ethereum-owner-status" role="status">Статус владения пока неизвестен\./);
+});
