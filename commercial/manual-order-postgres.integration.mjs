@@ -223,6 +223,42 @@ try {
   console.log('PASS: disposable verified customer -> pending order -> atomic fixture settlement -> active Pro -> complete and partial watermarked PDF; no payment, external request, delivery or ledger mutation by report.');
 
 
+  // One-time report orders are deliberately separate from monthly plans.
+  await admin.query(await readFile(new URL('report-orders-ledger-v1.sql',import.meta.url),'utf8'));
+  const insertReport="INSERT INTO commercial.report_orders(user_id,hashes,expires_at) VALUES($1,$2,clock_timestamp()+interval '1 day') RETURNING id,amount_cents,currency,live_payment_approved";
+  const invalidScopes=[[],[hash,hash],['not-a-hash'],Array.from({length:21},(_,i)=>'0x'+i.toString(16).padStart(64,'0')),[hash,null]];
+  for (const invalid of invalidScopes) await assert.rejects(admin.query(insertReport,[uid,invalid]),{code:'23514'});
+  await assert.rejects(worker.query(insertReport,[uid,[hash]]),{code:'42501'});
+  const {rows:[reportOrder]}=await admin.query(insertReport,[uid,[hash]]);
+  assert.equal(reportOrder.amount_cents,4900);
+  assert.equal(reportOrder.currency,'USD');
+  assert.equal(reportOrder.live_payment_approved,false);
+  const reportSettle='SELECT commercial.settle_report_order($1,$2,$3,$4,$5,$6,$7)::text AS rid';
+  const {rows:[reportPayment]}=await admin.query('SELECT clock_timestamp() AS paid_at');
+  const reportEvidence=[reportOrder.id,'bank_transfer','fixture-report-reference-49',4900,reportPayment.paid_at,'fixture-merchant','fixture-report-evidence'];
+  await assert.rejects(admin.query(reportSettle,reportEvidence),/Live report payment not approved/);
+  await assert.rejects(worker.query(reportSettle,reportEvidence),{code:'42501'});
+  await assert.rejects(identity.query(reportSettle,reportEvidence),{code:'42501'});
+  await admin.query('UPDATE commercial.report_orders SET live_payment_approved=true WHERE id=$1',[reportOrder.id]);
+  await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,3),2900,...reportEvidence.slice(4)]),/Invalid verified report payment evidence/);
+  await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,4),new Date('2099-01-01'),...reportEvidence.slice(5)]),/Invalid report payment time/);
+  await assert.rejects(admin.query(reportSettle,[reportOrder.id,'bank_transfer',ledgerEvidence[2],4900,reportPayment.paid_at,'fixture-merchant','fixture-report-evidence']),{code:'23505'});
+  await admin.query("CREATE FUNCTION commercial.fixture_report_fail() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture report late failure'; END; $; CREATE TRIGGER fixture_report_fail BEFORE UPDATE OF receipt_id ON commercial.report_orders FOR EACH ROW EXECUTE FUNCTION commercial.fixture_report_fail()");
+  await assert.rejects(admin.query(reportSettle,reportEvidence),/fixture report late failure/);
+  assert.deepEqual(await counts(),{receipts:1,settlements:1});
+  assert.equal((await admin.query('SELECT receipt_id FROM commercial.report_orders WHERE id=$1',[reportOrder.id])).rows[0].receipt_id,null);
+  await admin.query('DROP TRIGGER fixture_report_fail ON commercial.report_orders; DROP FUNCTION commercial.fixture_report_fail()');
+  const {rows:[reportReceipt]}=await admin.query(reportSettle,reportEvidence);
+  assert.equal((await admin.query(reportSettle,reportEvidence)).rows[0].rid,reportReceipt.rid);
+  await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,6),'conflicting-evidence']),/already settled/);
+  const {rows:[reportLedger]}=await admin.query('SELECT r.currency,r.amount_atomic::text AS amount,r.decimals,r.purpose FROM owner_finance.receipts r JOIN commercial.report_orders o ON r.receipt_id=o.receipt_id WHERE o.id=$1',[reportOrder.id]);
+  assert.deepEqual(reportLedger,{currency:'USD',amount:'4900',decimals:2,purpose:'revenue'});
+  assert.deepEqual(await counts(),{receipts:2,settlements:1});
+  assert.deepEqual((await admin.query("SELECT id,plan_id,status FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid])).rows,[active]);
+  assert.deepEqual((await worker.query(manualOrderPermissionCheck)).rows[0],privileges);
+  console.log('PASS: disposable USD 49 report order -> verified fixture receipt, exact retry, duplicate and late rollback; monthly subscriptions unchanged.');
+
+
 } finally {
   await Promise.all([worker?.end(),identity?.end()]);
   await admin.end();
