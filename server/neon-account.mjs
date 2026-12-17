@@ -123,7 +123,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     // Tracking tags are ignored only on the wallet document, never on auth or payment APIs.
     const trackingKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
     const walletTracking = isWallet && request.method === 'GET' && [...callback.searchParams].every(([key,value]) => trackingKeys.has(key) && /^[a-zA-Z0-9_. -]{0,128}$/.test(value) && callback.searchParams.getAll(key).length === 1);
-    if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account')) {
+    // The two versioned entry scripts are already public, allowlisted assets.
+    // Match the exact query emitted by wallet/index.html; never extend API or HTML query policy.
+    const walletEntryVersion = (pathname === '/account/wallet/tron-owner-ui.mjs' && search === '?v=1') ||
+      (pathname === '/account/wallet/preview-ui.mjs' && search === '?v=ownership-status-3');
+    if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account' || walletEntryVersion)) {
       return new Response(asset.body, { headers: asset.headers });
     }
     const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';
