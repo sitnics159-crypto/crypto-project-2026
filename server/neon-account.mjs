@@ -533,7 +533,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   ]);
   assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
-  const walletFiles = ['index.html','preview.css','preview-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','tonconnect-manifest.json'];
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','tron-owner-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','tonconnect-manifest.json'];
   for (const file of walletFiles) {
     let body = await readFile(new URL('../wallet/'+file, import.meta.url));
     const htmlFile = file === 'index.html';
