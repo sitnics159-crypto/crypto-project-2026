@@ -244,7 +244,7 @@ try {
   await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,3),2900,...reportEvidence.slice(4)]),/Invalid verified report payment evidence/);
   await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,4),new Date('2099-01-01'),...reportEvidence.slice(5)]),/Invalid report payment time/);
   await assert.rejects(admin.query(reportSettle,[reportOrder.id,'bank_transfer',ledgerEvidence[2],4900,reportPayment.paid_at,'fixture-merchant','fixture-report-evidence']),{code:'23505'});
-  await admin.query("CREATE FUNCTION commercial.fixture_report_fail() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture report late failure'; END; $; CREATE TRIGGER fixture_report_fail BEFORE UPDATE OF receipt_id ON commercial.report_orders FOR EACH ROW EXECUTE FUNCTION commercial.fixture_report_fail()");
+  await admin.query("CREATE FUNCTION commercial.fixture_report_fail() RETURNS trigger LANGUAGE plpgsql AS $fixture$ BEGIN RAISE EXCEPTION 'fixture report late failure'; END; $fixture$; CREATE TRIGGER fixture_report_fail BEFORE UPDATE OF receipt_id ON commercial.report_orders FOR EACH ROW EXECUTE FUNCTION commercial.fixture_report_fail()");
   await assert.rejects(admin.query(reportSettle,reportEvidence),/fixture report late failure/);
   assert.deepEqual(await counts(),{receipts:1,settlements:1});
   assert.equal((await admin.query('SELECT receipt_id FROM commercial.report_orders WHERE id=$1',[reportOrder.id])).rows[0].receipt_id,null);
