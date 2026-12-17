@@ -298,6 +298,7 @@ const keeperButton=byId('connect-tron'),keeperStatus=byId('tron-owner-status');
 if(keeperButton&&keeperStatus){
  byId('tron-keeper-address').textContent=TRON_OWNER;
  keeperButton.disabled=false;
+ discoverTronProvider(window);
  keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
  const connectAddress=byId('keeper-tron-connect-address');
  const showState=c=>{
@@ -334,6 +335,14 @@ if(keeperButton&&keeperStatus){
    try{const c=await post('challenge',{address:TRON_OWNER});challengeExpiry(c.message);pending=c.message;url.value=mobileSignUrl(pending);details.hidden=false;keeperStatus.textContent='Запрос готов на 5 минут. Скопируйте ссылку в DApp-браузер Keeper и подпишите только сообщение.';}
    catch(error){clear();keeperStatus.textContent=error.message||'Запрос не создан.';}
    finally{busy=false;lock();}
+  });
+  copy.addEventListener('click',async()=>{
+   if(busy||!pending)return;
+   try{
+    challengeExpiry(pending);
+    try{await navigator.clipboard.writeText(url.value);keeperStatus.textContent='Ссылка скопирована. Вставьте её вручную в DApp-браузере Keeper.';}
+    catch{url.focus();url.select();keeperStatus.textContent='Скопируйте выделенную ссылку вручную и откройте её в Keeper.';}
+   }catch(error){clear();lock();keeperStatus.textContent=error.message;}
   });
   input.addEventListener('input',lock);
   verify.addEventListener('click',async()=>{

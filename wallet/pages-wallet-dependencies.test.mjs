@@ -39,6 +39,8 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  assert.match(html,/id="keeper-tron-connect-address"/);
  assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
  assert.match(ui,/mobileSignUrl\(pending\)/);
+ assert.match(ui,/copy\.addEventListener\('click'/);
+ assert.match(ui,/navigator\.clipboard\.writeText\(url\.value\)/);
  assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
 });
 
