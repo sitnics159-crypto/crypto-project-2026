@@ -24,7 +24,7 @@ try {
  const initialUrl=page.url();
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
  await tronButton.click();
- assert.match(await tronStatus.textContent(),/API не обнаружен/);
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен'));
  // Synthetic provider: capability detection must not request accounts, signatures or transactions.
  await page.evaluate(address=>{
   window.__tronCalls=[];
@@ -53,7 +53,7 @@ try {
   }};
  },address);
  await tronButton.click();
- assert.match(await tronStatus.textContent(),/адрес не предоставлен/);
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('адрес не предоставлен'));
  await page.locator('#keeper-tron-connect-address').click();
  await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Адрес совпадает;'),{timeout:10000});
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),['eth_requestAccounts']);

@@ -7,7 +7,7 @@ export function createWalletRegistry(db){
  async record(id,network,address){
   subject(id);
   if(typeof address!=='string'||!((network==='ethereum'&&ethereum.has(address.toLowerCase()))||(network==='ton'&&address===OWNER)||(network==='tron'&&address===TRON_OWNER)))throw Error('Invalid wallet');
-  await db.query('INSERT INTO wallet_ownership.confirmations (subject,network,address) VALUES ($1,$2,$3) ON CONFLICT (subject,network) DO UPDATE SET verified_at=clock_timestamp() WHERE wallet_ownership.confirmations.address=EXCLUDED.address RETURNING network',[id,network,network==='ethereum'?address.toLowerCase():network==='tron'?TRON_OWNER:OWNER]).then(r=>{if(r.rowCount!==1)throw Error('Wallet registry conflict');});
+  await db.query('INSERT INTO wallet_ownership.confirmations (subject,network,address) VALUES ($1,$2,$3) ON CONFLICT (subject,network) DO UPDATE SET verified_at=clock_timestamp() WHERE wallet_ownership.confirmations.address=EXCLUDED.address RETURNING network',[id,network,network==='ethereum'?address.toLowerCase():network==='tron'?TRON_OWNER:OWNER]).then(r=>{if(r.rowCount!==1){const error=Error('Wallet registry conflict');error.code='wallet_registry_conflict';throw error;}});
  },
  async read(id){
   const {rows}=await db.query('SELECT network,address,verified_at FROM wallet_ownership.confirmations WHERE subject=$1 ORDER BY network',[subject(id)]);

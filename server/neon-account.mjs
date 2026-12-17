@@ -293,7 +293,13 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
         const verified=tronChallenge.verify(data.session.id,input);
-        if(verified && walletRegistry) await walletRegistry.record(user.id,'tron',input.address);
+        if(verified && walletRegistry){
+           try{await walletRegistry.record(user.id,'tron',input.address);}
+           catch(error){
+             if(error?.code==='wallet_registry_conflict')return json(409,{error:'wallet_registry_conflict',verified:false,scope:'signature_only',financialActivation:false,persisted:false});
+             throw error;
+           }
+         }
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
       // Ownership is independent of finance totals. Never query the ledger to

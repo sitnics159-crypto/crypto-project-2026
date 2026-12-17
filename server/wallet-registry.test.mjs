@@ -21,3 +21,9 @@ test('TRON registry accepts only the signing address, not the read-only address'
  await registry.record('owner','tron',TRON_OWNER);
  assert.deepEqual(calls[0][1],['owner','tron',TRON_OWNER]);
 });
+
+test('TRON registry conflict cannot overwrite existing owner address',async()=>{
+ const calls=[];const registry=createWalletRegistry({query:async(...args)=>{calls.push(args);return {rowCount:0};}});
+ await assert.rejects(registry.record('owner','tron',TRON_OWNER),{code:'wallet_registry_conflict'});
+ assert.match(calls[0][0],/WHERE wallet_ownership\.confirmations\.address=EXCLUDED\.address/);
+});
