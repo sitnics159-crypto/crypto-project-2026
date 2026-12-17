@@ -60,9 +60,9 @@ export function parseManualPaynet(raw) {
 export function createFinanceReader(db) {
  return async()=>{
   const {rows}=await db.query('SELECT channel,currency,decimals,purpose,receipt_count::text,amount_atomic::text FROM owner_finance.totals ORDER BY channel,currency,purpose');
-  if(!Array.isArray(rows)||rows.length>24)throw Error('Invalid finance totals');
+  if(!Array.isArray(rows)||rows.length>28)throw Error('Invalid finance totals');
   return rows.map(({channel,currency,decimals,purpose,receipt_count,amount_atomic})=>{
-   if(!((channel==='paynet_bank'&&['EUR','MDL','GBP'].includes(currency)&&decimals===2)||(channel==='ethereum'&&currency==='ETH'&&decimals===18)||(channel==='ton'&&currency==='USDT'&&decimals===6))||!['revenue','investment','sponsorship','unclassified'].includes(purpose)||typeof receipt_count!=='string'||!/^[1-9][0-9]{0,18}$/.test(receipt_count)||typeof amount_atomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(amount_atomic))throw Error('Invalid finance row');
+   if(!((channel==='paynet_bank'&&['EUR','MDL','GBP'].includes(currency)&&decimals===2)||(channel==='ethereum'&&currency==='ETH'&&decimals===18)||(channel==='ton'&&currency==='USDT'&&decimals===6)||(['bank_transfer','licensed_payment_provider'].includes(channel)&&currency==='USD'&&decimals===2))||!['revenue','investment','sponsorship','unclassified'].includes(purpose)||typeof receipt_count!=='string'||!/^[1-9][0-9]{0,18}$/.test(receipt_count)||typeof amount_atomic!=='string'||!/^[1-9][0-9]{0,54}$/.test(amount_atomic))throw Error('Invalid finance row');
    return {channel,currency,decimals,purpose,count:receipt_count,amountAtomic:amount_atomic};
   });
  };

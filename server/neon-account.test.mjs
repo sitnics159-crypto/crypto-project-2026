@@ -447,7 +447,13 @@ test('finance reader restricts source and validates amounts',async()=>{
  let query='';const row={channel:'ton',currency:'USDT',decimals:6,purpose:'sponsorship',receipt_count:'1',amount_atomic:'1234567'};
  const read=createFinanceReader({query:async sql=>{query=sql;return {rows:[row]};}});
  assert.equal((await read())[0].amountAtomic,'1234567');assert.match(query,/FROM owner_finance\.totals/);
- row.amount_atomic='-1';await assert.rejects(read);
+ for(const channel of ['bank_transfer','licensed_payment_provider']) {
+   Object.assign(row,{channel,currency:'USD',decimals:2,purpose:'revenue',amount_atomic:'2900'});
+   assert.deepEqual((await read())[0],{channel,currency:'USD',decimals:2,purpose:'revenue',count:'1',amountAtomic:'2900'});
+ }
+ row.currency='EUR';await assert.rejects(read);
+ row.currency='USD';row.decimals=6;await assert.rejects(read);
+ row.decimals=2;row.amount_atomic='-1';await assert.rejects(read);
 });
 test('finance ledger owner only and fails closed',async()=>{
  const origin='https://account.example';let user={id:'alice',email:'owner@example.com',emailVerified:true};let calls=0,fail=false;
