@@ -1,4 +1,4 @@
-import {connectOkxTron,OKX_TRON_CONNECT_ADDRESS} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,keeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -165,7 +165,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
    if(!response.ok)throw Error('Registry unavailable');
    const data=await response.json();
    if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string'&&(row.network!=='tron'||row.address===OKX_TRON_CONNECT_ADDRESS));
+   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string'&&(row.network!=='tron'||row.address===TRON_OWNER));
    for(const network of ['ethereum','ton','tron']){
     const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
     if(!section)continue;
@@ -294,58 +294,39 @@ if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathna
 }else if(ownerConnect){ownerConnect.hidden=true;}
 
 
-const okxTronButton=byId('connect-tron'),okxTronStatus=byId('tron-owner-status');
-if(okxTronButton&&okxTronStatus){
- byId('tron-okx-address').textContent=OKX_TRON_CONNECT_ADDRESS;
- okxTronButton.disabled=false;
- const openOkx=byId('open-okx-tron'),mobileLink=byId('okx-mobile-request'),fallback=byId('okx-open-fallback');
- const injected=()=>typeof window.okxwallet?.tronLink?.request==='function';
- // Never launch the wallet again from its own injected DApp browser.
- const updateMode=()=>{
-  fallback.hidden=injected();
-  okxTronButton.textContent=injected()?'Подключить TRON внутри OKX Wallet':'Подключить TRON через OKX Connect (без QR)';
- };
- updateMode();
- okxTronStatus.textContent='Подключение OKX не выполнено. Владение не подтверждено.';
- window.addEventListener('focus',updateMode);
- openOkx?.addEventListener('click',event=>{
-  if(injected()){event.preventDefault();updateMode();return;}
-  okxTronStatus.textContent='Резервное открытие OKX Wallet. Если перехода нет, вставьте адрес страницы в DApp-браузер OKX.';
+const keeperButton=byId('connect-tron'),keeperStatus=byId('tron-owner-status');
+if(keeperButton&&keeperStatus){
+ byId('tron-keeper-address').textContent=TRON_OWNER;
+ keeperButton.disabled=false;
+ keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
+ keeperButton.addEventListener('click',()=>{
+  const c=keeperTronCapabilities(window);
+  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. Откройте страницу в DApp-браузере Keeper и выберите TRON.':!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON. Проверьте выбранный аккаунт и разрешения сайта.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
  });
- let mobilePending=false;
- async function connect(){
-  if(okxTronButton.disabled)return;
-  updateMode();
-  const native=injected();
-  if(!native&&mobilePending){okxTronStatus.textContent='Мобильный запрос уже создан. Завершите его в OKX или обновите страницу для новой попытки.';return;}
-  okxTronButton.disabled=true;
-  let timer,active=true;
-  try{
-   let address;
-   if(native){
-    okxTronStatus.textContent='Проверяем подключение и публичный адрес TRON внутри OKX Wallet…';
-    address=await connectOkxTron(window);
-   }else{
-    okxTronStatus.textContent='Готовим мобильный запрос OKX Connect без QR…';
-    mobilePending=true;
-    const task=(async()=>{
-     const {connectOkxMobile}=await import('./okx-mobile-bundle.mjs');
-     return connectOkxMobile(url=>{
-      if(!active)return;
-      mobileLink.href=url;mobileLink.hidden=false;
-      okxTronStatus.textContent='Запрос готов. Нажмите ссылку «Открыть запрос подключения в OKX Wallet» и подтвердите подключение.';
-     });
-    })();
-    task.then(()=>{mobilePending=false;},()=>{mobilePending=false;});
-    address=await Promise.race([task,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Время ожидания OKX Connect истекло. Завершите открытый запрос в кошельке или обновите страницу.')),90000);})]);
-   }
-   okxTronStatus.textContent='OKX вернул указанный адрес: '+address+'. Это подключение, не цифровая подпись. Владение не подтверждено.';
-  }catch(error){
-   okxTronStatus.textContent='Не удалось подключить OKX. '+(error instanceof Error?error.message:'Проверьте Web3 Wallet и повторите попытку.');
-   if(native)okxTronStatus.textContent+=' Не открывайте OKX повторно из его DApp-браузера.';
-  }finally{
-   active=false;clearTimeout(timer);mobileLink.hidden=true;mobileLink.removeAttribute('href');okxTronButton.disabled=false;updateMode();
-  }
+ if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
+  const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
+  flow.hidden=false;
+  let pending=null,busy=false;
+  const lock=()=>{prepare.disabled=busy;verify.disabled=busy||!pending||!hasTronSignatureFormat(input.value);};
+  const clear=()=>{pending=null;details.hidden=true;url.value='';link.removeAttribute('href');input.value='';};
+  const post=async(action,data)=>{
+   const response=await fetch('/api/account/tron/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
+   if(!response.ok)throw Error(response.status===404?'Серверная проверка TRON не включена.':response.status===401?'Войдите в личный кабинет Chrome.':'Сервер отклонил запрос (HTTP '+response.status+').');
+   return response.json();
+  };
+  prepare.addEventListener('click',async()=>{
+   if(busy)return;clear();busy=true;lock();
+   try{const c=await post('challenge',{address:TRON_OWNER});challengeExpiry(c.message);pending=c.message;url.value=mobileSignUrl(pending);link.href=url.value;details.hidden=false;keeperStatus.textContent='Запрос готов на 5 минут. Скопируйте ссылку в DApp-браузер Keeper и подпишите только сообщение.';}
+   catch(error){clear();keeperStatus.textContent=error.message||'Запрос не создан.';}
+   finally{busy=false;lock();}
+  });
+  input.addEventListener('input',lock);
+  verify.addEventListener('click',async()=>{
+   if(busy||!pending||!hasTronSignatureFormat(input.value))return;
+   busy=true;lock();
+   try{challengeExpiry(pending);const result=await post('verify',{address:TRON_OWNER,signature:normalizeSignature(input.value)});if(result.verified!==true||result.persisted!==true)throw Error('Подтверждение не сохранено.');clear();keeperStatus.textContent='Владение TRON подтверждено и сохранено. Платёжный модуль отдельно.';window.dispatchEvent(new Event('wallet-ownership-changed'));}
+   catch(error){keeperStatus.textContent=error.message||'Владение не подтверждено.';}
+   finally{busy=false;lock();}
+  });
  }
- okxTronButton.addEventListener('click',()=>void connect());
 }
