@@ -8,7 +8,7 @@ const validAddress = value => typeof value === 'string' && /^0x[0-9a-f]{40}$/i.t
 const wei = value => typeof value === 'string' && /^\d{1,78}$/.test(value) ? BigInt(value).toString() : null;
 
 export function normalizePilotHashes(hashes) {
-  if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 20 || !hashes.every(validHash)) {
+  if (!Array.isArray(hashes) || hashes.length < 1 || hashes.length > 20 || !Array.from(hashes).every(validHash)) {
     throw new TypeError('Expected 1 to 20 public Ethereum transaction hashes');
   }
   const normalized = hashes.map(hash => hash.toLowerCase());
@@ -72,9 +72,11 @@ export async function buildPilotReport(hashes, {read=readPilotTransaction, pause
   const observed=transactions.filter(row=>row.result==='observed');
   return {
     reportVersion:'pilot-v1', network:'Ethereum Mainnet', source:'Blockscout via Crypto Project 2026 read-only API',
+    sourceUrlPrefix:endpoint, explorerUrlPrefix:'https://eth.blockscout.com/tx/',
     startedAt:start, completedAt:now().toISOString(), requested:normalized.length, observed:observed.length,
     complete:observed.length===normalized.length, transactions,
     notes:['Public transaction records only; not a complete account history or audit.',
+      'Complete means every requested hash returned a matching record; individual fields may still be missing.',
       'Declared value is not proof that funds were credited; a failed transaction may still consume a fee.',
       'All amounts are exact decimal strings in wei; null means unavailable, not zero.',
       'No trading, transfer, identity inference, safety certification or investment advice.']
