@@ -299,3 +299,40 @@ test('owner UI identifies pasted URL and never submits it as a signature',async(
   assert.equal(get('keeper-tron-verify').disabled,true); // no challenge
  }finally{Object.assign(globalThis,original);}
 });
+
+import {keeperTronReadiness,keeperTronReadinessMessage} from './tron-signing.mjs';
+test('passive readiness separates Keeper TON-only, unauthorized, wrong address and missing TIP-191',()=>{
+ const calls=[];const request=()=>calls.push('request');
+ assert.equal(keeperTronReadiness({tonkeeper:{provider:{isTonkeeper:true}}}),'keeper_without_tron');
+ assert.equal(keeperTronReadiness({tron:{request,tronWeb:{defaultAddress:{base58:TRON_OWNER}}}}),'tron_provider_unavailable');
+ const provider={request,tronWeb:false},root=keeperRoot(provider);
+ assert.equal(keeperTronReadiness(root),'address_unavailable');
+ provider.tronWeb={defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}};
+ assert.equal(keeperTronReadiness(root),'address_mismatch');
+ provider.tronWeb={defaultAddress:{base58:TRON_OWNER}};
+ assert.equal(keeperTronReadiness(root),'tip191_unavailable');
+ provider.tronWeb.trx={signMessageV2:()=>calls.push('sign')};
+ assert.equal(keeperTronReadiness(root),'ready');
+ assert.match(keeperTronReadinessMessage('ready'),/ещё не подтверждено/);
+ assert.deepEqual(calls,[]);
+});
+test('passive probe waits for late authorized TRON account and never prompts the wallet',async()=>{
+ const calls=[],provider={request:()=>calls.push('request'),tronWeb:false},root=keeperRoot(provider);
+ setTimeout(()=>{provider.tronWeb={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>calls.push('sign')}};},15);
+ const c=await waitKeeperTronCapabilities(root,{timeoutMs:120,pollMs:5});
+ assert.equal(c.addressMatches,true);assert.equal(c.canSignMessage,true);assert.deepEqual(calls,[]);
+});
+test('signing page can check Keeper before loading any challenge; no network or wallet requests',async()=>{
+ const {get,document}=fakeTronDom(),calls=[];
+ const root=keeperRoot({request:()=>calls.push('request'),tronWeb:{defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>calls.push('sign')}}});
+ const original={document:globalThis.document,location:globalThis.location,window:globalThis.window,fetch:globalThis.fetch};
+ try{
+  Object.assign(globalThis,{document,location:{origin:TRON_ORIGIN,pathname:'/account/wallet/tron-sign.html',hash:''},window:root,fetch:async()=>{calls.push('fetch');throw Error('unexpected');}});
+  get('tron-sign-button').disabled=true;
+  await import('./tron-sign-page.mjs?regression=preflight');
+  await get('tron-sign-probe').trigger('click');
+  assert.match(get('tron-sign-probe-status').textContent,/Адрес совпадает/);
+  assert.equal(get('tron-sign-button').disabled,true);
+  assert.deepEqual(calls,[]);
+ }finally{Object.assign(globalThis,original);}
+});
