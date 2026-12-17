@@ -1,5 +1,5 @@
 import { createAuthClient } from '@neon/auth';
-import { isEmbeddedMobileAuth, authRetryRequested } from './browser-auth.mjs';
+import { isEmbeddedMobileAuth, authRetryRequested, accountEntryURL, rememberWalletReturn, resetWalletReturn, takeWalletReturn, verifiedGoogleSession, androidChromeIntent } from './browser-auth.mjs';
 import { manualOrderAvailability } from './manual-order-availability.mjs';
 
 const auth = createAuthClient(location.origin + '/api/auth');
@@ -9,8 +9,24 @@ const mobileAuthBlocked = googleOnly && isEmbeddedMobileAuth(navigator.userAgent
 const browserHelp = document.querySelector('#external-browser-help');
 const browserLink = document.querySelector('#external-browser-url');
 const copyBrowserLink = document.querySelector('#copy-external-browser-url');
-browserLink.value = location.origin + '/account';
+let returnStorage;
+try { returnStorage = window.sessionStorage; } catch { /* Use the explicit wallet link. */ }
+const returnToWallet = googleOnly && rememberWalletReturn(location.search, returnStorage);
+browserLink.value = accountEntryURL(location.origin, returnToWallet);
 browserHelp.hidden = !mobileAuthBlocked;
+const openChrome = document.querySelector('#open-external-chrome');
+const chromeIntent = androidChromeIntent(location.origin, returnToWallet, navigator.userAgent);
+if (chromeIntent && mobileAuthBlocked) {
+  openChrome.href = chromeIntent;
+  openChrome.hidden = false;
+}
+function resumeWallet() {
+  if (returnToWallet && !mobileAuthBlocked && takeWalletReturn(returnStorage)) {
+    location.replace(location.origin + '/account/wallet/');
+    return true;
+  }
+  return false;
+}
 copyBrowserLink.addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(browserLink.value); copyBrowserLink.textContent = 'Ссылка скопирована'; }
   catch { browserLink.focus(); browserLink.select(); copyBrowserLink.textContent = 'Скопируйте выделенную ссылку'; }
@@ -19,7 +35,7 @@ const loginPrompt = () => mobileAuthBlocked
   ? 'Войдите через Google в Chrome, не во встроенном браузере кошелька.'
   : googleOnly && authRetryRequested(location.search)
     ? 'Вход не завершён. Начните новый вход через Google в том же обычном браузере.'
-    : 'Войдите или создайте аккаунт.';
+    : returnToWallet ? 'Войдите через Google, чтобы открыть кошелёк.' : 'Войдите или создайте аккаунт.';
 const identityOnly = document.documentElement.dataset.identityOnly === 'enabled';
 const manualOrdersEnabled = document.documentElement.dataset.manualOrders === 'enabled';
 const credentials = document.querySelector('#credentials');
@@ -200,6 +216,7 @@ function closeRecovery() {
 
 async function refresh({autoRetry = true} = {}) {
   clearProfile();
+  email = '';
   cancelRecoveryRetry();
   clearEntitlements();
   checkout.hidden = true;
@@ -220,12 +237,16 @@ async function refresh({autoRetry = true} = {}) {
     status.textContent = loginPrompt();
     return;
   }
+  // Wallet navigation depends on a verified managed session, not a subscription read.
+  if (googleOnly && verifiedGoogleSession(session.data)) {
+    showProfile(session.data.user);
+    if (resumeWallet()) return;
+  }
   if (identityOnly) {
-    if (session.data?.user?.banned === true || session.data?.user?.emailVerified !== true || typeof session.data?.user?.id !== 'string' || session.data.session?.userId !== session.data.user.id) {
+    if (!verifiedGoogleSession(session.data)) {
       status.textContent = 'Подтверждённая сессия недоступна.';
       return;
     }
-    showProfile(session.data.user);
     await refreshFinance();
     status.textContent = 'Вход выполнен. Коммерческие функции временно недоступны.';
     paymentMode.textContent = 'Режим просмотра. Подписки и оплата отключены.';
@@ -234,6 +255,7 @@ async function refresh({autoRetry = true} = {}) {
   const response = await fetch('/api/account/subscription', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const result = await response.json();
   if (response.status === 401) {
+    clearProfile();
     email = '';
     credentials.hidden = googleOnly;
     google.hidden = !googleOnly || mobileAuthBlocked;
@@ -243,6 +265,7 @@ async function refresh({autoRetry = true} = {}) {
     return;
   }
   if (response.status === 403 && result.error === 'verify_email') {
+    clearProfile();
     verification.hidden = false;
     status.textContent = 'Подтвердите электронную почту, чтобы увидеть подписку.';
     return;
@@ -250,7 +273,7 @@ async function refresh({autoRetry = true} = {}) {
   if (!response.ok) throw new Error();
   const names = {free:'Free', basic:'Basic', pro:'Professional', business:'Business', enterprise:'Enterprise'};
   if (!Object.hasOwn(names, result.plan)) throw new Error();
-  showProfile(session.data.user);
+  if (!googleOnly || verifiedGoogleSession(session.data)) showProfile(session.data.user);
   await refreshFinance();
   await refreshEntitlements();
   status.textContent = 'Тариф по данным сервера: ' + names[result.plan] + (manualOrdersEnabled ? '.' : ' (тестовый режим).');
@@ -278,7 +301,13 @@ async function refresh({autoRetry = true} = {}) {
     checkout.hidden = true;
     paymentMode.textContent = 'Проверка подписки не завершена. Оплата недоступна.';
     refreshPlan.hidden = false;
-    status.textContent = 'Подписка временно недоступна. Обновите тариф.';
+    if (googleOnly && !profile.hidden) {
+      status.textContent = 'Вход выполнен. Подписка временно недоступна; кошелёк можно открыть с единой сессией.';
+    } else if (googleOnly && !email) {
+      google.hidden = mobileAuthBlocked;
+      browserHelp.hidden = !mobileAuthBlocked;
+      status.textContent = mobileAuthBlocked ? loginPrompt() : 'Не удалось проверить сессию. Повторите вход или проверку.';
+    } else status.textContent = 'Подписка временно недоступна. Обновите тариф.';
     recoveryPending = true;
     // At most one automatic read retry per refresh; never retry a payment.
     if (autoRetry) recoveryTimer = setTimeout(() => {
@@ -297,6 +326,8 @@ function run(operation) {
 
 google.addEventListener('click', () => run(async () => {
   if (mobileAuthBlocked) { status.textContent = loginPrompt(); return; }
+  // An explicit new login may retry a previously attempted wallet return.
+  if (returnToWallet) resetWalletReturn(returnStorage, true);
   const result = await auth.signIn.social({
     provider: 'google',
     callbackURL: location.origin + '/account',
@@ -339,6 +370,7 @@ signup.addEventListener('click', () => {
   });
 });
 signout.addEventListener('click', () => run(async () => {
+  resetWalletReturn(returnStorage);
   clearProfile();
   cancelRecoveryRetry();
   clearEntitlements();
