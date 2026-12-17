@@ -15,52 +15,34 @@ try {
  await route.fulfill({json:{jsonrpc:'2.0',id:p.id,result:p.method==='eth_chainId'?'0x1f34f':'0xde0b6b3a7640000'},headers:{'access-control-allow-origin':'*'}});
  });
  await page.goto('http://127.0.0.1:4173/wallet/');
- const publicPage='https://sitnics159-crypto.github.io/crypto-project-2026/wallet/';
- const openOkx=page.locator('#open-okx-tron');
- assert.equal(await openOkx.getAttribute('href'),'okx://wallet/dapp/url?dappUrl='+encodeURIComponent(publicPage));
- assert.equal(await page.locator('#okx-tron-page-url').inputValue(),publicPage);
  const tronButton=page.locator('#connect-tron');
  const tronStatus=page.locator('#tron-owner-status');
+ const address='TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E';
+ assert.equal(await page.locator('#tron-keeper-address').textContent(),address);
+ assert.equal(await page.locator('#keeper-tron-owner-flow').isVisible(),false);
+ assert.equal(await page.locator('#open-okx-tron').count(),0);
+ const initialUrl=page.url();
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
- // Exercise the new mobile path with a mocked SDK bundle, not a real wallet/session.
- await page.route('**/wallet/okx-mobile-bundle.mjs',route=>route.fulfill({contentType:'application/javascript',body:`export async function connectOkxMobile(onLink){onLink('https://web3.okx.com/ul/connect?topic=synthetic');await new Promise(resolve=>{window.__finishOkxMobile=resolve;});return 'TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';}`}));
  await tronButton.click();
- const mobileLink=page.locator('#okx-mobile-request');
- await mobileLink.waitFor({state:'visible'});
- assert.equal(await mobileLink.getAttribute('href'),'https://web3.okx.com/ul/connect?topic=synthetic');
- assert.match(await tronStatus.textContent(),/Запрос готов/);
- assert.equal(await tronButton.isDisabled(),true);
- await page.evaluate(()=>window.__finishOkxMobile());
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('OKX вернул указанный адрес'));
- assert.equal(await mobileLink.isVisible(),false);
- await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
-
- // Only the real injected OKX provider can return the owner-selected address.
- const address='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';
+ assert.match(await tronStatus.textContent(),/API не обнаружен/);
+ // Synthetic provider: capability detection must not request accounts, signatures or transactions.
  await page.evaluate(address=>{
-  window.__okxRequests=[];
-  window.okxwallet={tronLink:{request:async req=>{window.__okxRequests.push(req);},tronWeb:{defaultAddress:{base58:address}}}};
+  window.__tronCalls=[];
+  const record=method=>async()=>{window.__tronCalls.push(method);throw Error('probe must not invoke wallet');};
+  window.tronLink={request:record('request'),tronWeb:{defaultAddress:{base58:address},trx:{signMessageV2:record('signMessageV2'),sendTransaction:record('sendTransaction')}}};
  },address);
  await tronButton.click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('OKX вернул указанный адрес'));
- assert.match(await tronStatus.textContent(),/не цифровая подпись.*Владение не подтверждено/);
- assert.deepEqual(await page.evaluate(()=>window.__okxRequests),[{method:'tron_requestAccounts'}]);
- // The page is already in an injected DApp browser: do not relaunch OKX.
- assert.equal(await openOkx.isVisible(),false);
- assert.equal(await page.locator('#connect-tron-mobile').count(),0);
- await page.evaluate(()=>{window.okxwallet.tronLink.ready=true;});
+ assert.match(await tronStatus.textContent(),/Адрес совпадает; метод подписи TIP-191 обнаружен.*проверка настоящей подписи сервером/);
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
+ await page.evaluate(()=>{window.tronLink.tronWeb.defaultAddress.base58='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';});
  await tronButton.click();
- await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
- assert.match(await tronStatus.textContent(),/OKX вернул указанный адрес/);
- assert.deepEqual(await page.evaluate(()=>window.__okxRequests),[{method:'tron_requestAccounts'}]);
- assert.equal(await mobileLink.isVisible(),false);
- // A denied request must not treat a previously injected address as approval.
- await page.evaluate(()=>{window.okxwallet.tronLink.ready=false;window.okxwallet.tronLink.request=async()=>({code:4001});});
+ assert.match(await tronStatus.textContent(),/не предоставил выбранный адрес/);
+ await page.evaluate(address=>{window.tronLink.tronWeb.defaultAddress.base58=address;delete window.tronLink.tronWeb.trx.signMessageV2;},address);
  await tronButton.click();
- await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
- assert.match(await tronStatus.textContent(),/отклонено/);
- assert.doesNotMatch(await tronStatus.textContent(),/OKX вернул указанный адрес/);
- assert.equal(await mobileLink.isVisible(),false);
+ assert.match(await tronStatus.textContent(),/API подписи сообщений TIP-191 недоступен.*Владение не подтверждено/);
+ assert.equal(await tronButton.isDisabled(),false);
+ assert.equal(page.url(),initialUrl);
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
  for(const [network,expected] of [['ethereum','1.000000000000000001 ETH — Powered by Blockscout'],['sepolia','1.000000000000000001 ETH (тестовые) — Powered by Blockscout'],['shadownet','1 XTZ (тестовые) — Etherlink public RPC']]){
  await page.locator('#network').selectOption(network);
  await page.locator('#address').fill(a);

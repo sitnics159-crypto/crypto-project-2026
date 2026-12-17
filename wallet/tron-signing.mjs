@@ -1,5 +1,5 @@
 // Signing-only helpers. Never request a transaction, allowance, or private key.
-export const TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
+export const TRON_OWNER='TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E';
 export const TRON_ORIGIN='https://crypto-project-2026.onrender.com';
 const prefix='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: ';
 export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
@@ -34,8 +34,10 @@ export function normalizeSignature(value){
 }
 export async function authorizedTronWeb(root){
  const modern=root.tron?.isTronLink===true?root.tron:null;
+ // A generic TRON provider may expose an already-authorized TronWeb instance.
+ // Never guess an undocumented request method for an unrecognized provider.
  const provider=modern||root.tronLink;
- const current=()=>provider?.tronWeb||root.tronWeb;
+ const current=()=>provider?.tronWeb||root.tronWeb||root.tron?.tronWeb;
  let wallet=current();
  if(!wallet?.ready&&!wallet?.defaultAddress?.base58){
   if(typeof provider?.request!=='function')throw Error('Откройте страницу в DApp-браузере TronLink или совместимом кошельке.');
@@ -148,4 +150,13 @@ export function okxMobileLink(raw){
   ||url.pathname!=='/ul/connect'||!url.searchParams.get('topic')||url.username||url.password||url.hash)
   throw Error('Небезопасный или неподдерживаемый адрес OKX Connect.');
  return url.href;
+}
+
+// Keeper compatibility probe: no request, signing, or transaction. A generic injected
+// provider is not proof of wallet branding or ownership; the server verifies TIP-191.
+export function keeperTronCapabilities(root){
+ const modern=root?.tron?.isTronLink===true?root.tron:null;
+ const wallet=(modern||root?.tronLink)?.tronWeb||root?.tronWeb||root?.tron?.tronWeb;
+ const seen=wallet?.defaultAddress?.base58;
+ return {detected:Boolean(wallet),addressMatches:seen===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function'};
 }

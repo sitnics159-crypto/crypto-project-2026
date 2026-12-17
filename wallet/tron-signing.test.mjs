@@ -96,3 +96,18 @@ test('timeout releases the page and another click never duplicates an outstandin
  assert.equal(await next,OKX_TRON_CONNECT_ADDRESS);
  assert.equal(calls,1);
 });
+
+import {keeperTronCapabilities} from './tron-signing.mjs';
+test('Keeper candidate is the selected ownership address; OKX remains separate',()=>{
+ assert.equal(TRON_OWNER,'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
+ assert.notEqual(TRON_OWNER,OKX_TRON_CONNECT_ADDRESS);
+});
+test('Keeper compatibility is a passive capability check, not proof or a signing request',()=>{
+ const forbidden=()=>{throw Error('must not invoke provider');};
+ assert.deepEqual(keeperTronCapabilities({}),{detected:false,addressMatches:false,canSignMessage:false});
+ const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:forbidden}};
+ assert.deepEqual(keeperTronCapabilities({tronLink:{tronWeb:wallet,request:forbidden}}),{detected:true,addressMatches:true,canSignMessage:true});
+ wallet.defaultAddress.base58=OKX_TRON_CONNECT_ADDRESS;
+ assert.equal(keeperTronCapabilities({tronWeb:wallet}).addressMatches,false);
+ assert.equal(keeperTronCapabilities({tronWeb:{defaultAddress:{base58:TRON_OWNER}}}).canSignMessage,false);
+});
