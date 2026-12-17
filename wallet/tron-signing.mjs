@@ -58,7 +58,7 @@ export function discoverTronProvider(root){
   announcedTronProviders.set(root,providers);
   root.addEventListener('TIP6963:announceProvider',event=>{
    const provider=event.detail?.provider;
-   if(provider&&typeof provider.request==='function'&&'tronWeb' in Object(provider)){
+   if(provider&&(typeof provider==='object'||typeof provider==='function')&&typeof provider.request==='function'){
     const name=typeof event.detail?.info?.name==='string'?event.detail.info.name.trim().toLowerCase():'';
     const names=providers.get(provider)||new Set();
     if(name)names.add(name);
@@ -87,7 +87,7 @@ const keeperNames=new Set(['keeper','keeper wallet','tonkeeper','tonkeeper walle
 function selectedKeeperTron(root){
  const announced=root&&announcedTronProviders.get(root);
  const candidates=[...(announced||[])].filter(([provider,names])=>
-  names.size>0&&[...names].every(name=>keeperNames.has(name))&&
+  'tronWeb' in Object(provider)&&names.size>0&&[...names].every(name=>keeperNames.has(name))&&
   provider.isTrust!==true&&provider.isTrustWallet!==true&&
   provider!==root.trustwallet?.tron&&provider!==root.trustwallet?.tronLink);
  if(candidates.length!==1)return {provider:null,current:()=>null,method:null};
