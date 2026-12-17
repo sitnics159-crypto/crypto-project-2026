@@ -248,7 +248,7 @@ export async function waitKeeperTronCapabilities(root,{timeoutMs=1500,pollMs=100
  discoverTronProvider(root);
  const deadline=Date.now()+timeoutMs;
  let c=keeperTronCapabilities(root);
- while(!c.detected&&Date.now()<deadline){
+ while((!c.detected||!c.addressAvailable||!c.canSignMessage)&&Date.now()<deadline){
   await new Promise(resolve=>setTimeout(resolve,pollMs));
   c=keeperTronCapabilities(root);
  }
@@ -265,4 +265,25 @@ export async function requestKeeperTronAccounts(root){
  const state=keeperTronAccountState(root);
  if(state.hasAddress)return state;
  throw Error('Автоматическое подключение TRON заблокировано, чтобы не открывать Trust Wallet или другой кошелёк. Официальный API Keeper пока не подтверждён.');
+}
+
+ // Passive readiness check; never authorizes or signs. TON/EVM-only injection is
+ // not proof of a TRON interface. No registry or financial state is changed.
+export function keeperTronReadiness(root){
+ const c=keeperTronCapabilities(root);
+ if(!c.detected)return root?.tonkeeper?.provider?.isTonkeeper===true?'keeper_without_tron':'tron_provider_unavailable';
+ if(!c.addressAvailable)return 'address_unavailable';
+ if(!c.addressMatches)return 'address_mismatch';
+ if(!c.canSignMessage)return 'tip191_unavailable';
+ return 'ready';
+}
+export function keeperTronReadinessMessage(state){
+ return ({
+  keeper_without_tron:'Keeper обнаружен, но внешний TRON API недоступен. Требуется совместимость TIP-191.',
+  tron_provider_unavailable:'Совместимый TRON-провайдер Keeper не обнаружен в этом браузере.',
+  address_unavailable:'TRON-провайдер Keeper обнаружен, но не предоставил разрешённый адрес.',
+  address_mismatch:'Keeper предоставил другой TRON-адрес. Адрес проекта не изменён.',
+  tip191_unavailable:'Адрес совпадает, но signMessageV2 недоступен в этой версии Keeper.',
+  ready:'Адрес совпадает, API signMessageV2 обнаружен. Можно попробовать подписать свежий запрос; владение ещё не подтверждено.'
+ })[state]||'Не удалось определить совместимость Keeper.';
 }

@@ -1,6 +1,7 @@
-import {TRON_ORIGIN,readMobileChallenge,challengeExpiry,handoffCode,signOwnership,readableError,discoverTronProvider} from './tron-signing.mjs';
+import {TRON_ORIGIN,readMobileChallenge,challengeExpiry,handoffCode,signOwnership,readableError,discoverTronProvider,waitKeeperTronCapabilities,keeperTronReadiness,keeperTronReadinessMessage} from './tron-signing.mjs';
 const byId=id=>document.getElementById(id);
 const button=byId('tron-sign-button'),status=byId('tron-sign-status'),output=byId('tron-sign-output'),load=byId('tron-sign-load'),codeInput=byId('tron-sign-code'),send=byId('tron-sign-send'),result=byId('tron-sign-result');
+const probe=byId('tron-sign-probe'),probeStatus=byId('tron-sign-probe-status');
 let message=null,code=null;
 const reset=()=>{message=null;code=null;button.disabled=true;result.hidden=true;send.hidden=true;send.disabled=false;output.value='';byId('tron-sign-message').value='';};
 const ready=(value,requestCode=null)=>{challengeExpiry(value);message=value;code=requestCode;byId('tron-sign-message').value=message;button.disabled=false;status.textContent='Запрос готов. Подтвердите только сообщение в Keeper: после подписи оно будет автоматически отправлено в исходный кабинет. Совместимость TIP-191 зависит от версии кошелька.';};
@@ -26,6 +27,13 @@ async function deliverSignature(){
 try{
  if(location.origin!==TRON_ORIGIN||location.pathname!=='/account/wallet/tron-sign.html')throw Error('Откройте официальный запрос Crypto Project 2026.');
  discoverTronProvider(window);
+ probe.addEventListener('click',async()=>{
+  if(probe.disabled)return;
+  probe.disabled=true;probeStatus.textContent='Проверяем доступность TRON API без подписи…';
+  try{await waitKeeperTronCapabilities(window);probeStatus.textContent=keeperTronReadinessMessage(keeperTronReadiness(window));}
+  catch{probeStatus.textContent='Не удалось проверить TRON API Keeper.';}
+  finally{probe.disabled=false;}
+ });
  if(location.hash){
   // Full direct URL is sufficient: recover its code rather than requiring typing.
   try{
@@ -57,6 +65,8 @@ try{
   button.disabled=true;load.disabled=true;codeInput.disabled=true;
   try{
    discoverTronProvider(window);
+   const readiness=keeperTronReadiness(window);
+   if(readiness!=='ready')throw Error(keeperTronReadinessMessage(readiness));
    output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';},{allowAuthorization:false,keeperOnly:true});
    result.hidden=false;send.hidden=!code;
    if(code){status.textContent='Подпись сформирована. Отправляем в исходный кабинет…';await deliverSignature();}
