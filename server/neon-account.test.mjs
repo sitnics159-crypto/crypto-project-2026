@@ -350,7 +350,7 @@ test('wallet entry shares verified managed session, fails closed after sign-out'
  }};
  const handler=createNeonAccount(config);
  const open=(cookie='fixture=alice',extra={})=>handler(new Request(origin+'/account/wallet/',{headers:{cookie,...extra}}));
- const missing=await open('');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');assert.equal(missing.headers.get('cache-control'),'no-store');assert.equal(await missing.text(),'');
+ const missing=await open('');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account?next=wallet');assert.equal(missing.headers.get('cache-control'),'no-store');assert.equal(await missing.text(),'');
  assert.equal((await open('fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
  verified=false;assert.equal((await open()).status,403);verified=true;
  const first=await open();assert.equal(first.status,200);assert.equal(first.headers.get('cache-control'),'no-store');assert.equal(await first.text(),'wallet fixture');
@@ -368,14 +368,14 @@ test('wallet tracking query never bypasses managed session or extends API query 
  const get=(suffix,cookie='fixture=alice',headers={})=>handler(new Request(origin+suffix,{headers:{cookie,...headers}}));
  for(const suffix of ['?utm_source=chatgpt.com','?utm_source=chatgpt.com&utm_medium=link']){
  assert.equal((await get('/account/wallet/'+suffix)).status,200);
- const missing=await get('/account/wallet/'+suffix,'');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account');
+ const missing=await get('/account/wallet/'+suffix,'');assert.equal(missing.status,303);assert.equal(missing.headers.get('location'),origin+'/account?next=wallet');
  }
  const before=calls;
  for(const suffix of ['?userId=bob','?utm_source=a&utm_source=b','?utm_source=a&redirect=https://other.example','?neon_auth_session_verifier=x','?utm_source=%3Cscript%3E'])assert.equal((await get('/account/wallet/'+suffix)).status,404);
  assert.equal((await get('/api/account/subscription?utm_source=chatgpt.com')).status,404);
  assert.equal((await get('/api/auth/get-session?utm_source=chatgpt.com')).status,404);
  assert.equal((await get('/account/wallet/?utm_source=chatgpt.com','fixture=alice',{'sec-fetch-site':'cross-site'})).status,403);
- const external=await get('/account/wallet/?utm_source=chatgpt.com','',{'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document'});assert.equal(external.status,303);assert.equal(external.headers.get('location'),origin+'/account');assert.equal(calls,before);
+ const external=await get('/account/wallet/?utm_source=chatgpt.com','',{'sec-fetch-site':'cross-site','sec-fetch-mode':'navigate','sec-fetch-dest':'document'});assert.equal(external.status,303);assert.equal(external.headers.get('location'),origin+'/account?next=wallet');assert.equal(calls,before);
  assert.equal((await get('/api/account/subscription','')).status,401);
 });
 
@@ -567,7 +567,7 @@ test('actual versioned wallet entry URLs load via HTTP without exposing protecte
  assert.equal(sessionReads,0);
  const document=await get('/account/wallet/');
  assert.equal(document.status,303);
- assert.equal(document.headers.get('location'),origin+'/account');
+ assert.equal(document.headers.get('location'),origin+'/account?next=wallet');
 });
 
 test('TRON code exchange never creates ownership outside the original owner session',async()=>{

@@ -114,4 +114,42 @@ try{
   await page.close();
   console.log('Account browser lifecycle passed at '+viewport.width+'px (offline fixtures)');
  }
+ // Mobile wallet navigation uses the same verified Google session, without calling real OAuth.
+ let googleSession=null;
+ const googleHtml=html.toString().replace('<html lang="ru">','<html lang="ru" data-google-auth="enabled">');
+ holder.handle=createNeonAccount({origin,googleEnabled:true,assets:new Map([
+   ['/account',{body:googleHtml,headers:{'content-type':'text/html','cache-control':'no-store'}}],
+   ['/account.js',{body:script,headers:{'content-type':'text/javascript'}}],
+   ['/account/wallet/',{body:'<h1>Wallet fixture</h1>',headers:{'content-type':'text/html','cache-control':'no-store'}}]
+ ]),bindIdentity:async()=>{},loadSubscription:async()=>{throw Error('Commercial database unavailable');},
+ proxy:async(request,path)=>{assert.equal(path,'get-session');return json(googleSession);}});
+ const ua='Mozilla/5.0 (Linux; Android 11; Mobile) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36';
+ const embedded=await browser.newPage({userAgent:ua+' Tonkeeper',viewport:{width:390,height:844}});
+ await embedded.goto(origin+'/account/wallet/');
+ await embedded.waitForURL('**/account?next=wallet');
+ await embedded.locator('#external-browser-help').waitFor();
+ assert.equal(await embedded.locator('#google-signin').isVisible(),false);
+ assert.equal(await embedded.locator('#external-browser-url').inputValue(),origin+'/account?next=wallet');
+ await embedded.close();
+ const ordinary=await browser.newPage({userAgent:ua,viewport:{width:390,height:844}});
+ await ordinary.goto(origin+'/account/wallet/');
+ await ordinary.waitForURL('**/account?next=wallet');
+ await ordinary.locator('#google-signin').waitFor();
+ googleSession={user:{...user(),emailVerified:true},session:session()};
+ // Simulate successful return to the unchanged provider callback URL in this tab.
+ await ordinary.goto(origin+'/account');
+ await ordinary.waitForURL('**/account/wallet/');
+ await ordinary.getByRole('heading',{name:'Wallet fixture'}).waitFor();
+ await ordinary.close();
+ // A rejected automatic return must stop at the account and leave an explicit link.
+ const retry=await browser.newPage({userAgent:ua,viewport:{width:390,height:844}});
+ let attempts=0;
+ await retry.route('**/account/wallet/',route=>{attempts++;return route.fulfill({status:303,headers:{location:origin+'/account?next=wallet'}});});
+ await retry.goto(origin+'/account?next=wallet');
+ await retry.locator('#session-wallet').waitFor();
+ await retry.locator('#status').filter({hasText:'Вход выполнен. Подписка временно недоступна'}).waitFor();
+ assert.equal(attempts,1);
+ assert.equal(await retry.locator('#session-wallet').getAttribute('href'),'/account/wallet/');
+ await retry.close();
+ console.log('Mobile wallet return, embedded-browser guard and loop prevention passed (offline fixtures)');
 }finally{await browser?.close();await new Promise(resolve=>server.close(resolve));}
