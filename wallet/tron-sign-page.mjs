@@ -1,4 +1,4 @@
-import {TRON_ORIGIN,readMobileChallenge,challengeExpiry,signOwnership,readableError,discoverTronProvider} from './tron-signing.mjs';
+import {TRON_ORIGIN,readMobileChallenge,challengeExpiry,handoffCode,signOwnership,readableError,discoverTronProvider} from './tron-signing.mjs';
 const byId=id=>document.getElementById(id);
 const button=byId('tron-sign-button'),status=byId('tron-sign-status'),output=byId('tron-sign-output'),load=byId('tron-sign-load'),codeInput=byId('tron-sign-code'),send=byId('tron-sign-send'),result=byId('tron-sign-result');
 let message=null,code=null;
@@ -6,21 +6,32 @@ const reset=()=>{message=null;code=null;button.disabled=true;result.hidden=true;
 const ready=(value,requestCode=null)=>{challengeExpiry(value);message=value;code=requestCode;byId('tron-sign-message').value=message;button.disabled=false;status.textContent='Запрос готов. Подтвердите только сообщение в Keeper. Совместимость TIP-191 зависит от версии кошелька.';};
 async function exchange(input){
  const response=await fetch('/api/account/tron/handoff',{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(15000)});
- if(!response.ok)throw Error('Код не найден или срок запроса истёк. Создайте новый запрос в кабинете.');
+ if(!response.ok)throw Error(response.status===404?'Код не найден или срок запроса истёк. Создайте новый запрос в кабинете.':'Сервер отклонил запрос (HTTP '+response.status+').');
  return response.json();
 }
 try{
  if(location.origin!==TRON_ORIGIN||location.pathname!=='/account/wallet/tron-sign.html')throw Error('Откройте официальный запрос Crypto Project 2026.');
  discoverTronProvider(window);
- if(location.hash){try{ready(readMobileChallenge(location.hash));}catch(error){status.textContent=readableError(error);}}
+ if(location.hash){
+  // Full direct URL is sufficient: recover its code rather than requiring typing.
+  try{
+   const linked=readMobileChallenge(location.hash),linkedCode=handoffCode(linked);
+   codeInput.value=linkedCode;load.disabled=true;codeInput.disabled=true;
+   status.textContent='Проверяем одноразовый запрос на сервере…';
+   exchange({code:linkedCode}).then(response=>{
+    if(response.message!==linked)throw Error('Запрос не совпадает с исходной ссылкой.');
+    ready(linked,linkedCode);
+   }).catch(error=>{status.textContent=readableError(error);}).finally(()=>{load.disabled=false;codeInput.disabled=false;});
+  }catch(error){status.textContent=readableError(error);}
+ }
  else status.textContent='Введите код свежего запроса из личного кабинета. QR и копирование ссылки не нужны.';
  load.addEventListener('click',async()=>{
-  reset();const typed=codeInput.value.replace(/\s/g,'').toLowerCase();
+  const typed=codeInput.value.replace(/\s/g,'').toLowerCase();
   if(!/^[0-9a-f]{16}$/.test(typed)){status.textContent='Введите 16 символов кода из кабинета.';return;}
-  load.disabled=true;codeInput.disabled=true;
-  try{const response=await exchange({code:typed});ready(response.message,typed);}
+  load.disabled=true;codeInput.disabled=true;button.disabled=true;
+  try{const response=await exchange({code:typed});if(handoffCode(response.message)!==typed)throw Error('Запрос не совпадает с введённым кодом.');reset();ready(response.message,typed);}
   catch(error){status.textContent=readableError(error);}
-  finally{load.disabled=false;codeInput.disabled=false;}
+  finally{load.disabled=false;codeInput.disabled=false;button.disabled=!message||Boolean(output.value);}
  });
  button.addEventListener('click',async()=>{
   if(!message)return;

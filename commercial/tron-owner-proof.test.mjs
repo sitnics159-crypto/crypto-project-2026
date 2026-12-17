@@ -45,6 +45,7 @@ test('manual handoff is short-lived, session bound, and cannot verify a fake sig
  let now=1000;const c=createTronSessionChallenge({clock:()=>now});
  const first=c.issue('owner-a',OWNER),second=c.issue('owner-b',OWNER);
  assert.match(first.code,/^[0-9a-f]{16}$/);assert.notEqual(first.code,second.code);
+ assert.equal(first.code,/Nonce: ([0-9a-f]{16})/.exec(first.message)[1]);
  assert.deepEqual(c.lookup(first.code),{message:first.message,expiresAt:first.expiresAt});
  assert.equal(c.lookup('bad'),null);
  const invalid='0x'+'00'.repeat(65);
