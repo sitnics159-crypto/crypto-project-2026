@@ -8,6 +8,8 @@ import { manualOrderPermissionCheck } from '../server/manual-order-startup.mjs';
 import { buildPilotReport, readPilotTransaction } from './mainnet-pilot-report.mjs';
 import { renderPilotPdf } from './pilot-report-pdf.mjs';
 import { allocateProfit } from './profit-allocation.mjs';
+import { createPilotInquiry } from './pilot-order-intake.mjs';
+import { registerReportOrder } from './report-order-registration.mjs';
 import { createReportFinanceReader } from '../server/report-finance.mjs';
 
 // Hardcoded disposable CI PostgreSQL only. Never accept DATABASE_URL or production secrets.
@@ -231,7 +233,23 @@ try {
   const invalidScopes=[[],[hash,hash],['not-a-hash'],Array.from({length:21},(_,i)=>'0x'+i.toString(16).padStart(64,'0')),[hash,null]];
   for (const invalid of invalidScopes) await assert.rejects(admin.query(insertReport,[uid,invalid]),{code:'23514'});
   await assert.rejects(worker.query(insertReport,[uid,[hash]]),{code:'42501'});
-  const {rows:[reportOrder]}=await admin.query(insertReport,[uid,[hash]]);
+  const reportInquiry=createPilotInquiry([hash]);
+  const reportRequest={inquiry:reportInquiry,customerId:uid,
+    expiresAt:new Date(Date.now()+86400000).toISOString(),operatorApproved:true};
+  await assert.rejects(registerReportOrder(worker,reportRequest),{code:'42501'});
+  await assert.rejects(registerReportOrder(identity,reportRequest),{code:'42501'});
+  const concurrent=new pg.Client({...local,user:'test',password:'test'});
+  await concurrent.connect();
+  try {
+    const results=await Promise.all([registerReportOrder(admin,reportRequest),registerReportOrder(concurrent,reportRequest)]);
+    assert.deepEqual(results.map(r=>r.id),[reportInquiry.inquiryId,reportInquiry.inquiryId]);
+    assert.equal(results.filter(r=>r.created).length,1);
+  } finally { await concurrent.end(); }
+  assert.deepEqual(await registerReportOrder(admin,reportRequest),{id:reportInquiry.inquiryId,created:false});
+  await assert.rejects(registerReportOrder(admin,{...reportRequest,customerId:secondUid}),/conflicting/);
+  assert.equal((await admin.query('SELECT count(*)::int AS n FROM commercial.report_orders')).rows[0].n,1);
+  assert.deepEqual(await counts(),{receipts:1,settlements:1});
+  const {rows:[reportOrder]}=await admin.query('SELECT id,amount_cents,currency,live_payment_approved FROM commercial.report_orders WHERE id=$1',[reportInquiry.inquiryId]);
   assert.equal(reportOrder.amount_cents,4900);
   assert.equal(reportOrder.currency,'USD');
   assert.equal(reportOrder.live_payment_approved,false);
