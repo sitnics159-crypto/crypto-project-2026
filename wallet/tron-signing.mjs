@@ -152,6 +152,51 @@ export function okxMobileLink(raw){
  return url.href;
 }
 
+// Account-only connection. Invoke from an explicit click; no signature or transaction.
+const keeperPendingAccounts=new WeakMap();
+function keeperProvider(root){
+ const modern=root?.tron?.isTronLink===true?root.tron:null;
+ const provider=modern||root?.tronLink;
+ return {provider,method:modern?'eth_requestAccounts':'tron_requestAccounts'};
+}
+function keeperWallet(root){
+ const {provider}=keeperProvider(root);
+ return provider?.tronWeb||root?.tronWeb||root?.tron?.tronWeb;
+}
+export function keeperTronAccountState(root){
+ const {provider}=keeperProvider(root);
+ const wallet=keeperWallet(root);
+ const address=wallet?.defaultAddress?.base58;
+ return {detected:Boolean(wallet||provider),hasAddress:typeof address==='string'&&address.length>0,addressMatches:address===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function',canRequest:typeof provider?.request==='function'};
+}
+export async function requestKeeperTronAccounts(root,{timeoutMs=20000,addressWaitMs=3000,pollMs=100}={}){
+ const before=keeperTronAccountState(root);
+ if(before.hasAddress)return before;
+ const {provider,method}=keeperProvider(root);
+ if(typeof provider?.request!=='function')throw Error('Распознанный API подключения TRON недоступен. Это ограничение совместимости кошелька.');
+ let pending=keeperPendingAccounts.get(provider);
+ if(!pending){
+  try{pending=Promise.resolve(provider.request({method}));}catch(error){pending=Promise.reject(error);}
+  keeperPendingAccounts.set(provider,pending);
+  const clear=()=>{if(keeperPendingAccounts.get(provider)===pending)keeperPendingAccounts.delete(provider);};
+  pending.then(clear,clear);
+ }
+ let timer;
+ try{
+  const result=await Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Кошелёк не ответил. Проверьте открытое окно разрешения и повторите проверку.')),timeoutMs);})]);
+  if(Number(result?.code)===4001)throw Object.assign(Error('Подключение отклонено.'),{code:4001});
+ }catch(error){
+  if(isDeclined(error))throw Error('Доступ к адресу отклонён владельцем. Подпись не запрашивалась.');
+  throw Error(error?.message?.startsWith('Кошелёк не ответил.')?error.message:'Кошелёк не предоставил разрешение на чтение адреса. Подпись не запрашивалась.');
+ }finally{clearTimeout(timer);}
+ const deadline=Date.now()+addressWaitMs;
+ do{
+  const state=keeperTronAccountState(root);
+  if(state.hasAddress||Date.now()>=deadline)return state;
+  await new Promise(resolve=>setTimeout(resolve,Math.min(pollMs,Math.max(0,deadline-Date.now()))));
+ }while(true);
+}
+
 // Keeper compatibility probe: no request, signing, or transaction. A generic injected
 // provider is not proof of wallet branding or ownership; the server verifies TIP-191.
 export function keeperTronCapabilities(root){
