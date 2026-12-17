@@ -188,3 +188,14 @@ test('legacy connection is account-only; unknown provider is never invoked',asyn
 test('mobile request denial stays unconfirmed',async()=>{
  await assert.rejects(requestKeeperTronAccounts({tron:{isTronLink:true,request:async()=>{throw {code:4001};}}}),/отклонён владельцем/);
 });
+
+import {validatedTronQrUrl} from './tron-signing.mjs';
+test('TRON QR and direct link contain the same exact unexpired first-party challenge',()=>{
+ const link=mobileSignUrl(message,now);
+ assert.equal(validatedTronQrUrl(link,now),link);
+ assert.throws(()=>validatedTronQrUrl(link,now+300));
+ assert.throws(()=>validatedTronQrUrl(link.replace(TRON_ORIGIN,'https://example.com'),now));
+ assert.throws(()=>validatedTronQrUrl(link.replace('tron-sign.html','other.html'),now));
+ assert.throws(()=>validatedTronQrUrl(link.replace('#','?x=1#'),now));
+ assert.throws(()=>validatedTronQrUrl(link.replace(TRON_OWNER,'TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS'),now));
+});

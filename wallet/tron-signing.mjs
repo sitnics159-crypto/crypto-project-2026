@@ -17,6 +17,15 @@ export function mobileSignUrl(message,now){
 export function tronLinkDeepLink(url){
  return 'tronlinkoutside://pull.activity?param='+encodeURIComponent(JSON.stringify({url,action:'open',protocol:'TronLink',version:'1.0'}));
 }
+// QR and direct link carry the same exact short-lived, first-party challenge.
+export function validatedTronQrUrl(link,now){
+ if(typeof link!=='string'||link.length>4096)throw Error('Некорректная ссылка QR TRON.');
+ const url=new URL(link);
+ if(url.origin!==TRON_ORIGIN||url.pathname!=='/account/wallet/tron-sign.html'||url.search||url.username||url.password)throw Error('Некорректная ссылка QR TRON.');
+ const message=readMobileChallenge(url.hash,now);
+ if(mobileSignUrl(message,now)!==link)throw Error('Некорректная ссылка QR TRON.');
+ return link;
+}
 export function readMobileChallenge(hash,now){
  if(typeof hash!=='string'||hash.length>4096||!hash.startsWith('#'))throw Error('Откройте свежий запрос из личного кабинета.');
  const message=decodeURIComponent(hash.slice(1));

@@ -44,3 +44,5 @@ ul{padding-inline-start:20px}
 .account-entry{display:inline-block;margin:16px 0 8px;padding:12px 20px;border:1px solid var(--wallet-gold);border-radius:10px;color:var(--wallet-gold);font-weight:700}
 
 #ton-address,#ton-incoming li{overflow-wrap:anywhere}
+
+.keeper-tron-qr{display:block;max-width:100%;height:auto;background:#fff;margin:0.75rem auto;border-radius:0.5rem;image-rendering:pixelated}
