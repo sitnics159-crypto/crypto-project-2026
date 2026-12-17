@@ -1,0 +1,57 @@
+name: USD wallet schema offline
+on:
+  pull_request:
+    paths:
+      - 'commercial/usd-wallet-schema-v1*'
+      - '.github/workflows/usd-wallet-schema.yml'
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: usd_wallet_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: 5432
+      PGUSER: postgres
+      PGPASSWORD: disposable_ci_only
+      PGDATABASE: usd_wallet_ci
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create isolated commercial identity fixture
+        run: |
+          psql -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA commercial; CREATE TABLE commercial.users (id uuid PRIMARY KEY, created_at timestamptz NOT NULL DEFAULT now());'
+      - name: Apply draft schema
+        run: psql -v ON_ERROR_STOP=1 -f commercial/usd-wallet-schema-v1.sql
+      - name: Run regression assertions
+        run: psql -v ON_ERROR_STOP=1 -f commercial/usd-wallet-schema-v1.test.sql
+      - name: Check rollback and public access
+        run: |
+          psql -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$
+          BEGIN
+            IF EXISTS (SELECT 1 FROM usd_wallet.payment_events) OR EXISTS (SELECT 1 FROM usd_wallet.accounts) OR EXISTS (SELECT 1 FROM usd_wallet.balances) OR EXISTS (SELECT 1 FROM usd_wallet.transactions) OR EXISTS (SELECT 1 FROM usd_wallet.providers) THEN
+              RAISE EXCEPTION 'Test rows survived rollback';
+            END IF;
+          END $$;
+          CREATE ROLE usd_wallet_unprivileged NOLOGIN;
+          DO $$
+          BEGIN
+            IF has_schema_privilege('usd_wallet_unprivileged','usd_wallet','USAGE') OR has_table_privilege('usd_wallet_unprivileged','usd_wallet.balances','SELECT') OR has_table_privilege('usd_wallet_unprivileged','usd_wallet.transactions','INSERT') THEN
+              RAISE EXCEPTION 'Unexpected access';
+            END IF;
+          END $$;
+          SQL
