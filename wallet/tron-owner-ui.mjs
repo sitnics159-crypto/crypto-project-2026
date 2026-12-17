@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,challengeExpiry,handoffCode,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 const byId=id=>document.getElementById(id);
 // Keeper's TRON-specific provider API is not documented/verified. The public
 // preview must not discover, read, or invoke any injected TRON provider.
@@ -23,9 +23,9 @@ if(keeperStatus){
    if(busy)return;clear();busy=true;lock();
    try{
     const c=await post('challenge',{address:TRON_OWNER});const expires=challengeExpiry(c.message);
-    if(typeof c.code!=='string'||! /^[0-9a-f]{16}$/.test(c.code))throw Error('Сервер не предоставил код запроса.');
+    if(typeof c.code!=='string'||c.code!==handoffCode(c.message))throw Error('Сервер не предоставил код запроса.');
     code=c.code;codeLabel.textContent=code.match(/.{4}/g).join(' ');pending=c.message;const request=pending;url.value=mobileSignUrl(pending);link.href=url.value;details.hidden=false;
-    keeperStatus.textContent='Запрос готов. Введите код на короткой странице Keeper или используйте QR/ссылку; подпишите только сообщение.';
+    keeperStatus.textContent='Запрос готов. На компьютере нажмите «Открыть запрос» — код автоматически загрузится. Для другого устройства можно ввести код вручную.';
     expiryTimer=setTimeout(()=>{if(pending===request){clear();lock();keeperStatus.textContent='Срок запроса TRON истёк. Подготовьте новый запрос.';}},Math.max(0,expires*1000-Date.now()));
     try{
      const {renderTronQr}=await import('./ton-qr.mjs');
