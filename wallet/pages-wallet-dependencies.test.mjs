@@ -32,7 +32,9 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  assert.match(html,/id="keeper-tron-verify" type="button" disabled/);
  assert.doesNotMatch(html,/okx:\/\/|id="open-okx-tron"|tronlinkoutside:\/\//);
  const ui=read('wallet/preview-ui.mjs');
- assert.match(ui,/keeperTronCapabilities\(window\)/);
+ assert.match(ui,/keeperTronAccountState\(window\)/);
+ assert.match(ui,/requestKeeperTronAccounts\(window\)/);
+ assert.match(html,/id="keeper-tron-connect-address"/);
  assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
  assert.match(ui,/mobileSignUrl\(pending\)/);
  assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
