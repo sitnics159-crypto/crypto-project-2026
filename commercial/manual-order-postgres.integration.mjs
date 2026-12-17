@@ -7,6 +7,7 @@ import { createProductionIdentityBinder } from './production-identity.mjs';
 import { manualOrderPermissionCheck } from '../server/manual-order-startup.mjs';
 import { buildPilotReport, readPilotTransaction } from './mainnet-pilot-report.mjs';
 import { renderPilotPdf } from './pilot-report-pdf.mjs';
+import { allocateProfit } from './profit-allocation.mjs';
 
 // Hardcoded disposable CI PostgreSQL only. Never accept DATABASE_URL or production secrets.
 if (process.env.GITHUB_ACTIONS!=='true') throw Error('Requires disposable GitHub Actions database');
@@ -253,6 +254,10 @@ try {
   await assert.rejects(admin.query(reportSettle,[...reportEvidence.slice(0,6),'conflicting-evidence']),/already settled/);
   const {rows:[reportLedger]}=await admin.query('SELECT r.currency,r.amount_atomic::text AS amount,r.decimals,r.purpose FROM owner_finance.receipts r JOIN commercial.report_orders o ON r.receipt_id=o.receipt_id WHERE o.id=$1',[reportOrder.id]);
   assert.deepEqual(reportLedger,{currency:'USD',amount:'4900',decimals:2,purpose:'revenue'});
+  // Hypothetical reconciled costs and taxes, only in disposable CI.
+  const netFixture=BigInt(reportLedger.amount)-1000n-500n;
+  assert.deepEqual(allocateProfit(netFixture),{owner:1666n,development:1734n});
+  assert.deepEqual(allocateProfit(BigInt(reportLedger.amount)-5000n),{owner:0n,development:0n});
   assert.deepEqual(await counts(),{receipts:2,settlements:1});
   assert.deepEqual((await admin.query("SELECT id,plan_id,status FROM commercial.subscriptions WHERE user_id=$1 AND status='active'",[uid])).rows,[active]);
   assert.deepEqual((await worker.query(manualOrderPermissionCheck)).rows[0],privileges);
