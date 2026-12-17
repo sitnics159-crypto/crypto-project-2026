@@ -1,6 +1,6 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { recoverAddress } from './ethereum-owner-proof.mjs';
-import { TRON_OWNER as ADDRESS } from '../wallet/tron-signing.mjs';
+import { TRON_OWNER as ADDRESS, handoffCode } from '../wallet/tron-signing.mjs';
 const alphabet='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 function tronAddress(hex){
  const payload=Buffer.from('41'+hex.slice(2),'hex');
@@ -17,9 +17,11 @@ export function createTronSessionChallenge({clock=()=>Math.floor(Date.now()/1000
   if(typeof id!=='string'||!id||id.length>255||address!==ADDRESS)throw Error('Invalid challenge');
   const time=clock();prune(time);
   if(pending.size>=128&&!pending.has(id))throw Error('Capacity');
-  const message='Crypto Project 2026 ownership proof\nOrigin: https://crypto-project-2026.onrender.com\nNetwork: TRON Mainnet\nAddress: '+ADDRESS+'\nNonce: '+randomBytes(32).toString('hex')+'\nIssued At: '+time;
-  // Random, unguessable transfer code; never includes session/identity data.
-  let code;do{code=randomBytes(8).toString('hex');}while([...pending.values()].some(c=>c.code===code));
+  let message,code;
+  do{
+   message='Crypto Project 2026 ownership proof\nOrigin: https://crypto-project-2026.onrender.com\nNetwork: TRON Mainnet\nAddress: '+ADDRESS+'\nNonce: '+randomBytes(32).toString('hex')+'\nIssued At: '+time;
+   code=handoffCode(message,time);
+  }while([...pending.values()].some(c=>c.code===code));
   pending.set(id,{message,time,code,signature:null});return {message,expiresAt:time+300,code};
  },
  // Reading or submitting via the code never confirms ownership or writes to the registry.
