@@ -527,3 +527,45 @@ test('report summary owner-only and isolated from existing ledger errors',async(
  fail=true;result=await(await get()).json();assert.deepEqual(result.reports,{status:'unavailable',summary:null});assert.equal(result.ledger.status,'available');
  user.email='another@example.com';assert.equal((await get()).status,403);assert.equal(calls,2);
 });
+
+
+test('actual versioned wallet entry URLs load via HTTP without exposing protected routes', async t => {
+ const origin='https://account.example';
+ const {readFile}=await import('node:fs/promises');
+ const html=await readFile(new URL('../wallet/index.html',import.meta.url),'utf8');
+ const headers={'content-type':'text/javascript; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'};
+ const assets=new Map([['/account/wallet/',{body:html,headers:{'content-type':'text/html','cache-control':'no-store'}}]]);
+ const entries=['tron-owner-ui.mjs','preview-ui.mjs'];
+ for(const name of [...entries,'tron-signing.mjs'])assets.set('/account/wallet/'+name,{body:await readFile(new URL('../wallet/'+name,import.meta.url),'utf8'),headers});
+ let sessionReads=0;
+ const handler=createNeonAccount({origin,assets,googleEnabled:true,tronChallenge:{},walletRegistry:{},proxy:async()=>{sessionReads++;return Response.json(null);}});
+ const server=createSepoliaHttpServer({account:{origin,handle:handler}});
+ server.listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const get=(path,options)=>fetch('http://127.0.0.1:'+server.address().port+path,{redirect:'manual',...options});
+ for(const name of entries){
+  const src=[...html.matchAll(/src="([.][^"]+)"/g)].map(m=>m[1]).find(v=>v.startsWith('./'+name+'?'));
+  assert.ok(src,'versioned entry exists in actual HTML: '+name);
+  const target=new URL(src,origin+'/account/wallet/');
+  const response=await get(target.pathname+target.search);
+  assert.equal(response.status,200,target.href);
+  assert.equal(response.headers.get('content-type'),headers['content-type']);
+  assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(await response.text(),assets.get(target.pathname).body);
+  assert.equal((await get(target.pathname)).status,200);
+  for(const query of ['?v=invalid',target.search+'&v=1',target.search+'&userId=owner','?utm_source=chatgpt.com'])
+   assert.equal((await get(target.pathname+query)).status,404);
+ }
+ for(const path of ['/account/wallet/?v=1','/account/wallet/tron-signing.mjs?v=1','/account/wallet/not-allowed.mjs?v=1','/api/account/wallet/ownership?v=1','/api/auth/get-session?v=1'])
+  assert.equal((await get(path)).status,404,path);
+ for(const path of ['/api/account/tron/challenge?v=1','/api/account/tron/verify?v=1']){
+  const response=await get(path,{method:'POST',headers:{origin,'content-type':'application/json'},body:'{}'});
+  assert.equal(response.status,404,path);
+ }
+ assert.equal(sessionReads,0);
+ const document=await get('/account/wallet/');
+ assert.equal(document.status,303);
+ assert.equal(document.headers.get('location'),origin+'/account');
+});
