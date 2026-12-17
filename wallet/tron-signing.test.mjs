@@ -97,17 +97,67 @@ test('timeout releases the page and another click never duplicates an outstandin
  assert.equal(calls,1);
 });
 
-import {keeperTronCapabilities} from './tron-signing.mjs';
+import {keeperTronCapabilities,waitKeeperTronCapabilities,discoverTronProvider} from './tron-signing.mjs';
 test('Keeper candidate is the selected ownership address; OKX remains separate',()=>{
  assert.equal(TRON_OWNER,'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
  assert.notEqual(TRON_OWNER,OKX_TRON_CONNECT_ADDRESS);
 });
 test('Keeper compatibility is a passive capability check, not proof or a signing request',()=>{
  const forbidden=()=>{throw Error('must not invoke provider');};
- assert.deepEqual(keeperTronCapabilities({}),{detected:false,addressMatches:false,canSignMessage:false});
+ assert.deepEqual(keeperTronCapabilities({}),{detected:false,addressMatches:false,canSignMessage:false,needsAuthorization:false,addressAvailable:false});
  const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:forbidden}};
- assert.deepEqual(keeperTronCapabilities({tronLink:{tronWeb:wallet,request:forbidden}}),{detected:true,addressMatches:true,canSignMessage:true});
+ assert.deepEqual(keeperTronCapabilities({tronLink:{tronWeb:wallet,request:forbidden}}),{detected:true,addressMatches:true,canSignMessage:true,needsAuthorization:false,addressAvailable:true});
  wallet.defaultAddress.base58=OKX_TRON_CONNECT_ADDRESS;
  assert.equal(keeperTronCapabilities({tronWeb:wallet}).addressMatches,false);
  assert.equal(keeperTronCapabilities({tronWeb:{defaultAddress:{base58:TRON_OWNER}}}).canSignMessage,false);
+});
+
+test('unapproved standard TRON provider is detected without invoking any wallet request',async()=>{
+ const calls=[];
+ const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};
+ const provider={tronWeb:false,request:async args=>{calls.push(args);setTimeout(()=>{provider.tronWeb=wallet;},10);return [TRON_OWNER];}};
+ const root={tron:provider,tronWeb:wallet};
+ assert.deepEqual(keeperTronCapabilities(root),{detected:true,addressMatches:false,canSignMessage:false,needsAuthorization:true,addressAvailable:false});
+ assert.deepEqual(calls,[]);
+ assert.equal(await authorizedTronWeb(root),wallet);
+ assert.deepEqual(calls,[{method:'eth_requestAccounts'}]);
+});
+test('late WebView injection is detected passively',async()=>{
+ const root={};
+ setTimeout(()=>{root.tron={tronWeb:false,request:()=>{throw Error('probe must not request');}};},10);
+ assert.equal((await waitKeeperTronCapabilities(root,{timeoutMs:100,pollMs:2})).needsAuthorization,true);
+});
+test('native rejection and pending timeout never use a stale global address',async()=>{
+ const stale={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};
+ const provider={tronWeb:false,request:async()=>({code:4001})};
+ const root={tron:provider,tronWeb:stale};
+ await assert.rejects(authorizedTronWeb(root),/отклонено/);
+ let calls=0,resolve;
+ provider.request=()=>{calls++;return new Promise(r=>{resolve=r;});};
+ await assert.rejects(authorizedTronWeb(root,{timeoutMs:10}),/не ответил/);
+ const next=authorizedTronWeb(root,{timeoutMs:100});assert.equal(calls,1);
+ provider.tronWeb=stale;resolve([TRON_OWNER]);assert.equal(await next,stale);
+});
+test('signing rejects provider replacement and never signs for mismatched account',async()=>{
+ const fresh=message.replace(/1000$/,String(Math.floor(Date.now()/1000)));
+ let calls=0;
+ const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:async()=>{calls++;root.tron.tronWeb={defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}};return 'ab'.repeat(65);}}};
+ const root={tron:{isTronLink:true,tronWeb:wallet}};
+ await assert.rejects(signOwnership(root,fresh),/изменился/);
+ await assert.rejects(signOwnership(root,fresh),/Выберите указанный адрес/);
+ assert.equal(calls,1);
+});
+
+test('TIP-6963 discovers a single standard provider without connecting and refuses ambiguous providers',async()=>{
+ const root=new EventTarget(),calls=[];
+ const first={tronWeb:{defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{}}},request:()=>calls.push('request')};
+ const announce=provider=>root.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{provider}}));
+ root.addEventListener('TIP6963:requestProvider',()=>announce(first));
+ discoverTronProvider(root);
+ assert.equal(keeperTronCapabilities(root).addressMatches,true);
+ assert.equal(await authorizedTronWeb(root),first.tronWeb);
+ announce({...first});
+ assert.equal(keeperTronCapabilities(root).detected,false);
+ await assert.rejects(authorizedTronWeb(root),/API не обнаружен/);
+ assert.deepEqual(calls,[]);
 });

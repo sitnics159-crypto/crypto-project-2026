@@ -32,33 +32,79 @@ export function normalizeSignature(value){
  if(!hasTronSignatureFormat(signature))throw Error('Некорректная цифровая подпись.');
  return signature.startsWith('0x')?signature:'0x'+signature;
 }
-export async function authorizedTronWeb(root){
- const modern=root.tron?.isTronLink===true?root.tron:null;
- // A generic TRON provider may expose an already-authorized TronWeb instance.
- // Never guess an undocumented request method for an unrecognized provider.
- const provider=modern||root.tronLink;
- const current=()=>provider?.tronWeb||root.tronWeb||root.tron?.tronWeb;
- let wallet=current();
- if(!wallet?.ready&&!wallet?.defaultAddress?.base58){
-  if(typeof provider?.request!=='function')throw Error('Откройте страницу в DApp-браузере TronLink или совместимом кошельке.');
-  try{await provider.request({method:modern?'eth_requestAccounts':'tron_requestAccounts'});}
-  catch(error){if(isDeclined(error))throw Error('Подключение TRON отклонено кошельком. Подпись ещё не запрашивалась.');throw error;}
-  wallet=current();
+// Use one provider consistently. Never borrow a global account from a different
+// injected wallet while a selected provider is waiting for authorization.
+const announcedTronProviders=new WeakMap();
+// TIP-6963 discovery is passive: the event does not authorize an account.
+export function discoverTronProvider(root){
+ if(typeof root?.addEventListener!=='function'||typeof root.dispatchEvent!=='function')return;
+ if(!announcedTronProviders.has(root)){
+  const providers=new Set();
+  announcedTronProviders.set(root,providers);
+  root.addEventListener('TIP6963:announceProvider',event=>{
+   const provider=event.detail?.provider;
+   if(provider&&typeof provider.request==='function'&&'tronWeb' in Object(provider))providers.add(provider);
+  });
  }
- if(wallet?.defaultAddress?.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в кошельке.');
+ root.dispatchEvent(new Event('TIP6963:requestProvider'));
+}
+function selectedTron(root){
+ const modern=root?.tron;
+ if(modern && (modern.isTronLink===true || ('tronWeb' in Object(modern) && typeof modern.request==='function')))
+  return {provider:modern,current:()=>modern.tronWeb,method:'eth_requestAccounts'};
+ const legacy=root?.tronLink;
+ if(legacy)return {provider:legacy,current:()=>legacy.tronWeb,method:'tron_requestAccounts'};
+ const announced=root&&announcedTronProviders.get(root);
+ if(announced?.size===1){const [provider]=announced;return {provider,current:()=>provider.tronWeb,method:'eth_requestAccounts'};}
+ if(announced?.size>1)return {provider:null,current:()=>null,method:null};
+ return {provider:null,current:()=>root?.tronWeb||modern?.tronWeb,method:null};
+}
+const connected=wallet=>Boolean(wallet?.defaultAddress?.base58)&&wallet.ready!==false;
+const authorizationPending=new WeakMap();
+function requestTronAuthorization(provider,method,timeoutMs){
+ let pending=authorizationPending.get(provider);
+ if(!pending){
+  try{pending=Promise.resolve(provider.request({method}));}catch(error){pending=Promise.reject(error);}
+  authorizationPending.set(provider,pending);
+  const clear=()=>{if(authorizationPending.get(provider)===pending)authorizationPending.delete(provider);};
+  pending.then(clear,clear);
+ }
+ let timer;
+ return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Кошелёк не ответил. Завершите открытый запрос подключения; повторное нажатие не создаст второй запрос.')),timeoutMs);})]).finally(()=>clearTimeout(timer));
+}
+export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000}={}){
+ const selection=selectedTron(root);
+ const {provider,current,method}=selection;
+ let wallet=current();
+ if(!connected(wallet)){
+  if(typeof provider?.request!=='function'||!method)throw Error('Совместимый TRON API не обнаружен или кошелёк не авторизован. Откройте запрос в DApp-браузере с поддержкой TIP-191.');
+  try{
+   const result=await requestTronAuthorization(provider,method,timeoutMs);
+   if(Number(result?.code)===4001)throw {code:4001};
+   if(Number.isFinite(Number(result?.code))&&Number(result.code)!==200)throw Error('Кошелёк не подтвердил подключение TRON ('+result.code+').');
+  }catch(error){if(isDeclined(error))throw Error('Подключение TRON отклонено кошельком. Подпись ещё не запрашивалась.');throw error;}
+  // Mobile WebViews may inject account data after request resolution.
+  const until=Date.now()+addressWaitMs;
+  while(!connected(wallet=current())&&Date.now()<until)await new Promise(resolve=>setTimeout(resolve,50));
+ }
+ if(!connected(wallet))throw Error('Кошелёк не предоставил авторизованный адрес TRON. Разрешите подключение сайта и повторите.');
+ if(wallet.defaultAddress.base58!==TRON_OWNER)throw Error('Выберите указанный адрес TRON в кошельке. Адрес проекта не изменён.');
  if(typeof wallet.trx?.signMessageV2!=='function')throw Error('Эта версия кошелька не поддерживает подпись сообщений TIP-191.');
  return wallet;
 }
 export async function signOwnership(root,message,onPrompt=()=>{}){
  challengeExpiry(message);
  const wallet=await authorizedTronWeb(root);
+ const selection=selectedTron(root);
+ const sameAccount=()=>{const current=selection.current();return current===wallet&&connected(current)&&current.defaultAddress.base58===TRON_OWNER;};
  challengeExpiry(message);
+ if(!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
  onPrompt();
  let raw;
  try{raw=await wallet.trx.signMessageV2(message);}
  catch(error){if(isDeclined(error))throw Error('Кошелёк отклонил запрос подписи сообщения TRON.');throw error;}
+ if(selectedTron(root).provider!==selection.provider||!sameAccount())throw Error('Адрес или провайдер кошелька изменился.');
  const signature=normalizeSignature(raw);
- if(wallet.defaultAddress?.base58!==TRON_OWNER)throw Error('Адрес кошелька изменился.');
  challengeExpiry(message);
  return signature;
 }
@@ -155,8 +201,18 @@ export function okxMobileLink(raw){
 // Keeper compatibility probe: no request, signing, or transaction. A generic injected
 // provider is not proof of wallet branding or ownership; the server verifies TIP-191.
 export function keeperTronCapabilities(root){
- const modern=root?.tron?.isTronLink===true?root.tron:null;
- const wallet=(modern||root?.tronLink)?.tronWeb||root?.tronWeb||root?.tron?.tronWeb;
- const seen=wallet?.defaultAddress?.base58;
- return {detected:Boolean(wallet),addressMatches:seen===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function'};
+ const {provider,current}=selectedTron(root);
+ const wallet=current();
+ const seen=connected(wallet)?wallet.defaultAddress.base58:null;
+ return {detected:Boolean(provider||wallet),addressMatches:seen===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function',needsAuthorization:Boolean(provider&&!seen),addressAvailable:Boolean(seen)};
+}
+export async function waitKeeperTronCapabilities(root,{timeoutMs=1500,pollMs=100}={}){
+ discoverTronProvider(root);
+ const deadline=Date.now()+timeoutMs;
+ let c=keeperTronCapabilities(root);
+ while(!c.detected&&Date.now()<deadline){
+  await new Promise(resolve=>setTimeout(resolve,pollMs));
+  c=keeperTronCapabilities(root);
+ }
+ return c;
 }

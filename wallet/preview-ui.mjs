@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,keeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,keeperTronCapabilities,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -311,7 +311,7 @@ if(keeperButton&&keeperStatus){
   const clear=()=>{pending=null;details.hidden=true;url.value='';link.removeAttribute('href');input.value='';};
   const post=async(action,data)=>{
    const response=await fetch('/api/account/tron/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
-   if(!response.ok)throw Error(response.status===404?'Серверная проверка TRON не включена.':response.status===401?'Войдите в личный кабинет Chrome.':'Сервер отклонил запрос (HTTP '+response.status+').');
+   if(!response.ok)throw Error(response.status===409?'В реестре другой адрес TRON. Автоматическая замена запрещена; требуется сверка владельцем.':response.status===404?'Серверная проверка TRON не включена.':response.status===401?'Войдите в личный кабинет Chrome.':'Сервер отклонил запрос (HTTP '+response.status+').');
    return response.json();
   };
   prepare.addEventListener('click',async()=>{

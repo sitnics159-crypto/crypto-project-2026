@@ -24,7 +24,11 @@ try {
  const initialUrl=page.url();
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
  await tronButton.click();
- assert.match(await tronStatus.textContent(),/API не обнаружен/);
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен'));
+ await page.evaluate(()=>{window.tron={tronWeb:false,request:()=>{throw Error('probe must not request');}};});
+ await tronButton.click();
+ assert.match(await tronStatus.textContent(),/ещё не авторизован/);
+ await page.evaluate(()=>{delete window.tron;});
  // Synthetic provider: capability detection must not request accounts, signatures or transactions.
  await page.evaluate(address=>{
   window.__tronCalls=[];
