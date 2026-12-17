@@ -153,44 +153,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
 const ownerConnect=byId('ethereum-owner-connect');
 if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'){
  const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
- const sync=document.createElement('p');sync.setAttribute('aria-live','polite');
- message.after(sync);
- let refreshingOwnership=false, lastOwnershipShown=false;
- const refreshOwnership=async()=>{
-  if(refreshingOwnership)return;
-  refreshingOwnership=true;
-  try{
-   const response=await fetch('/api/account/wallet/ownership',{credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(12000)});
-   if(response.status===401||response.status===403)throw Error('Registry authorization required');
-   if(!response.ok)throw Error('Registry unavailable');
-   const data=await response.json();
-   if(!Array.isArray(data.ownership))throw Error('Registry unavailable');
-   const rows=data.ownership.filter(row=>['ethereum','ton','tron'].includes(row.network)&&typeof row.address==='string'&&(row.network!=='tron'||row.address===TRON_OWNER));
-   for(const network of ['ethereum','ton','tron']){
-    const section=byId(network==='ethereum'?'ethereum-owner-connect':network+'-project');
-    if(!section)continue;
-    let indicator=section.querySelector('[data-shared-ownership]');
-    if(!indicator){indicator=document.createElement('p');indicator.dataset.sharedOwnership='true';indicator.setAttribute('role','status');section.querySelector('h2').after(indicator);}
-    const row=rows.find(entry=>entry.network===network);
-    indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
-   }
-   const confirmedEthereum=rows.find(entry=>entry.network==='ethereum');
-   if(confirmedEthereum)message.textContent='Владение Ethereum подтверждено и сохранено в едином реестре: '+confirmedEthereum.address+'. Повторная подпись не требуется.';
-   else if(!button.disabled)message.textContent='В едином реестре нет подтверждения Ethereum. Начните цифровую подпись.';
-   lastOwnershipShown=true;
-   sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch(error){if(!button.disabled)message.textContent=error.message==='Registry authorization required'?'Для проверки владения Ethereum войдите в личный кабинет.':'Актуальный статус владения Ethereum неизвестен: реестр недоступен.';
-   sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
-  finally{refreshingOwnership=false;}
- };
- void refreshOwnership();
- window.addEventListener('wallet-ownership-changed',()=>void refreshOwnership());
- window.addEventListener('online',()=>void refreshOwnership());
- window.addEventListener('pageshow',()=>void refreshOwnership());
- window.addEventListener('focus',()=>void refreshOwnership());
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshOwnership();});
- setInterval(()=>{if(!document.hidden)void refreshOwnership();},15000);
- const refresh=document.createElement('button');refresh.type='button';refresh.textContent='Обновить единый реестр';refresh.addEventListener('click',()=>void refreshOwnership());sync.after(refresh);
+ const refreshOwnership=()=>window.dispatchEvent(new Event('wallet-ownership-changed'));
  const choices=document.createElement('div');
  choices.setAttribute('role','group');choices.setAttribute('aria-label','Доступные Ethereum-кошельки');
  button.after(choices);
