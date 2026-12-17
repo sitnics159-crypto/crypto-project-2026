@@ -321,9 +321,10 @@ if(keeperButton&&keeperStatus){
  if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
   const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
   flow.hidden=false;
-  let pending=null,busy=false;
+  const qrWrap=byId('keeper-tron-qr-wrap'),qr=byId('keeper-tron-qr'),qrStatus=byId('keeper-tron-qr-status');
+  let pending=null,busy=false,expiryTimer;
   const lock=()=>{prepare.disabled=busy;verify.disabled=busy||!pending||!hasTronSignatureFormat(input.value);};
-  const clear=()=>{pending=null;details.hidden=true;url.value='';link.removeAttribute('href');input.value='';};
+  const clear=()=>{clearTimeout(expiryTimer);pending=null;details.hidden=true;url.value='';link.removeAttribute('href');input.value='';qrWrap.hidden=true;qr.width=320;qrStatus.textContent='';};
   const post=async(action,data)=>{
    const response=await fetch('/api/account/tron/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error(response.status===409?'В реестре другой адрес TRON. Автоматическая замена запрещена; требуется сверка владельцем.':response.status===404?'Серверная проверка TRON не включена.':response.status===401?'Войдите в личный кабинет Chrome.':'Сервер отклонил запрос (HTTP '+response.status+').');
@@ -331,7 +332,16 @@ if(keeperButton&&keeperStatus){
   };
   prepare.addEventListener('click',async()=>{
    if(busy)return;clear();busy=true;lock();
-   try{const c=await post('challenge',{address:TRON_OWNER});challengeExpiry(c.message);pending=c.message;url.value=mobileSignUrl(pending);link.href=url.value;details.hidden=false;keeperStatus.textContent='Запрос готов на 5 минут. Скопируйте ссылку в DApp-браузер Keeper и подпишите только сообщение.';}
+   try{
+    const c=await post('challenge',{address:TRON_OWNER});const expires=challengeExpiry(c.message);
+    pending=c.message;const request=pending;url.value=mobileSignUrl(pending);link.href=url.value;details.hidden=false;
+    keeperStatus.textContent='Запрос готов. Отсканируйте QR-код или скопируйте ссылку в Keeper; подпишите только сообщение.';
+    expiryTimer=setTimeout(()=>{if(pending===request){clear();lock();keeperStatus.textContent='Срок запроса TRON истёк. Подготовьте новый запрос.';}},Math.max(0,expires*1000-Date.now()));
+    try{
+     const {renderTronQr}=await import('./ton-qr.mjs');
+     if(pending===request){await renderTronQr(qr,url.value);if(pending===request)qrWrap.hidden=false;}
+    }catch{if(pending===request)qrStatus.textContent='QR-код недоступен. Используйте прямую ссылку.';}
+   }
    catch(error){clear();keeperStatus.textContent=error.message||'Запрос не создан.';}
    finally{busy=false;lock();}
   });
