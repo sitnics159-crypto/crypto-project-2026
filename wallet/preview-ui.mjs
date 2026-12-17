@@ -301,7 +301,7 @@ if(keeperButton&&keeperStatus){
  keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
  const connectAddress=byId('keeper-tron-connect-address');
  const showState=c=>{
-  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. В обычном Chrome его может не быть. Если в браузере Keeper результат тот же, поддержка TIP-191 не подтверждена; не создавайте перевод.':!c.hasAddress?(c.canRequest?'TRON API обнаружен, но адрес не предоставлен. Нажмите «Разрешить чтение адреса TRON».':'TRON API обнаружен, но адрес не предоставлен; распознанный API подключения недоступен.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
+  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. В обычном Chrome его может не быть. Если в браузере Keeper результат тот же, поддержка TIP-191 не подтверждена; не создавайте перевод.':!c.hasAddress?('TRON API обнаружен, но адрес не предоставлен. Автоматическое подключение заблокировано во избежание открытия другого кошелька.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
  };
  keeperButton.addEventListener('click',async()=>{
    if(keeperButton.disabled)return;
@@ -313,7 +313,7 @@ if(keeperButton&&keeperStatus){
  connectAddress.addEventListener('click',async()=>{
   if(connectAddress.disabled)return;
   connectAddress.disabled=true;keeperButton.disabled=true;
-  keeperStatus.textContent='Запрашиваем только разрешение на чтение адреса TRON…';
+  keeperStatus.textContent='Проверяем уже разрешённый адрес TRON без открытия кошелька…';
   try{showState(await requestKeeperTronAccounts(window));}
   catch(error){keeperStatus.textContent=error.message;}
   finally{connectAddress.disabled=false;keeperButton.disabled=false;}

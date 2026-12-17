@@ -63,3 +63,5 @@ test('TRON QR is local, optional and shares the validated direct-link challenge'
  assert.match(entry,/QRCode\.toCanvas/);
  assert.doesNotMatch(ui,/api\.qrserver\.com|chart\.googleapis\.com/);
 });
+
+test('TRON signing page opts out of generic wallet account authorization',()=>{assert.match(read('wallet/tron-sign-page.mjs'),/allowAuthorization:false/);});

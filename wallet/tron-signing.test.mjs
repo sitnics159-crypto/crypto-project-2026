@@ -163,30 +163,32 @@ test('TIP-6963 discovers a single standard provider without connecting and refus
 });
 
 import {keeperTronAccountState,requestKeeperTronAccounts} from './tron-signing.mjs';
-test('mobile TRON account permission requests only the recognized account method and waits for injection',async()=>{
+test('Keeper flow does not invoke generic modern, legacy, or Trust Wallet authorization',async()=>{
  const calls=[];
- const provider={isTronLink:true,tronWeb:false,request:async request=>{
-  calls.push(request);
-  setTimeout(()=>{provider.tronWeb={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};},5);
-  return [TRON_OWNER];
- }};
- assert.equal(keeperTronAccountState({tron:provider}).hasAddress,false);
- const result=await requestKeeperTronAccounts({tron:provider},{addressWaitMs:100,pollMs:5});
- assert.equal(result.addressMatches,true);
- assert.equal(result.canSignMessage,true);
- assert.deepEqual(calls,[{method:'eth_requestAccounts'}]);
+ const request=async method=>{calls.push(method);throw Error('must never be called');};
+ for(const root of [
+  {tron:{isTronLink:true,tronWeb:false,request}},
+  {tronLink:{tronWeb:{defaultAddress:{}},request}},
+  {tron:{isTrustWallet:true,request}},
+  {trustwallet:{tronLink:{request}}}
+ ]){
+  assert.equal(keeperTronAccountState(root).canRequest,false);
+  await assert.rejects(requestKeeperTronAccounts(root),/Автоматическое подключение TRON заблокировано/);
+ }
+ assert.deepEqual(calls,[]);
 });
-test('legacy connection is account-only; unknown provider is never invoked',async()=>{
+test('preauthorized account can be checked passively; mismatched address stays unconfirmed',async()=>{
+ const request=()=>{throw Error('must never request');};
+ for(const address of [TRON_OWNER,OKX_TRON_CONNECT_ADDRESS]){
+  const result=await requestKeeperTronAccounts({tronLink:{tronWeb:{defaultAddress:{base58:address}},request}});
+  assert.equal(result.addressMatches,address===TRON_OWNER);
+ }
+});
+test('QR/direct-link signing never requests another wallet account when authorization is disabled',async()=>{
  const calls=[];
- const provider={tronWeb:{defaultAddress:{}},request:async request=>{calls.push(request);provider.tronWeb.defaultAddress.base58=TRON_OWNER;return {code:200};}};
- assert.equal((await requestKeeperTronAccounts({tronLink:provider})).addressMatches,true);
- assert.deepEqual(calls,[{method:'tron_requestAccounts'}]);
- await assert.rejects(requestKeeperTronAccounts({tron:{request:()=>{throw Error('must not invoke');}}}),/API подключения TRON недоступен/);
- const wrong={tronLink:{tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}},request:()=>{throw Error('must not invoke');}}};
- assert.equal((await requestKeeperTronAccounts(wrong)).addressMatches,false);
-});
-test('mobile request denial stays unconfirmed',async()=>{
- await assert.rejects(requestKeeperTronAccounts({tron:{isTronLink:true,request:async()=>{throw {code:4001};}}}),/отклонён владельцем/);
+ const root={tron:{isTronLink:true,tronWeb:false,request:async method=>{calls.push(method);return [TRON_OWNER];}}};
+ await assert.rejects(authorizedTronWeb(root,{allowAuthorization:false}),/Автоматическое открытие другого кошелька заблокировано/);
+ assert.deepEqual(calls,[]);
 });
 
 import {validatedTronQrUrl} from './tron-signing.mjs';

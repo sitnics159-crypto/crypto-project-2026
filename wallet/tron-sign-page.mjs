@@ -6,12 +6,12 @@ try{
  const message=readMobileChallenge(location.hash);
  byId('tron-sign-message').value=message;
  discoverTronProvider(window);
- status.textContent='Откройте страницу в DApp-браузере с поддержкой TRON TIP-191. Разрешите подключение сайта, сверяйте адрес и подтверждайте только подпись сообщения. Поддержка Keeper зависит от версии кошелька.';
+ status.textContent='Откройте страницу в DApp-браузере с поддержкой TRON TIP-191. Автоматическое подключение другого кошелька отключено; используйте уже разрешённый адрес и сверяйте его и подтверждайте только подпись сообщения. Поддержка Keeper зависит от версии кошелька.';
  button.disabled=false;
  button.addEventListener('click',async()=>{
   button.disabled=true;
   try{
-   output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';});
+   output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';},{allowAuthorization:false});
    byId('tron-sign-result').hidden=false;
    status.textContent='Подпись сформирована. Владение будет подтверждено только после проверки в исходном кабинете.';
   }catch(error){status.textContent=readableError(error);button.disabled=false;}

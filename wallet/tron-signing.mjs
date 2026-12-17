@@ -81,11 +81,12 @@ function requestTronAuthorization(provider,method,timeoutMs){
  let timer;
  return Promise.race([pending,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Кошелёк не ответил. Завершите открытый запрос подключения; повторное нажатие не создаст второй запрос.')),timeoutMs);})]).finally(()=>clearTimeout(timer));
 }
-export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000}={}){
+export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000,allowAuthorization=true}={}){
  const selection=selectedTron(root);
  const {provider,current,method}=selection;
  let wallet=current();
  if(!connected(wallet)){
+  if(!allowAuthorization)throw Error('Не найден уже разрешённый TRON-адрес. Автоматическое открытие другого кошелька заблокировано.');
   if(typeof provider?.request!=='function'||!method)throw Error('Совместимый TRON API не обнаружен или кошелёк не авторизован. Откройте запрос в DApp-браузере с поддержкой TIP-191.');
   try{
    const result=await requestTronAuthorization(provider,method,timeoutMs);
@@ -101,9 +102,9 @@ export async function authorizedTronWeb(root,{timeoutMs=25000,addressWaitMs=3000
  if(typeof wallet.trx?.signMessageV2!=='function')throw Error('Эта версия кошелька не поддерживает подпись сообщений TIP-191.');
  return wallet;
 }
-export async function signOwnership(root,message,onPrompt=()=>{}){
+export async function signOwnership(root,message,onPrompt=()=>{},options={}){
  challengeExpiry(message);
- const wallet=await authorizedTronWeb(root);
+ const wallet=await authorizedTronWeb(root,options);
  const selection=selectedTron(root);
  const sameAccount=()=>{const current=selection.current();return current===wallet&&connected(current)&&current.defaultAddress.base58===TRON_OWNER;};
  challengeExpiry(message);
@@ -226,28 +227,14 @@ export async function waitKeeperTronCapabilities(root,{timeoutMs=1500,pollMs=100
  return c;
 }
 
-// Explicit account-only permission: shares the same selection and native request
-// as signing, but never invokes signMessageV2.
+// A standard TRON provider is not a verified Keeper provider. Never invoke
+// account authorization from the Keeper-labelled flow: another wallet may intercept it.
 export function keeperTronAccountState(root){
  const c=keeperTronCapabilities(root);
- return {detected:c.detected,hasAddress:c.addressAvailable,addressMatches:c.addressMatches,canSignMessage:c.canSignMessage,canRequest:typeof selectedTron(root).provider?.request==='function'};
+ return {detected:c.detected,hasAddress:c.addressAvailable,addressMatches:c.addressMatches,canSignMessage:c.canSignMessage,canRequest:false};
 }
-export async function requestKeeperTronAccounts(root,{timeoutMs=20000,addressWaitMs=3000,pollMs=100}={}){
- const before=keeperTronAccountState(root);
- if(before.hasAddress)return before;
- discoverTronProvider(root);
- const {provider,method,current}=selectedTron(root);
- if(typeof provider?.request!=='function'||!method)throw Error('Распознанный API подключения TRON недоступен. Это ограничение совместимости кошелька.');
- try{
-  const result=await requestTronAuthorization(provider,method,timeoutMs);
-  if(Number(result?.code)===4001)throw {code:4001};
-  if(Number.isFinite(Number(result?.code))&&Number(result.code)!==200)throw Error('Кошелёк не подтвердил подключение TRON ('+result.code+').');
- }catch(error){
-  if(isDeclined(error))throw Error('Доступ к адресу отклонён владельцем. Подпись не запрашивалась.');
-  throw error;
- }
- const deadline=Date.now()+addressWaitMs;
- while(!connected(current())&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,pollMs));
- if(selectedTron(root).provider!==provider)throw Error('Провайдер кошелька изменился. Повторите проверку.');
- return keeperTronAccountState(root);
+export async function requestKeeperTronAccounts(root){
+ const state=keeperTronAccountState(root);
+ if(state.hasAddress)return state;
+ throw Error('Автоматическое подключение TRON заблокировано, чтобы не открывать Trust Wallet или другой кошелёк. Официальный API Keeper пока не подтверждён.');
 }
