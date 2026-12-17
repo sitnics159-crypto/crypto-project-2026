@@ -139,24 +139,8 @@ try {
       CONSTRAINT receipts_channel_check CHECK(channel IN ('paynet_bank','ethereum','ton')),
       CONSTRAINT receipts_check1 CHECK(
         (channel='paynet_bank' AND currency IN ('MDL','EUR','GBP') AND decimals=2)
-        OR (channel='ethereum' AND currency='ETH' AND decimals=18 AND external_id ~ '^0x[0-9a-f]{64}
-  await Promise.all([worker?.end(),identity?.end()]);
-  await admin.end();
-}
- AND recipient ~ '^0x[0-9a-f]{40}
-  await Promise.all([worker?.end(),identity?.end()]);
-  await admin.end();
-}
-)
-        OR (channel='ton' AND currency='USDT' AND decimals=6 AND external_id ~ '^[0-9a-f]{64}
-  await Promise.all([worker?.end(),identity?.end()]);
-  await admin.end();
-}
- AND recipient ~ '^0:[0-9a-f]{64}
-  await Promise.all([worker?.end(),identity?.end()]);
-  await admin.end();
-}
-))
+        OR (channel='ethereum' AND currency='ETH' AND decimals=18 AND external_id ~ '^0x[0-9a-f]{64}$' AND recipient ~ '^0x[0-9a-f]{40}$')
+        OR (channel='ton' AND currency='USDT' AND decimals=6 AND external_id ~ '^[0-9a-f]{64}$' AND recipient ~ '^0:[0-9a-f]{64}$'))
     );
   `);
   const migration=await readFile(new URL('manual-usd-ledger-atomic-v2.sql',import.meta.url),'utf8');
@@ -182,7 +166,7 @@ try {
   await assert.rejects(admin.query(settleLedger,[...ledgerEvidence.slice(0,3),1,...ledgerEvidence.slice(4)]),/Invalid verified payment evidence/);
   assert.deepEqual(await counts(),{receipts:0,settlements:0});
   // Force a late error AFTER receipt and subscription writes. All changes must roll back.
-  await admin.query("CREATE FUNCTION commercial.fixture_fail_settlement() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture late failure'; END $; CREATE TRIGGER fixture_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_fail_settlement()");
+  await admin.query("CREATE FUNCTION commercial.fixture_fail_settlement() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture late failure'; END; $$; CREATE TRIGGER fixture_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_fail_settlement()");
   await assert.rejects(admin.query(settleLedger,ledgerEvidence),/fixture late failure/);
   assert.deepEqual(await counts(),{receipts:0,settlements:0});
   assert.deepEqual((await admin.query("SELECT plan_id,status FROM commercial.subscriptions WHERE user_id=$1",[uid])).rows,[{plan_id:'free',status:'active'}]);
