@@ -1,5 +1,5 @@
 // Signing-only helpers. Never request a transaction, allowance, or private key.
-export const TRON_OWNER='TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS';
+export const TRON_OWNER='TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E';
 export const TRON_ORIGIN='https://crypto-project-2026.onrender.com';
 const prefix='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+TRON_OWNER+'\nNonce: ';
 export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
@@ -148,4 +148,12 @@ export function okxMobileLink(raw){
   ||url.pathname!=='/ul/connect'||!url.searchParams.get('topic')||url.username||url.password||url.hash)
   throw Error('Небезопасный или неподдерживаемый адрес OKX Connect.');
  return url.href;
+}
+
+// Keeper compatibility probe: no request, signing, or transaction. A generic injected
+// provider is not proof of wallet branding or ownership; the server verifies TIP-191.
+export function keeperTronCapabilities(root){
+ const wallet=root?.tron?.tronWeb||root?.tronLink?.tronWeb||root?.tronWeb;
+ const seen=wallet?.defaultAddress?.base58;
+ return {detected:Boolean(wallet),addressMatches:seen===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function'};
 }
