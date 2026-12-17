@@ -102,30 +102,37 @@ test('Keeper candidate is the selected ownership address; OKX remains separate',
  assert.equal(TRON_OWNER,'TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E');
  assert.notEqual(TRON_OWNER,OKX_TRON_CONNECT_ADDRESS);
 });
-test('Keeper compatibility is a passive capability check, not proof or a signing request',()=>{
+function keeperRoot(provider,name='Keeper Wallet'){
+ const root=new EventTarget();
+ root.addEventListener('TIP6963:requestProvider',()=>root.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{provider,info:{name}}})));
+ discoverTronProvider(root);
+ return root;
+}
+test('Keeper probe ignores generic globals and recognizes only named candidates',()=>{
  const forbidden=()=>{throw Error('must not invoke provider');};
- assert.deepEqual(keeperTronCapabilities({}),{detected:false,addressMatches:false,canSignMessage:false,needsAuthorization:false,addressAvailable:false});
  const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:forbidden}};
- assert.deepEqual(keeperTronCapabilities({tronLink:{tronWeb:wallet,request:forbidden}}),{detected:true,addressMatches:true,canSignMessage:true,needsAuthorization:false,addressAvailable:true});
- wallet.defaultAddress.base58=OKX_TRON_CONNECT_ADDRESS;
- assert.equal(keeperTronCapabilities({tronWeb:wallet}).addressMatches,false);
- assert.equal(keeperTronCapabilities({tronWeb:{defaultAddress:{base58:TRON_OWNER}}}).canSignMessage,false);
+ const provider={tronWeb:wallet,request:forbidden};
+ assert.equal(keeperTronCapabilities({tron:provider}).detected,false);
+ assert.equal(keeperTronCapabilities(keeperRoot(provider,'Trust Wallet')).detected,false);
+ assert.equal(keeperTronCapabilities(keeperRoot(provider)).addressMatches,true);
 });
-
-test('unapproved standard TRON provider is detected without invoking any wallet request',async()=>{
+test('Keeper signing rejects generic providers without calling them',async()=>{
  const calls=[];
- const wallet={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};
- const provider={tronWeb:false,request:async args=>{calls.push(args);setTimeout(()=>{provider.tronWeb=wallet;},10);return [TRON_OWNER];}};
- const root={tron:provider,tronWeb:wallet};
- assert.deepEqual(keeperTronCapabilities(root),{detected:true,addressMatches:false,canSignMessage:false,needsAuthorization:true,addressAvailable:false});
+ const provider={tronWeb:{defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>calls.push('sign')}},request:()=>calls.push('request')};
+ const fresh=message.replace(/1000$/,String(Math.floor(Date.now()/1000)));
+ await assert.rejects(signOwnership({tron:provider},fresh,()=>{},{keeperOnly:true,allowAuthorization:false}));
+ await assert.rejects(signOwnership(keeperRoot(provider,'Trust Wallet'),fresh,()=>{},{keeperOnly:true,allowAuthorization:false}));
  assert.deepEqual(calls,[]);
- assert.equal(await authorizedTronWeb(root),wallet);
- assert.deepEqual(calls,[{method:'eth_requestAccounts'}]);
 });
-test('late WebView injection is detected passively',async()=>{
- const root={};
- setTimeout(()=>{root.tron={tronWeb:false,request:()=>{throw Error('probe must not request');}};},10);
- assert.equal((await waitKeeperTronCapabilities(root,{timeoutMs:100,pollMs:2})).needsAuthorization,true);
+test('Keeper signing uses only preauthorized named provider',async()=>{
+ const calls=[];
+ const provider={tronWeb:{defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:async m=>{calls.push(m);return 'ab'.repeat(65);}}},request:()=>{throw Error('must not authorize');}};
+ const fresh=message.replace(/1000$/,String(Math.floor(Date.now()/1000)));
+ const root=keeperRoot(provider);
+ assert.equal(await signOwnership(root,fresh,()=>{},{keeperOnly:true,allowAuthorization:false}),'0x'+'ab'.repeat(65));
+ assert.deepEqual(calls,[fresh]);
+ provider.tronWeb=false;
+ await assert.rejects(signOwnership(root,fresh,()=>{},{keeperOnly:true,allowAuthorization:false}));
 });
 test('native rejection and pending timeout never use a stale global address',async()=>{
  const stale={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};
@@ -154,7 +161,7 @@ test('TIP-6963 discovers a single standard provider without connecting and refus
  const announce=provider=>root.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{provider}}));
  root.addEventListener('TIP6963:requestProvider',()=>announce(first));
  discoverTronProvider(root);
- assert.equal(keeperTronCapabilities(root).addressMatches,true);
+ assert.equal(keeperTronCapabilities(root).addressMatches,false);
  assert.equal(await authorizedTronWeb(root),first.tronWeb);
  announce({...first});
  assert.equal(keeperTronCapabilities(root).detected,false);
@@ -180,7 +187,7 @@ test('Keeper flow does not invoke generic modern, legacy, or Trust Wallet author
 test('preauthorized account can be checked passively; mismatched address stays unconfirmed',async()=>{
  const request=()=>{throw Error('must never request');};
  for(const address of [TRON_OWNER,OKX_TRON_CONNECT_ADDRESS]){
-  const result=await requestKeeperTronAccounts({tronLink:{tronWeb:{defaultAddress:{base58:address}},request}});
+  const result=await requestKeeperTronAccounts(keeperRoot({tronWeb:{defaultAddress:{base58:address}},request}));
   assert.equal(result.addressMatches,address===TRON_OWNER);
  }
 });
