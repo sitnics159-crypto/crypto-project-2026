@@ -111,3 +111,30 @@ test('Keeper compatibility is a passive capability check, not proof or a signing
  assert.equal(keeperTronCapabilities({tronWeb:wallet}).addressMatches,false);
  assert.equal(keeperTronCapabilities({tronWeb:{defaultAddress:{base58:TRON_OWNER}}}).canSignMessage,false);
 });
+
+import {keeperTronAccountState,requestKeeperTronAccounts} from './tron-signing.mjs';
+test('mobile TRON account permission requests only the recognized account method and waits for injection',async()=>{
+ const calls=[];
+ const provider={isTronLink:true,tronWeb:false,request:async request=>{
+  calls.push(request);
+  setTimeout(()=>{provider.tronWeb={defaultAddress:{base58:TRON_OWNER},trx:{signMessageV2:()=>{throw Error('must not sign');}}};},5);
+  return [TRON_OWNER];
+ }};
+ assert.equal(keeperTronAccountState({tron:provider}).hasAddress,false);
+ const result=await requestKeeperTronAccounts({tron:provider},{addressWaitMs:100,pollMs:5});
+ assert.equal(result.addressMatches,true);
+ assert.equal(result.canSignMessage,true);
+ assert.deepEqual(calls,[{method:'eth_requestAccounts'}]);
+});
+test('legacy connection is account-only; unknown provider is never invoked',async()=>{
+ const calls=[];
+ const provider={tronWeb:{defaultAddress:{}},request:async request=>{calls.push(request);provider.tronWeb.defaultAddress.base58=TRON_OWNER;return {code:200};}};
+ assert.equal((await requestKeeperTronAccounts({tronLink:provider})).addressMatches,true);
+ assert.deepEqual(calls,[{method:'tron_requestAccounts'}]);
+ await assert.rejects(requestKeeperTronAccounts({tron:{request:()=>{throw Error('must not invoke');}}}),/API подключения TRON недоступен/);
+ const wrong={tronLink:{tronWeb:{defaultAddress:{base58:OKX_TRON_CONNECT_ADDRESS}},request:()=>{throw Error('must not invoke');}}};
+ assert.equal((await requestKeeperTronAccounts(wrong)).addressMatches,false);
+});
+test('mobile request denial stays unconfirmed',async()=>{
+ await assert.rejects(requestKeeperTronAccounts({tron:{isTronLink:true,request:async()=>{throw {code:4001};}}}),/отклонён владельцем/);
+});
