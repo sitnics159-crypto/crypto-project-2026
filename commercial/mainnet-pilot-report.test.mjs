@@ -6,7 +6,7 @@ const from='0x'+'d'.repeat(40), to='0x'+'e'.repeat(40);
 const fixture={hash:a, status:'ok',block_number:123, timestamp:'2026-12-17T08:00:00Z',from:{hash:from},to:{hash:to},value:'1000000000000000001',fee:{type:'actual',value:'900719925474099312345'},private:'must not appear'};
 const noPause=async()=>{};
 test('reject invalid, duplicate or oversized inputs before any provider call',async()=>{
-  for (const input of [[],[a,a.toUpperCase().replace('0X','0x')],['https://example.invalid'],Array(21).fill(a)]) {
+  for (const input of [[],Array(1),[a,a.toUpperCase().replace('0X','0x')],['https://example.invalid'],Array(21).fill(a)]) {
     assert.throws(()=>normalizePilotHashes(input));
     await assert.rejects(buildPilotReport(input,{read:()=>{throw Error('must not call')},pause:noPause}));
   }
