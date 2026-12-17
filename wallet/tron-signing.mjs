@@ -48,11 +48,16 @@ const announcedTronProviders=new WeakMap();
 export function discoverTronProvider(root){
  if(typeof root?.addEventListener!=='function'||typeof root.dispatchEvent!=='function')return;
  if(!announcedTronProviders.has(root)){
-  const providers=new Set();
+  const providers=new Map();
   announcedTronProviders.set(root,providers);
   root.addEventListener('TIP6963:announceProvider',event=>{
    const provider=event.detail?.provider;
-   if(provider&&typeof provider.request==='function'&&'tronWeb' in Object(provider))providers.add(provider);
+   if(provider&&typeof provider.request==='function'&&'tronWeb' in Object(provider)){
+    const name=typeof event.detail?.info?.name==='string'?event.detail.info.name.trim().toLowerCase():'';
+    const names=providers.get(provider)||new Set();
+    if(name)names.add(name);
+    providers.set(provider,names);
+   }
   });
  }
  root.dispatchEvent(new Event('TIP6963:requestProvider'));
@@ -64,9 +69,24 @@ function selectedTron(root){
  const legacy=root?.tronLink;
  if(legacy)return {provider:legacy,current:()=>legacy.tronWeb,method:'tron_requestAccounts'};
  const announced=root&&announcedTronProviders.get(root);
- if(announced?.size===1){const [provider]=announced;return {provider,current:()=>provider.tronWeb,method:'eth_requestAccounts'};}
+ if(announced?.size===1){const [provider]=announced.keys();return {provider,current:()=>provider.tronWeb,method:'eth_requestAccounts'};}
  if(announced?.size>1)return {provider:null,current:()=>null,method:null};
  return {provider:null,current:()=>root?.tronWeb||modern?.tronWeb,method:null};
+}
+// Keeper-only flow: require a single explicitly identified TIP-6963 provider.
+// Names are self-reported discovery hints, not wallet attestation. Unknown or
+// conflicting identities are deliberately unavailable; never guess from globals,
+// an Ethereum provider, a user agent, or fall back to Trust Wallet/TronLink.
+const keeperNames=new Set(['keeper','keeper wallet','tonkeeper','tonkeeper wallet','keeper (prev.tonkeeper)','keeper wallet (ex-tonkeeper)']);
+function selectedKeeperTron(root){
+ const announced=root&&announcedTronProviders.get(root);
+ const candidates=[...(announced||[])].filter(([provider,names])=>
+  names.size>0&&[...names].every(name=>keeperNames.has(name))&&
+  provider.isTrust!==true&&provider.isTrustWallet!==true&&
+  provider!==root.trustwallet?.tron&&provider!==root.trustwallet?.tronLink);
+ if(candidates.length!==1)return {provider:null,current:()=>null,method:null};
+ const [provider]=candidates[0];
+ return {provider,current:()=>provider.tronWeb,method:'eth_requestAccounts'};
 }
 const connected=wallet=>Boolean(wallet?.defaultAddress?.base58)&&wallet.ready!==false;
 const authorizationPending=new WeakMap();
@@ -211,7 +231,7 @@ export function okxMobileLink(raw){
 // Keeper compatibility probe: no request, signing, or transaction. A generic injected
 // provider is not proof of wallet branding or ownership; the server verifies TIP-191.
 export function keeperTronCapabilities(root){
- const {provider,current}=selectedTron(root);
+ const {provider,current}=selectedKeeperTron(root);
  const wallet=current();
  const seen=connected(wallet)?wallet.defaultAddress.base58:null;
  return {detected:Boolean(provider||wallet),addressMatches:seen===TRON_OWNER,canSignMessage:typeof wallet?.trx?.signMessageV2==='function',needsAuthorization:Boolean(provider&&!seen),addressAvailable:Boolean(seen)};
