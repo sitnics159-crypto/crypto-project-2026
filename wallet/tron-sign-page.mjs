@@ -11,7 +11,8 @@ try{
  button.addEventListener('click',async()=>{
   button.disabled=true;
   try{
-   output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';},{allowAuthorization:false});
+   discoverTronProvider(window);
+   output.value=await signOwnership(window,message,()=>{status.textContent='Подтвердите сообщение в кошельке.';},{allowAuthorization:false,keeperOnly:true});
    byId('tron-sign-result').hidden=false;
    status.textContent='Подпись сформирована. Владение будет подтверждено только после проверки в исходном кабинете.';
   }catch(error){status.textContent=readableError(error);button.disabled=false;}
