@@ -29,6 +29,8 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  assert.match(html,/id="tron-keeper-address">TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E</);
  assert.match(html,/id="keeper-tron-owner-flow" hidden/);
  assert.match(html,/id="keeper-tron-url" readonly/);
+ assert.match(html,/type="button" id="keeper-tron-copy"/);
+ assert.doesNotMatch(html,/id="keeper-tron-open"/);
  assert.match(html,/id="keeper-tron-verify" type="button" disabled/);
  assert.doesNotMatch(html,/okx:\/\/|id="open-okx-tron"|tronlinkoutside:\/\//);
  const ui=read('wallet/preview-ui.mjs');

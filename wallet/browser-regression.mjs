@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import {readFile} from 'node:fs/promises';
+import {TRON_ORIGIN,mobileSignUrl} from './tron-signing.mjs';
 const browser=await chromium.launch();
 try {
  const page=await browser.newPage({viewport:{width:375,height:812}});
@@ -24,38 +26,48 @@ try {
  const initialUrl=page.url();
  await page.waitForFunction(()=>!document.querySelector('#connect-tron').disabled);
  await tronButton.click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен'));
- // Synthetic provider: capability detection must not request accounts, signatures or transactions.
- await page.evaluate(address=>{
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('API не обнаружен или не идентифицирован'));
+ // A competing Trust Wallet global and announcement must never be called.
+ await page.evaluate(()=>{
   window.__tronCalls=[];
+  window.tron={tronWeb:false,request:async()=>{window.__tronCalls.push('trust');throw Error('wrong wallet');}};
+  window.addEventListener('TIP6963:requestProvider',()=>window.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{provider:window.tron,info:{name:'Trust Wallet'}}})));
+ });
+ await page.locator('#keeper-tron-connect-address').click();
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Другие кошельки не будут открыты'));
+ assert.equal(page.url(),initialUrl);
+ assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
+ // Synthetic Keeper announcement: probe must not request accounts, signatures or transactions.
+ await page.evaluate(address=>{
   const record=method=>async()=>{window.__tronCalls.push(method);throw Error('probe must not invoke wallet');};
-  window.tronLink={request:record('request'),tronWeb:{defaultAddress:{base58:address},trx:{signMessageV2:record('signMessageV2'),sendTransaction:record('sendTransaction')}}};
+  window.__keeper={request:record('request'),tronWeb:{defaultAddress:{base58:address},trx:{signMessageV2:record('signMessageV2'),sendTransaction:record('sendTransaction')}}};
+  window.addEventListener('TIP6963:requestProvider',()=>window.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{provider:window.__keeper,info:{name:'Keeper Wallet'}}})));
  },address);
  await tronButton.click();
  assert.match(await tronStatus.textContent(),/Адрес совпадает; метод подписи TIP-191 обнаружен.*проверка настоящей подписи сервером/);
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
- await page.evaluate(()=>{window.tronLink.tronWeb.defaultAddress.base58='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';});
+ await page.evaluate(()=>{window.__keeper.tronWeb.defaultAddress.base58='TY7VsPwAKVVMc7ZyidtAvmG6wU5RsjxDtM';});
  await tronButton.click();
  assert.match(await tronStatus.textContent(),/не предоставил выбранный адрес/);
- await page.evaluate(address=>{window.tronLink.tronWeb.defaultAddress.base58=address;delete window.tronLink.tronWeb.trx.signMessageV2;},address);
+ await page.evaluate(address=>{window.__keeper.tronWeb.defaultAddress.base58=address;delete window.__keeper.tronWeb.trx.signMessageV2;},address);
  await tronButton.click();
  assert.match(await tronStatus.textContent(),/API подписи сообщений TIP-191 недоступен.*Владение не подтверждено/);
  assert.equal(await tronButton.isDisabled(),false);
  assert.equal(page.url(),initialUrl);
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
- // Mobile-style delayed account injection: explicit permission reads address only.
+ // Mobile-style delayed injection: explicit permission reads address only.
  await page.evaluate(address=>{
-  delete window.tronLink;
-  window.tron={isTronLink:true,tronWeb:false,request:async request=>{
+  window.__keeper.tronWeb=false;
+  window.__keeper.request=async request=>{
    window.__tronCalls.push(request.method);
-   setTimeout(()=>{window.tron.tronWeb={defaultAddress:{base58:address},trx:{signMessageV2:()=>{throw Error('must not sign');}}};},50);
+   setTimeout(()=>{window.__keeper.tronWeb={defaultAddress:{base58:address},trx:{signMessageV2:()=>{throw Error('must not sign');}}};},50);
    return [address];
-  }};
+  };
  },address);
  await tronButton.click();
  await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('адрес не предоставлен'));
  await page.locator('#keeper-tron-connect-address').click();
- await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Адрес совпадает;'),{timeout:10000});
+ await page.waitForFunction(()=>document.querySelector('#tron-owner-status').textContent.includes('Адрес совпадает;'),null,{timeout:10000});
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),['eth_requestAccounts']);
  assert.equal(page.url(),initialUrl);
 
@@ -72,5 +84,37 @@ try {
  await page.locator('button[type=submit]').click();
  assert.equal(await page.locator('#result').isVisible(),false);
  assert.deepEqual(errors,[]);
- console.log('Wallet browser: three synthetic balances and invalid input verified.');
+ // Serve the real signing document/modules on the production origin via interception.
+ // No actual network, wallet, API or owner account is used.
+ const signedMessage='Crypto Project 2026 ownership proof\nOrigin: '+TRON_ORIGIN+'\nNetwork: TRON Mainnet\nAddress: '+address+'\nNonce: '+'ab'.repeat(32)+'\nIssued At: '+Math.floor(Date.now()/1000);
+ const signingPage=await browser.newPage({viewport:{width:375,height:812}});
+ const signingErrors=[];
+ signingPage.on('pageerror',error=>signingErrors.push(error.message));
+ await signingPage.route('**/*',async route=>{
+  const url=new URL(route.request().url());
+  const file=url.pathname.split('/').pop();
+  if(url.origin!==TRON_ORIGIN||!['tron-sign.html','tron-sign-page.mjs','tron-signing.mjs','preview.css'].includes(file))return route.abort();
+  return route.fulfill({body:await readFile(new URL('./'+file,import.meta.url)),contentType:file.endsWith('.html')?'text/html':file.endsWith('.css')?'text/css':'text/javascript'});
+ });
+ await signingPage.addInitScript(address=>{
+  window.__calls=[];
+  window.tron={tronWeb:false,request:()=>{window.__calls.push('trust');throw Error('wrong wallet');}};
+  window.__keeper={tronWeb:false,request:async({method})=>{
+   window.__calls.push(method);
+   window.__keeper.tronWeb={defaultAddress:{base58:address},trx:{signMessageV2:async message=>{window.__calls.push(message);return 'ab'.repeat(65);}}};
+   return [address];
+  }};
+  window.addEventListener('TIP6963:requestProvider',()=>{
+   for(const [name,provider] of [['Trust Wallet',window.tron],['Keeper Wallet',window.__keeper]])window.dispatchEvent(new CustomEvent('TIP6963:announceProvider',{detail:{info:{name},provider}}));
+  });
+ },address);
+ await signingPage.goto(mobileSignUrl(signedMessage));
+ assert.equal(await signingPage.locator('#tron-sign-button').isDisabled(),true);
+ await signingPage.locator('#tron-sign-connect').click();
+ await signingPage.locator('#tron-sign-button').click();
+ assert.equal(await signingPage.locator('#tron-sign-output').inputValue(),'0x'+'ab'.repeat(65));
+ assert.deepEqual(await signingPage.evaluate(()=>window.__calls),['eth_requestAccounts',signedMessage]);
+ assert.deepEqual(signingErrors,[]);
+ await signingPage.close();
+ console.log('Wallet browser: synthetic balances, Keeper/Trust isolation and separate signing permission verified.');
 }finally{await browser.close();}

@@ -1,4 +1,4 @@
-import {TRON_OWNER,TRON_ORIGIN,keeperTronAccountState,requestKeeperTronAccounts,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
+import {TRON_OWNER,TRON_ORIGIN,keeperTronAccountState,discoverTronProvider,requestKeeperTronAccounts,waitKeeperTronCapabilities,challengeExpiry,mobileSignUrl,hasTronSignatureFormat,normalizeSignature} from './tron-signing.mjs';
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
@@ -301,7 +301,7 @@ if(keeperButton&&keeperStatus){
  keeperStatus.textContent='Владение TRON не подтверждено. Откройте страницу в браузере Keeper.';
  const connectAddress=byId('keeper-tron-connect-address');
  const showState=c=>{
-  keeperStatus.textContent=!c.detected?'Совместимый TRON API не обнаружен. В обычном Chrome его может не быть. Если в браузере Keeper результат тот же, поддержка TIP-191 не подтверждена; не создавайте перевод.':!c.hasAddress?(c.canRequest?'TRON API обнаружен, но адрес не предоставлен. Нажмите «Разрешить чтение адреса TRON».':'TRON API обнаружен, но адрес не предоставлен; распознанный API подключения недоступен.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
+  keeperStatus.textContent=!c.detected?'Keeper TRON API не обнаружен или не идентифицирован. Откройте страницу внутри Keeper. Другие кошельки не будут открыты. Поддержка TIP-191 не подтверждена.':!c.hasAddress?(c.canRequest?'TRON API обнаружен, но адрес не предоставлен. Нажмите «Разрешить чтение адреса TRON».':'TRON API обнаружен, но адрес не предоставлен; распознанный API подключения недоступен.'):!c.addressMatches?'Кошелёк не предоставил выбранный адрес TRON: открыт другой адрес. Выберите нужный аккаунт и повторите проверку.':!c.canSignMessage?'Адрес совпадает, но API подписи сообщений TIP-191 недоступен. Владение не подтверждено.':'Адрес совпадает; метод подписи TIP-191 обнаружен. Требуется проверка настоящей подписи сервером.';
  };
  keeperButton.addEventListener('click',async()=>{
    if(keeperButton.disabled)return;
@@ -315,15 +315,15 @@ if(keeperButton&&keeperStatus){
   connectAddress.disabled=true;keeperButton.disabled=true;
   keeperStatus.textContent='Запрашиваем только разрешение на чтение адреса TRON…';
   try{showState(await requestKeeperTronAccounts(window));}
-  catch(error){keeperStatus.textContent=error.message;}
+  catch(error){keeperStatus.textContent=error?.message||'Keeper не предоставил доступ к адресу TRON.';}
   finally{connectAddress.disabled=false;keeperButton.disabled=false;}
  });
  if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
-  const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
+  const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),copy=byId('keeper-tron-copy'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');
   flow.hidden=false;
   let pending=null,busy=false;
   const lock=()=>{prepare.disabled=busy;verify.disabled=busy||!pending||!hasTronSignatureFormat(input.value);};
-  const clear=()=>{pending=null;details.hidden=true;url.value='';link.removeAttribute('href');input.value='';};
+  const clear=()=>{pending=null;details.hidden=true;url.value='';input.value='';};
   const post=async(action,data)=>{
    const response=await fetch('/api/account/tron/'+action,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal:AbortSignal.timeout(15000)});
    if(!response.ok)throw Error(response.status===409?'В реестре другой адрес TRON. Автоматическая замена запрещена; требуется сверка владельцем.':response.status===404?'Серверная проверка TRON не включена.':response.status===401?'Войдите в личный кабинет Chrome.':'Сервер отклонил запрос (HTTP '+response.status+').');
@@ -331,7 +331,7 @@ if(keeperButton&&keeperStatus){
   };
   prepare.addEventListener('click',async()=>{
    if(busy)return;clear();busy=true;lock();
-   try{const c=await post('challenge',{address:TRON_OWNER});challengeExpiry(c.message);pending=c.message;url.value=mobileSignUrl(pending);link.href=url.value;details.hidden=false;keeperStatus.textContent='Запрос готов на 5 минут. Скопируйте ссылку в DApp-браузер Keeper и подпишите только сообщение.';}
+   try{const c=await post('challenge',{address:TRON_OWNER});challengeExpiry(c.message);pending=c.message;url.value=mobileSignUrl(pending);details.hidden=false;keeperStatus.textContent='Запрос готов на 5 минут. Скопируйте ссылку в DApp-браузер Keeper и подпишите только сообщение.';}
    catch(error){clear();keeperStatus.textContent=error.message||'Запрос не создан.';}
    finally{busy=false;lock();}
   });
