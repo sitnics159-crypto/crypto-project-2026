@@ -208,3 +208,11 @@ test('TRON QR and direct link contain the same exact unexpired first-party chall
  assert.throws(()=>validatedTronQrUrl(link.replace('#','?x=1#'),now));
  assert.throws(()=>validatedTronQrUrl(link.replace(TRON_OWNER,'TWkj6SsMfWTaLiitTUEfjK2hjzJEAQfwnS'),now));
 });
+
+import {handoffCode} from './tron-signing.mjs';
+test('direct signing link automatically recovers the exact 16-character handoff code',()=>{
+ const link=new URL(mobileSignUrl(message,now));
+ assert.equal(handoffCode(readMobileChallenge(link.hash,now),now),'ab'.repeat(8));
+ assert.throws(()=>handoffCode(message,1300));
+ assert.throws(()=>handoffCode(message.replace(TRON_OWNER,'other'),now));
+});
