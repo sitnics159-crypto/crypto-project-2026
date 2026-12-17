@@ -322,7 +322,7 @@ try {
   await admin.query("UPDATE commercial.subscriptions SET ends_at=now()+interval '1 day' WHERE id=$1",[live.sid]);
   await assert.rejects(admin.query(settleLedger,renewalEvidence),/Existing active paid subscription requires review/);
   await admin.query("UPDATE commercial.subscriptions SET ends_at=now()-interval '1 day' WHERE id=$1",[live.sid]);
-  await admin.query("CREATE FUNCTION commercial.fixture_renewal_fail() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN RAISE EXCEPTION 'fixture renewal late failure'; END; $; CREATE TRIGGER fixture_renewal_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_renewal_fail()");
+  await admin.query("CREATE FUNCTION commercial.fixture_renewal_fail() RETURNS trigger LANGUAGE plpgsql AS $fixture$ BEGIN RAISE EXCEPTION 'fixture renewal late failure'; END; $fixture$; CREATE TRIGGER fixture_renewal_fail BEFORE INSERT ON commercial.manual_settlements FOR EACH ROW EXECUTE FUNCTION commercial.fixture_renewal_fail()");
   await assert.rejects(admin.query(settleLedger,renewalEvidence),/fixture renewal late failure/);
   assert.deepEqual(await counts(),{receipts:2,settlements:1});
   assert.equal((await admin.query('SELECT status FROM commercial.subscriptions WHERE id=$1',[live.sid])).rows[0].status,'active');
