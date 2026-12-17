@@ -13,7 +13,11 @@ test('public proposed prices match launch catalog',()=>{
  }
  assert.equal(LAUNCH_PAYMENTS_ENABLED,false);
  assert.match(html,/Реальная оплата и платные функции пока не активированы/);
- assert.doesNotMatch(html,/<(?:form|button|script)\b|checkout\.stripe\.com/i);
+ // The pricing page may provide a local inquiry form without activating checkout.
+ assert.doesNotMatch(html,/<form\b|checkout\.stripe\.com/i);
+ assert.match(html,/<button\b[^>]*id="pilot-prepare"[^>]*>/);
+ assert.match(html,/<script\b[^>]*src="\.\/pricing-inquiry\.mjs"[^>]*><\/script>/);
+ assert.match(html,/Автоматическая оплата недоступна/);
 });
 test('working network links to pricing and same-origin hosted account entry',()=>{
  assert.ok(main.includes('href="./pricing.html"'));
