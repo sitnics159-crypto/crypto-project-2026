@@ -20,6 +20,7 @@ test('published Pages artifact includes every static wallet module and verifies 
   }
  }
  verifyModule('wallet/preview-ui.mjs');
+ verifyModule('wallet/tron-owner-ui.mjs');
  assert.ok(visited.has('wallet/tron-signing.mjs'));
  assert.ok(visited.has('wallet/ethereum-connect.mjs'));
  assert.ok(visited.has('wallet/ton-preview.mjs'));
@@ -31,10 +32,10 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  assert.match(html,/id="keeper-tron-url" readonly/);
  assert.match(html,/id="keeper-tron-verify" type="button" disabled/);
  assert.doesNotMatch(html,/okx:\/\/|id="open-okx-tron"|tronlinkoutside:\/\//);
- const ui=read('wallet/preview-ui.mjs');
+ const ui=read('wallet/tron-owner-ui.mjs');
  assert.doesNotMatch(ui,/keeperTronAccountState|requestKeeperTronAccounts|waitKeeperTronCapabilities|discoverTronProvider/);
  assert.doesNotMatch(html,/id="(?:connect-tron|keeper-tron-connect-address)"/);
- assert.match(html,/preview-ui\.mjs\?v=ownership-status-2/);
+ assert.match(html,/preview-ui\.mjs\?v=ownership-status-3/);
  assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
  assert.match(ui,/mobileSignUrl\(pending\)/);
  assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
@@ -53,7 +54,7 @@ test('Pages deploy includes the pinned, generated OKX Connect bundle and verifie
 });
 
 test('TRON QR is local, optional and shares the validated direct-link challenge',()=>{
- const html=read('wallet/index.html'),ui=read('wallet/preview-ui.mjs'),entry=read('wallet/ton-qr-entry.mjs');
+ const html=read('wallet/index.html'),ui=read('wallet/tron-owner-ui.mjs'),entry=read('wallet/ton-qr-entry.mjs');
  assert.match(html,/id="keeper-tron-qr-wrap" hidden/);
  assert.match(html,/canvas id="keeper-tron-qr"/);
  assert.match(ui,/renderTronQr\(qr,url.value\)/);
@@ -69,4 +70,11 @@ test('TRON signing page opts out of generic wallet account authorization',()=>{a
 test('Ethereum initial status does not assert unverified ownership before JavaScript runs',()=>{
  const html=read('wallet/index.html');
  assert.match(html,/id="ethereum-owner-status" role="status">Статус владения пока неизвестен\./);
+});
+
+test('TRON entry is independent of public preview and Ethereum modules',()=>{
+ const html=read('wallet/index.html'),ui=read('wallet/tron-owner-ui.mjs');
+ assert.match(html,/src="\.\/tron-owner-ui\.mjs\?v=1"/);
+ assert.doesNotMatch(ui,/from ['"]\.\/(?:preview-ui|ethereum-connect|balance)\.mjs/);
+ assert.doesNotMatch(read('wallet/preview-ui.mjs'),/keeper-tron-prepare/);
 });
