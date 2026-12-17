@@ -58,7 +58,7 @@ export function discoverTronProvider(root){
   announcedTronProviders.set(root,providers);
   root.addEventListener('TIP6963:announceProvider',event=>{
    const provider=event.detail?.provider;
-   if(provider&&typeof provider.request==='function'&&'tronWeb' in Object(provider)){
+   if(provider&&(typeof provider==='object'||typeof provider==='function')){
     const name=typeof event.detail?.info?.name==='string'?event.detail.info.name.trim().toLowerCase():'';
     const names=providers.get(provider)||new Set();
     if(name)names.add(name);
@@ -74,7 +74,7 @@ function selectedTron(root){
   return {provider:modern,current:()=>modern.tronWeb,method:'eth_requestAccounts'};
  const legacy=root?.tronLink;
  if(legacy)return {provider:legacy,current:()=>legacy.tronWeb,method:'tron_requestAccounts'};
- const announced=root&&announcedTronProviders.get(root);
+ const announced=new Map([...(root&&announcedTronProviders.get(root)||[])].filter(([provider])=>typeof provider.request==='function'&&'tronWeb' in Object(provider)));
  if(announced?.size===1){const [provider]=announced.keys();return {provider,current:()=>provider.tronWeb,method:'eth_requestAccounts'};}
  if(announced?.size>1)return {provider:null,current:()=>null,method:null};
  return {provider:null,current:()=>root?.tronWeb||modern?.tronWeb,method:null};
@@ -88,6 +88,7 @@ function selectedKeeperTron(root){
  const announced=root&&announcedTronProviders.get(root);
  const candidates=[...(announced||[])].filter(([provider,names])=>
   names.size>0&&[...names].every(name=>keeperNames.has(name))&&
+  typeof provider.request==='function'&&'tronWeb' in Object(provider)&&
   provider.isTrust!==true&&provider.isTrustWallet!==true&&
   provider!==root.trustwallet?.tron&&provider!==root.trustwallet?.tronLink);
  if(candidates.length!==1)return {provider:null,current:()=>null,method:null};
