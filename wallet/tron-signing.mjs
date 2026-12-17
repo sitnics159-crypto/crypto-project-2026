@@ -10,6 +10,12 @@ export function challengeExpiry(message,now=Math.floor(Date.now()/1000)){
  if(!Number.isSafeInteger(issued)||issued>now+60||now>=issued+300)throw Error('Срок запроса истёк. Создайте новый в личном кабинете.');
  return issued+300;
 }
+// First 64 bits of the cryptographically random challenge nonce; only a
+// handoff capability, never an authentication token or ownership proof.
+export function handoffCode(message,now){
+ challengeExpiry(message,now);
+ return message.slice(prefix.length,prefix.length+16);
+}
 export function mobileSignUrl(message,now){
  challengeExpiry(message,now);
  return TRON_ORIGIN+'/account/wallet/tron-sign.html#'+encodeURIComponent(message);
