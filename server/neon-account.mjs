@@ -144,7 +144,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isTonProof = isTonIssue || isTonVerify || isTonHandoff;
     const isTronIssue = pathname === '/api/account/tron/challenge';
     const isTronVerify = pathname === '/api/account/tron/verify';
-    const isTronProof = isTronIssue || isTronVerify;
+    const isTronHandoff = pathname === '/api/account/tron/handoff';
+    const isTronProof = isTronIssue || isTronVerify || isTronHandoff;
     if (isTronProof && (!tronChallenge || !walletRegistry)) return json(404,{error:'not_found'});
     const isEthereumIssue = pathname === '/api/account/ethereum/challenge';
     const isEthereumVerify = pathname === '/api/account/ethereum/verify';
@@ -181,6 +182,18 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
+      // Public, same-origin, short-lived code exchange. No account data or registry write.
+      // The original owner session still performs the actual cryptographic verification.
+      if (isTronHandoff) {
+        const input=await readBoundedJson(request,1024);
+        if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.code!=='string'||!/^[0-9a-f]{16}$/.test(input.code))return json(400,{error:'invalid_request'});
+        if(Object.keys(input).length===1){
+          const challenge=tronChallenge.lookup(input.code);
+          return challenge?json(200,challenge):json(404,{error:'not_found'});
+        }
+        if(Object.keys(input).length!==2||typeof input.signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(input.signature))return json(400,{error:'invalid_request'});
+        return tronChallenge.submit(input.code,input.signature)?json(200,{received:true,verified:false}):json(404,{error:'not_found'});
+      }
       if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
           if (isEmbeddedMobileAuth(request.headers.get('user-agent') || '')) return json(400, {error:'external_browser_required'});
@@ -296,8 +309,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           if(Object.keys(input).length!==1||typeof input.address!=='string')return json(400,{error:'invalid_request'});
           try{return json(200,tronChallenge.issue(data.session.id,input.address));}catch{return json(400,{error:'invalid_address'});}
         }
-        if(Object.keys(input).length!==2||typeof input.address!=='string'||typeof input.signature!=='string')return json(400,{error:'invalid_request'});
-        const verified=tronChallenge.verify(data.session.id,input);
+        if(Object.keys(input).length!==2||typeof input.address!=='string')return json(400,{error:'invalid_request'});
+        let proof=input;
+        if(typeof input.code==='string'&&/^[0-9a-f]{16}$/.test(input.code)){
+          const signature=tronChallenge.submitted(data.session.id,input.code);
+          if(!signature)return json(409,{error:'signature_not_received'});
+          proof={address:input.address,signature};
+        }else if(typeof input.signature!=='string')return json(400,{error:'invalid_request'});
+        const verified=tronChallenge.verify(data.session.id,proof);
         if(verified && walletRegistry){
            try{await walletRegistry.record(user.id,'tron',input.address);}
            catch(error){
@@ -544,10 +563,10 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     if (htmlFile) body = body.toString('utf8').replace('href="../"','href="/account"').replace('href="https://crypto-project-2026.onrender.com/account"','href="/account"').replace('Войти в единый аккаунт','Личный кабинет и выход').replace('Google — после включения в основной среде. Публичные данные доступны без входа.','Сессия проверена сервером при открытии страницы. Только публичные данные.');
     assets.set('/account/wallet/'+(htmlFile?'':file), {body,headers:{...privateHeaders,'content-type':htmlFile?'text/html; charset=utf-8':file.endsWith('.css')?'text/css; charset=utf-8':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8',...(htmlFile?{'content-security-policy':"default-src 'none'; script-src 'self' https://unpkg.com; style-src 'self' 'unsafe-inline'; connect-src 'self' https://crypto-project-2026.onrender.com https://node.shadownet.etherlink.com https://tonapi.io https://toncenter.com https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}:{})}});
   }
-  // Public signing-only document: no session, network request, or registry mutation.
+  // Public signing-only document: same-origin code exchange only; no session or registry mutation.
   if (isProductionOrigin) assets.set('/account/wallet/tron-sign.html', {
     body: await readFile(new URL('../wallet/tron-sign.html', import.meta.url)),
-    headers: {...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}
+    headers: {...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}
   });
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
   // WalletConnect is optional; a missing bundle must not disable the account.

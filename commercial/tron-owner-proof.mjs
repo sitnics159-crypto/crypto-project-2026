@@ -18,8 +18,17 @@ export function createTronSessionChallenge({clock=()=>Math.floor(Date.now()/1000
   const time=clock();prune(time);
   if(pending.size>=128&&!pending.has(id))throw Error('Capacity');
   const message='Crypto Project 2026 ownership proof\nOrigin: https://crypto-project-2026.onrender.com\nNetwork: TRON Mainnet\nAddress: '+ADDRESS+'\nNonce: '+randomBytes(32).toString('hex')+'\nIssued At: '+time;
-  pending.set(id,{message,time});return {message,expiresAt:time+300};
+  // Random, unguessable transfer code; never includes session/identity data.
+  let code;do{code=randomBytes(8).toString('hex');}while([...pending.values()].some(c=>c.code===code));
+  pending.set(id,{message,time,code,signature:null});return {message,expiresAt:time+300,code};
  },
+ // Reading or submitting via the code never confirms ownership or writes to the registry.
+ lookup(code){prune(clock());const c=[...pending.values()].find(c=>c.code===code);return c?{message:c.message,expiresAt:c.time+300}:null;},
+ submit(code,signature){prune(clock());const c=[...pending.values()].find(c=>c.code===code);
+  if(!c||typeof signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(signature))return false;
+  c.signature=signature;return true;
+ },
+ submitted(id,code){prune(clock());const c=pending.get(id);return c&&c.code===code?c.signature:null;},
  verify(id,input){
   prune(clock());const c=pending.get(id);
   if(!c||input?.address!==ADDRESS||typeof input.signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(input.signature))return false;

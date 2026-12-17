@@ -40,3 +40,20 @@ test('expired challenges free capacity at the exact 300 second boundary',()=>{
  now=1299;assert.throws(()=>c.issue('other',OWNER),/Capacity/);
  now=1300;assert.doesNotThrow(()=>c.issue('other',OWNER));
 });
+
+test('manual handoff is short-lived, session bound, and cannot verify a fake signature',()=>{
+ let now=1000;const c=createTronSessionChallenge({clock:()=>now});
+ const first=c.issue('owner-a',OWNER),second=c.issue('owner-b',OWNER);
+ assert.match(first.code,/^[0-9a-f]{16}$/);assert.notEqual(first.code,second.code);
+ assert.deepEqual(c.lookup(first.code),{message:first.message,expiresAt:first.expiresAt});
+ assert.equal(c.lookup('bad'),null);
+ const invalid='0x'+'00'.repeat(65);
+ assert.equal(c.submit(first.code,'not a signature'),false);
+ assert.equal(c.submit(first.code,invalid),true);
+ assert.equal(c.submitted('owner-b',first.code),null);
+ assert.equal(c.submitted('owner-a',first.code),invalid);
+ assert.equal(c.verify('owner-a',{address:OWNER,signature:invalid}),false);
+ const replacement=c.issue('owner-a',OWNER);assert.equal(c.lookup(first.code),null);
+ now=1300;assert.equal(c.lookup(replacement.code),null);assert.equal(c.submit(replacement.code,invalid),false);
+ assert.equal(c.submitted('owner-a',replacement.code),null);
+});
