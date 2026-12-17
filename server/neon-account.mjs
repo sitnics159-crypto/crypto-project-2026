@@ -1,6 +1,6 @@
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
-import { isEmbeddedMobileAuth } from '../account/browser-auth.mjs';
+import { isEmbeddedMobileAuth, accountEntryURL } from '../account/browser-auth.mjs';
 import { accountReadiness } from './account-readiness.mjs';
 import { effectiveLaunchPlan } from '../commercial/subscriptions.mjs';
 import { LAUNCH_CATALOG } from '../commercial/launch-catalog.mjs';
@@ -169,7 +169,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     // A wallet document is a browser entry point, not an API.
     // Send unauthenticated users to the fixed same-origin sign-in page.
     const signInRequired = () => isWallet
-      ? new Response(null, {status:303, headers:{...privateHeaders, location:origin + '/account'}})
+      ? new Response(null, {status:303, headers:{...privateHeaders, location:accountEntryURL(origin, googleEnabled)}})
       : json(401, {error:'sign_in_required'});
     const source = request.headers.get('origin');
     // External top-level links may reach the account entry page, but never
