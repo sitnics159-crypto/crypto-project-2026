@@ -24,17 +24,18 @@ test('published Pages artifact includes every static wallet module and verifies 
  assert.ok(visited.has('wallet/ethereum-connect.mjs'));
  assert.ok(visited.has('wallet/ton-preview.mjs'));
 });
-test('OKX direct link is a proper app launch with a fixed public URL, not a self-link or auth callback',()=>{
+test('Keeper TRON flow exposes the selected address and never launches an undocumented wallet deep link',()=>{
  const html=read('wallet/index.html');
- const publicPage='https://sitnics159-crypto.github.io/crypto-project-2026/wallet/';
- const href=html.match(/id="open-okx-tron" href="([^"]+)"/)?.[1];
- assert.ok(href);
- const url=new URL(href);
- assert.equal(url.protocol,'okx:');
- assert.equal(url.host,'wallet');
- assert.equal(url.pathname,'/dapp/url');
- assert.deepEqual([...url.searchParams],[['dappUrl',publicPage]]);
- assert.ok(html.includes('id="okx-tron-page-url" type="url" readonly value="'+publicPage+'"'));
+ assert.match(html,/id="tron-keeper-address">TSCtCHxPh2Ece5h73V4cBkdy7Ac3NPWF6E</);
+ assert.match(html,/id="keeper-tron-owner-flow" hidden/);
+ assert.match(html,/id="keeper-tron-url" readonly/);
+ assert.match(html,/id="keeper-tron-verify" type="button" disabled/);
+ assert.doesNotMatch(html,/okx:\/\/|id="open-okx-tron"|tronlinkoutside:\/\//);
+ const ui=read('wallet/preview-ui.mjs');
+ assert.match(ui,/keeperTronCapabilities\(window\)/);
+ assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
+ assert.match(ui,/mobileSignUrl\(pending\)/);
+ assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
 });
 
 test('Pages deploy includes the pinned, generated OKX Connect bundle and verifies it after publishing',()=>{
@@ -46,5 +47,5 @@ test('Pages deploy includes the pinned, generated OKX Connect bundle and verifie
  assert.ok(verify.split(/[\s;]+/).includes('wallet/okx-mobile-bundle.mjs'));
  const pkg=JSON.parse(read('package.json'));
  assert.equal(pkg.dependencies['@okxconnect/universal-provider'],'1.9.1');
- assert.match(read('wallet/preview-ui.mjs'),/import\('\.\/okx-mobile-bundle\.mjs'\)/);
+ assert.doesNotMatch(read('wallet/preview-ui.mjs'),/import\('\.\/okx-mobile-bundle\.mjs'\)/);
 });
