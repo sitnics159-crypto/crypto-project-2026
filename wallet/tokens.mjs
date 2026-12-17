@@ -20,6 +20,16 @@ export function normalizeTokenBalance(item) {
   return { address, symbol: typeof token.symbol === 'string' ? token.symbol.slice(0, 80) : '', name: typeof token.name === 'string' ? token.name.slice(0, 160) : '', amount };
 }
 
+// Circle's native Ethereum Mainnet USDC; never identify tokens by symbol.
+// https://developers.circle.com/stablecoins/usdc-contract-addresses
+export const ETHEREUM_USDC_CONTRACT='0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
+export function ethereumUsdcAmount(items){
+  const matches=items.filter(item=>typeof item?.token?.address_hash==='string'&&item.token.address_hash.toLowerCase()===ETHEREUM_USDC_CONTRACT);
+  // No row in a paginated/filtered index is NOT evidence of a zero balance.
+  if(matches.length!==1||String(matches[0].token.decimals)!=='6')return null;
+  return normalizeTokenBalance(matches[0])?.amount??null;
+}
+
 // Blockscout token-balances returns an array, not transfer history.
 export function normalizeTokenBalances(payload) {
   if (!Array.isArray(payload)) throw new TypeError('Invalid token balances response');
@@ -61,5 +71,5 @@ export async function readPublicTokens(network,address,{fetcher=globalThis.fetch
  const result=normalizeTokenBalances(paged?payload.items:payload);
  if(paged && (payload.next_page_params!==null || payload.incomplete===true || payload.source==='ethereum-rpc'))result.incomplete=true;
  requestSignal.throwIfAborted();
- return {...result,testnet:p.testnet,...(paged && payload.source==='ethereum-rpc'?{source:'ethereum-rpc'}:{})};
+ return {...result,testnet:p.testnet,...(network==='ethereum'?{usdcAmount:ethereumUsdcAmount(paged?payload.items:payload)}:{}),...(paged && payload.source==='ethereum-rpc'?{source:'ethereum-rpc'}:{})};
 }
