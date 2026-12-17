@@ -120,14 +120,18 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     }
     const asset = assets.get(pathname);
     const isWallet = pathname === '/account/wallet/';
-    // Tracking tags are ignored only on the wallet document, never on auth or payment APIs.
+    // Allow only bounded attribution tags on the two wallet documents.
+    // Never relax the query policy for auth, handoff, payment or other APIs.
+    const isTronSigningPage = pathname === '/account/wallet/tron-sign.html';
     const trackingKeys = new Set(['utm_source','utm_medium','utm_campaign','utm_term','utm_content']);
-    const walletTracking = isWallet && request.method === 'GET' && [...callback.searchParams].every(([key,value]) => trackingKeys.has(key) && /^[a-zA-Z0-9_. -]{0,128}$/.test(value) && callback.searchParams.getAll(key).length === 1);
+    const validWalletTracking = request.method === 'GET' && [...callback.searchParams].every(([key,value]) => trackingKeys.has(key) && /^[a-zA-Z0-9_. -]{0,128}$/.test(value) && callback.searchParams.getAll(key).length === 1);
+    const walletTracking = isWallet && validWalletTracking;
+    const signingTracking = isTronSigningPage && validWalletTracking;
     // The two versioned entry scripts are already public, allowlisted assets.
     // Match the exact query emitted by wallet/index.html; never extend API or HTML query policy.
     const walletEntryVersion = (pathname === '/account/wallet/tron-owner-ui.mjs' && search === '?v=1') ||
       (pathname === '/account/wallet/preview-ui.mjs' && search === '?v=ownership-status-3');
-    if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account' || walletEntryVersion)) {
+    if (asset && !isWallet && request.method === 'GET' && (!search || pathname === '/account' || walletEntryVersion || signingTracking)) {
       return new Response(asset.body, { headers: asset.headers });
     }
     const googleSignIn = googleEnabled && pathname === '/api/auth/sign-in/social';

@@ -31,7 +31,7 @@ jobs:
         with:
           node-version: 22
       - name: Test Render API CORS offline
-        run: node --test tests/render-pages-cors.test.mjs
+        run: node --test tests/render-pages-cors.test.mjs tests/tron-sign-route.test.mjs
       - name: Install Playwright
         run: |
           npm ci --ignore-scripts
