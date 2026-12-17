@@ -1,7 +1,7 @@
 import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
-import {readPublicTokens} from './tokens.mjs';
+import {readPublicTokens} from './tokens.mjs?v=usdc-owner-1';
 import {readPublicHistory} from './history.mjs';
 import {readTransfers} from './transfers.mjs';
 let transferController, historyController;
@@ -10,6 +10,7 @@ function resetTransfers(){
 }
 let generation=0, controller, tokenController, tokenRows=[], shown=0;
 function resetTokens(){
+ byId('usdc-owner-summary').hidden=true; byId('usdc-owner-balance').textContent='Нажмите «Загрузить токены».';
  tokenController?.abort(); tokenController=undefined; tokenRows=[]; shown=0;
  byId('tokens').hidden=true; byId('tokens-list').replaceChildren(); byId('tokens-status').textContent=''; byId('more-tokens').hidden=true; byId('load-tokens').disabled=false;
 }
@@ -23,6 +24,7 @@ function moreTokens(){
 }
 
 const byId=id=>document.getElementById(id);
+const isOwnerMainnet=(network,address)=>location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'&&network==='ethereum'&&address.toLowerCase()==='0x61a53b4908a5651e903ca8dc154bc615e821bcf3';
 const result=byId('result'), explorer=byId('explorer'), status=byId('status');
 function clear(){
  generation++; controller?.abort(); resetTokens(); resetTransfers(); byId('transfers').hidden=true; byId('transfer-filter').value='all';
@@ -47,6 +49,7 @@ byId('lookup').addEventListener('submit',async event=>{
   explorer.href=p.explorer;
   result.hidden=false;
   byId('tokens').hidden=byId('network').value==='shadownet';
+  byId('usdc-owner-summary').hidden=!isOwnerMainnet(byId('network').value,p.address);
   byId('history').hidden=byId('tokens').hidden;
   byId('transfers').hidden=byId('tokens').hidden;
   status.textContent='Формат адреса корректен. Владение не проверено.';
@@ -67,12 +70,14 @@ byId('load-tokens').addEventListener('click',async()=>{
  const c=new AbortController(); tokenController=c;
  byId('load-tokens').disabled=true; byId('tokens-list').replaceChildren(); tokenRows=[]; shown=0; byId('more-tokens').hidden=true;
  byId('tokens-status').textContent='Загружаем токены…';
+ if(isOwnerMainnet(network,address))byId('usdc-owner-balance').textContent='Получаем публичный баланс USDC…';
  try{
   const r=await readPublicTokens(network,address,{signal:c.signal});
   if(g!==generation||tokenController!==c)return;
   tokenRows=r.balances; moreTokens();
+  if(isOwnerMainnet(network,address))byId('usdc-owner-balance').textContent=typeof r.usdcAmount==='string'?r.usdcAmount+' USDC — '+(r.source==='ethereum-rpc'?'PublicNode RPC':'Blockscout'):'Баланс USDC не подтверждён источником; отсутствие записи не означает 0.';
   byId('tokens-status').textContent=(r.testnet?'Тестовая сеть. ':'')+(r.source==='ethereum-rpc'?'PublicNode RPC: только UNI, WETH, USDC, USDT. ':'')+(r.incomplete?'Данные неполные. ': '')+(tokenRows.length?'Получено записей: '+tokenRows.length:(r.source==='ethereum-rpc'?'Среди проверенных токенов ненулевых остатков нет.':'Blockscout не вернул балансы ERC-20.'));
- }catch(error){if(g===generation&&tokenController===c){const reason=error?.name==='TimeoutError'?'TIMEOUT':error?.name==='AbortError'?'ABORTED':error?.name==='TypeError'?'RESPONSE_OR_NETWORK':error?.message==='Token balances unavailable'?'HTTP_ERROR':'UNAVAILABLE';byId('tokens-status').textContent='Балансы токенов недоступны. Код: '+reason+'. Повторите позже.';}}
+ }catch(error){if(g===generation&&tokenController===c){if(isOwnerMainnet(network,address))byId('usdc-owner-balance').textContent='Баланс USDC недоступен. Повторите позже.';const reason=error?.name==='TimeoutError'?'TIMEOUT':error?.name==='AbortError'?'ABORTED':error?.name==='TypeError'?'RESPONSE_OR_NETWORK':error?.message==='Token balances unavailable'?'HTTP_ERROR':'UNAVAILABLE';byId('tokens-status').textContent='Балансы токенов недоступны. Код: '+reason+'. Повторите позже.';}}
  finally{if(g===generation&&tokenController===c){tokenController=undefined;byId('load-tokens').disabled=false;}}
 });
 
