@@ -250,6 +250,7 @@ export async function waitKeeperTronCapabilities(root,{timeoutMs=1500,pollMs=100
  let c=keeperTronCapabilities(root);
  while((!c.detected||!c.addressAvailable||!c.canSignMessage)&&Date.now()<deadline){
   await new Promise(resolve=>setTimeout(resolve,pollMs));
+  if(!c.detected)discoverTronProvider(root);
   c=keeperTronCapabilities(root);
  }
  return c;
