@@ -71,6 +71,11 @@
 </form>
 <button type="button" id="back-to-signin" hidden>Ко входу</button>
 <button type="button" id="test-checkout" hidden>Professional — $29/месяц (тестовая оплата)</button>
+<button type="button" id="test-checkout-qr" hidden>QR-код тестовой оплаты (29 USD)</button>
+<section id="test-checkout-qr-panel" hidden aria-label="QR-код тестовой оплаты">
+<p id="test-checkout-qr-status" role="status" aria-live="polite"></p>
+<canvas id="test-checkout-qr-canvas" width="224" height="224" hidden role="img" aria-label="QR-код Stripe Sandbox Professional 29 USD"></canvas>
+</section>
 <button type="button" id="refresh-plan" hidden>Обновить тариф</button>
 <button type="button" id="signout" hidden>Выйти</button>
 <p><a href="https://sitnics159-crypto.github.io/crypto-project-2026/">Вернуться на сайт</a></p>
