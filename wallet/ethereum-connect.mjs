@@ -1,3 +1,4 @@
+export const ETHEREUM_BYBIT_RECIPIENT='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
 const API='/api/account/ethereum/';
 const OWNER_ADDRESSES=new Set(['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']);
 async function post(path,body,fetcher=fetch){
@@ -57,8 +58,8 @@ export async function connectEthereumOwner({provider,fetcher=fetch}={}){
 // Registry initialization is independent of public balance and signing UI modules.
 if(typeof document!=='undefined' && location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/' && !document.querySelector('[data-registry-sync]')){
  const byId=id=>document.getElementById(id);
- const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
- if(button&&message){
+ const message=byId('ethereum-owner-status');
+ if(message){
  const sync=document.createElement('p');sync.setAttribute('aria-live','polite');sync.dataset.registrySync='true';
  message.after(sync);
  let refreshingOwnership=false, lastOwnershipShown=false;
@@ -78,14 +79,15 @@ if(typeof document!=='undefined' && location.origin==='https://crypto-project-20
     let indicator=section.querySelector('[data-shared-ownership]');
     if(!indicator){indicator=document.createElement('p');indicator.dataset.sharedOwnership='true';indicator.setAttribute('role','status');section.querySelector('h2').after(indicator);}
     const row=rows.find(entry=>entry.network===network);
-    indicator.textContent=row?'Единый реестр: владение подтверждено · '+row.address:'Единый реестр: владение пока не подтверждено.';
+    indicator.textContent=row?(network==='ethereum'&&row.address.toLowerCase()!==ETHEREUM_BYBIT_RECIPIENT?'Ранее подтверждённый адрес Ethereum (не текущий Bybit): '+row.address:'Единый реестр: владение подтверждено · '+row.address):'Единый реестр: владение пока не подтверждено.';
    }
    const confirmedEthereum=rows.find(entry=>entry.network==='ethereum');
-   if(confirmedEthereum)message.textContent='Владение Ethereum подтверждено и сохранено в едином реестре: '+confirmedEthereum.address+'. Повторная подпись не требуется.';
-   else if(!button.disabled)message.textContent='В едином реестре нет подтверждения Ethereum. Начните цифровую подпись.';
+   if(confirmedEthereum&&confirmedEthereum.address.toLowerCase()===ETHEREUM_BYBIT_RECIPIENT)message.textContent='В реестре есть подтверждение именно текущего адреса Bybit. Финансовая активация отдельно.';
+   else if(confirmedEthereum)message.textContent='Прежняя запись сохранена: '+confirmedEthereum.address+'. Она не подтверждает новый адрес Bybit. Приём платежей не активирован.';
+   else message.textContent='Подтверждение текущего адреса Bybit отсутствует. Приём платежей не активирован.';
    lastOwnershipShown=true;
    sync.textContent=rows.length?'Подтверждено в едином реестре: '+rows.map(row=>row.network.toUpperCase()+' '+row.address).join(' · ')+'. Финансовая активация отдельно.':'Единый реестр: подтверждённых кошельков пока нет.';
-  }catch(error){if(!button.disabled)message.textContent=error.message==='Registry authorization required'?'Для проверки владения Ethereum войдите в личный кабинет.':'Актуальный статус владения Ethereum неизвестен: реестр недоступен.';
+  }catch(error){message.textContent=error.message==='Registry authorization required'?'Для проверки владения Ethereum войдите в личный кабинет.':'Актуальный статус владения Ethereum неизвестен: реестр недоступен.';
    sync.textContent=lastOwnershipShown?'Не удалось обновить единый реестр. Последний успешно полученный статус показан выше; актуальность не проверена.':'Единый реестр временно недоступен. Актуальный статус неизвестен.';}
   finally{refreshingOwnership=false;}
  };

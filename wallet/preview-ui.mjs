@@ -1,4 +1,4 @@
-import {connectEthereumOwner,discoverEthereumWallets,bybitEthereumProvider} from './ethereum-connect.mjs';
+import {ETHEREUM_BYBIT_RECIPIENT} from './ethereum-connect.mjs';
 import {previewAddress} from './address-preview.mjs';
 import {readPublicBalance} from './balance.mjs';
 import {readPublicTokens} from './tokens.mjs';
@@ -128,8 +128,8 @@ byId('load-ton').addEventListener('click',async()=>{
 // Owner-designated public Ethereum address; not proof of control or payment authority.
 if(location.origin==='https://crypto-project-2026.onrender.com' && location.pathname==='/account/wallet/'){
  byId('network').value='ethereum';
- byId('address').value='0x61a53b4908a5651e903ca8dc154bc615e821bcf3';
- byId('status').textContent='Адрес Ethereum владельца указан. Владение не проверено. Только просмотр.';
+ byId('address').value=ETHEREUM_BYBIT_RECIPIENT;
+ byId('status').textContent='Адрес Bybit указан владельцем. Владение не проверено. Только просмотр.';
  byId('lookup').requestSubmit();
  // Separate initial requests to respect the shared Mainnet request window.
  const initialGeneration=generation;
@@ -137,7 +137,7 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
  byId('load-ton').click();
  const refreshPublicBalances=()=>{
   if(document.hidden)return;
-  if(byId('network').value==='ethereum' && byId('address').value.toLowerCase()==='0x61a53b4908a5651e903ca8dc154bc615e821bcf3'){
+  if(byId('network').value==='ethereum' && byId('address').value.toLowerCase()===ETHEREUM_BYBIT_RECIPIENT){
    const g=generation;
    void readPublicBalance('ethereum',byId('address').value).then(b=>{if(g===generation)byId('balance').textContent=b.amount+' '+b.currency+' — '+b.source;}).catch(()=>{if(g===generation)byId('balance').textContent='Баланс недоступен. Повторите запрос позже.';});
   }
@@ -150,109 +150,4 @@ if(location.origin==='https://crypto-project-2026.onrender.com' && location.path
 }
 
 const ownerConnect=byId('ethereum-owner-connect');
-if(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'){
- const button=byId('connect-ethereum'),message=byId('ethereum-owner-status');
- const refreshOwnership=()=>window.dispatchEvent(new Event('wallet-ownership-changed'));
- const choices=document.createElement('div');
- choices.setAttribute('role','group');choices.setAttribute('aria-label','Доступные Ethereum-кошельки');
- button.after(choices);
- message.setAttribute('aria-live','polite');
- button.textContent='Выбрать Ethereum-кошелёк';
- const external=byId('signature-start'),bybit=byId('bybit-ethereum');
- bybit.disabled=false;
- external.disabled=false;
- message.textContent='Проверяем статус владения Ethereum в едином реестре…';
- const qr=document.createElement('canvas');qr.hidden=true;
- qr.setAttribute('role','img');qr.setAttribute('aria-label','QR-код подключения WalletConnect');
- const pairing=document.createElement('div');pairing.hidden=true;
- const uriField=document.createElement('input');uriField.type='text';uriField.readOnly=true;uriField.setAttribute('aria-label','Временная ссылка WalletConnect');uriField.autocomplete='off';uriField.spellcheck=false;
- const copy=document.createElement('button');copy.type='button';copy.textContent='Копировать ссылку подключения';
- const mobileDevice=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
- const openWallet=document.createElement('a');
- openWallet.textContent='Открыть Trust Wallet на телефоне';
- openWallet.hidden=true;openWallet.rel='noreferrer noopener';
- openWallet.referrerPolicy='no-referrer';
- const hint=document.createElement('p');hint.textContent='На телефоне нажмите «Открыть Trust Wallet на телефоне». Подтвердите подключение, затем цифровую подпись. Не отправляйте временную ссылку другим людям.';
- pairing.append(openWallet,copy,uriField,hint);
- openWallet.addEventListener('click',event=>{
-  if(!mobileDevice||!attempt||pairing.hidden||!openWallet.hasAttribute('href'))event.preventDefault();
-  else message.textContent='Подтвердите подключение в Trust Wallet, затем подпишите одноразовое сообщение.';
- });
- copy.addEventListener('click',async()=>{
-  if(pairing.hidden||!uriField.value)return;
-  try{await navigator.clipboard.writeText(uriField.value);message.textContent='Ссылка скопирована. Вставьте её в ваш кошелёк.';}
-  catch{uriField.focus();uriField.select();message.textContent='Скопируйте выделенную ссылку вручную.';}
- });
- const cancel=document.createElement('button');
- cancel.type='button';cancel.textContent='Отменить подключение';cancel.hidden=true;
- let attempt=null;
- const clearQr=()=>{qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);qr.hidden=true;pairing.hidden=true;uriField.value='';openWallet.hidden=true;openWallet.removeAttribute('href');};
- function finish(current,status){
-  if(attempt!==current)return;
-  attempt=null;clearTimeout(current.timer);clearQr();cancel.hidden=true;
-  button.disabled=false;external.disabled=false;bybit.disabled=false;
-  if(status)message.textContent=status;
- }
- function stop(status){
-  const current=attempt;if(!current)return;
-  current.controller.abort();finish(current,status);
- }
- cancel.addEventListener('click',()=>stop('Подключение отменено. Можно повторить без перезагрузки.'));
- button.before(external,cancel,pairing,qr);
- external.addEventListener('click',async()=>{
-  if(button.disabled||external.disabled||attempt)return;
-  const current={controller:new AbortController(),timer:null};
-  attempt=current;
-  button.disabled=true;external.disabled=true;bybit.disabled=true;cancel.hidden=false;choices.replaceChildren();
-  current.timer=setTimeout(()=>{if(attempt===current)stop('Время ожидания истекло. Начните новое подключение.');},120000);
-  try{
-   message.textContent='Подготовка WalletConnect…';
-   const {startWalletConnect}=await import('/account/wallet/walletconnect-bundle.mjs');
-   if(attempt!==current)return;
-   const result=await startWalletConnect({
-    canvas:qr,signal:current.controller.signal,
-    onUri:(uri)=>{if(attempt!==current||typeof uri!=='string'||!uri.startsWith('wc:'))return;uriField.value=uri;pairing.hidden=false;qr.hidden=false;if(mobileDevice&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){openWallet.setAttribute('href','https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri));openWallet.hidden=!mobileDevice;}message.textContent=mobileDevice?'Нажмите «Открыть Trust Wallet на телефоне» для цифровой подписи Ethereum.':'На компьютере не открывайте расширение Trust Wallet: используйте QR или скопируйте временную ссылку в WalletConnect на своём телефоне.';},
-    onPaired:()=>{if(attempt!==current)return;clearQr();message.textContent='Подтвердите одноразовую подпись в кошельке.';}
-   });
-   void refreshOwnership();
-   finish(current,'Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.');
-  }catch{finish(current,'WalletConnect: подключение или подтверждение не выполнено. Повторите попытку.');}
-  finally{finish(current);}
- });
-
- async function sign(wallet){
-  button.disabled=true;external.disabled=true;bybit.disabled=true;choices.replaceChildren();message.textContent='Ожидаем подтверждение в '+wallet.name+'…';
-  try{
-   const result=await connectEthereumOwner({provider:wallet.provider});
-   void refreshOwnership();
-   message.textContent='Владение подтверждено сервером: '+result.address+(result.persisted?'. Кошелёк зарегистрирован.':'. Постоянная регистрация не подтверждена.')+' Финансовые операции не активированы.';
-  }catch(error){
-   message.textContent=error?.code===4001?'Подписание отменено в кошельке.':error?.message==='Switch your wallet to Ethereum Mainnet'?'Переключите кошелёк на Ethereum Mainnet и повторите.':'Подтверждение не выполнено: '+(error?.message||'ошибка сервера')+'.';
-  }finally{button.disabled=false;external.disabled=false;bybit.disabled=false;}
- }
- bybit.addEventListener('click',()=>{
-  if(button.disabled||attempt)return;
-  try{void sign({name:'Bybit Wallet',provider:bybitEthereumProvider(window)});}
-  catch(error){message.textContent=error.message;}
- });
- button.addEventListener('click',async()=>{
-  if(button.disabled)return;button.disabled=true;choices.replaceChildren();message.textContent='Ищем установленные кошельки…';
-  try{
-   const wallets=await discoverEthereumWallets();
-   if(mobileDevice||!wallets.length){
-    const trust=document.createElement('button');trust.type='button';trust.textContent='Trust Wallet — подключить через WalletConnect';
-    trust.addEventListener('click',()=>{if(!button.disabled&&!attempt)external.click();});choices.append(trust);
-   }
-   if(!wallets.length){message.textContent='Выберите Trust Wallet через WalletConnect. Расширение браузера не требуется.';choices.firstElementChild?.focus();return;}
-   message.textContent='Выберите кошелёк, содержащий указанный адрес проекта.';
-   for(const wallet of wallets){
-    const option=document.createElement('button');option.type='button';option.textContent=wallet.name;
-    option.addEventListener('click',()=>{if(!button.disabled)void sign(wallet);});choices.append(option);
-   }
-   choices.firstElementChild?.focus();
-  }catch{message.textContent='Не удалось обнаружить кошельки. Повторите поиск.';}
-  finally{button.disabled=false;}
- });
-}else if(ownerConnect){ownerConnect.hidden=true;}
-
-
+if(ownerConnect && !(location.origin==='https://crypto-project-2026.onrender.com'&&location.pathname==='/account/wallet/'))ownerConnect.hidden=true;

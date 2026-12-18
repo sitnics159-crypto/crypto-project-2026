@@ -35,7 +35,7 @@ test('Keeper TRON flow exposes the selected address and never launches an undocu
  const ui=read('wallet/tron-owner-ui.mjs');
  assert.doesNotMatch(ui,/keeperTronAccountState|requestKeeperTronAccounts|waitKeeperTronCapabilities|discoverTronProvider/);
  assert.doesNotMatch(html,/id="(?:connect-tron|keeper-tron-connect-address)"/);
- assert.match(html,/preview-ui\.mjs\?v=ownership-status-3/);
+ assert.match(html,/preview-ui\.mjs\?v=bybit-recipient-1/);
  assert.match(ui,/location\.origin===TRON_ORIGIN&&location\.pathname==='\/account\/wallet\/'/);
  assert.match(ui,/mobileSignUrl\(pending\)/);
  assert.match(ui,/result\.verified!==true\|\|result\.persisted!==true/);
@@ -77,4 +77,18 @@ test('TRON entry is independent of public preview and Ethereum modules',()=>{
  assert.match(html,/src="\.\/tron-owner-ui\.mjs\?v=1"/);
  assert.doesNotMatch(ui,/from ['"]\.\/(?:preview-ui|ethereum-connect|balance)\.mjs/);
  assert.doesNotMatch(read('wallet/preview-ui.mjs'),/keeper-tron-prepare/);
+});
+
+test('Bybit recipient is displayed separately from earlier Ethereum ownership and no signing is started from the page',()=>{
+ const html=read('wallet/index.html'),ui=read('wallet/preview-ui.mjs'),registry=read('wallet/ethereum-connect.mjs'),server=read('server/neon-account.mjs');
+ const recipient='0x1ce523917948e0e617da385d3c3ba9dd21ceb350';
+ assert.ok(html.includes('id="ethereum-bybit-recipient">'+recipient));
+ assert.ok(registry.includes("ETHEREUM_BYBIT_RECIPIENT='"+recipient+"'"));
+ assert.match(ui,/byId\('address'\)\.value=ETHEREUM_BYBIT_RECIPIENT/);
+ assert.doesNotMatch(html,/id="(?:signature-start|connect-ethereum|bybit-ethereum)"/);
+ assert.doesNotMatch(ui,/startWalletConnect|connectEthereumOwner\(|discoverEthereumWallets\(|link\.trustwallet/);
+ assert.match(registry,/Она не подтверждает новый адрес Bybit/);
+ assert.match(server,/Она не подтверждает текущий адрес Bybit/);
+ assert.match(registry,/OWNER_ADDRESSES=new Set\(\[/);
+ assert.ok(!registry.match(/const OWNER_ADDRESSES[^\n]*/)[0].includes(recipient));
 });

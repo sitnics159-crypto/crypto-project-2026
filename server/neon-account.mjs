@@ -367,7 +367,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           } catch { /* A failed read is not proof of either ownership or its absence. */ }
         }
         const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", confirmed ? '<p>Подключение только для проверки владения. Переводы не выполняются.</p><p id="ton-connect-status" role="status">Владение TON подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.</p>' : '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
-        const rendered = ethereumConfirmed ? String(body).replace(/(<p id="ethereum-owner-status" role="status">)[^<]*(<\/p>)/, '$1Владение Ethereum подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.$2') : body;
+        const rendered = ethereumConfirmed ? String(body).replace(/(<p id="ethereum-owner-status" role="status">)[^<]*(<\/p>)/, '$1В PostgreSQL сохранена прежняя запись Ethereum. Она не подтверждает текущий адрес Bybit. Приём платежей не активирован.$2') : body;
         return new Response(rendered,{headers:asset.headers});
       };
       if (identityOnly) {
