@@ -13,6 +13,7 @@ import { createEthereumSessionChallenge } from '../commercial/ethereum-owner-pro
 
 import { createTronSessionChallenge } from '../commercial/tron-owner-proof.mjs';
 import { createWalletRegistry } from './wallet-registry.mjs';
+import { renderBybitBtcPreview } from './bybit-btc-preview.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 
 const routes = new Map([
@@ -68,7 +69,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -368,7 +369,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         }
         const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", confirmed ? '<p>Подключение только для проверки владения. Переводы не выполняются.</p><p id="ton-connect-status" role="status">Владение TON подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.</p>' : '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
         const rendered = ethereumConfirmed ? String(body).replace(/(<p id="ethereum-owner-status" role="status">)[^<]*(<\/p>)/, '$1Владение Ethereum подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.$2') : body;
-        return new Response(rendered,{headers:asset.headers});
+        return new Response(renderBybitBtcPreview(rendered,{googleEnabled,financeOwnerEmail,user,address:bybitBtcAddress}),{headers:asset.headers});
       };
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
@@ -611,6 +612,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       ethereumChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.ETHEREUM_OWNER_PROOF_ENABLED === 'true' ? createEthereumSessionChallenge({expectedAddresses:['0xb7539a824f45d5cc41b86b3ae32c183fa0de3c59','0x61a53b4908a5651e903ca8dc154bc615e821bcf3']}) : null,
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
+      bybitBtcAddress: isProductionOrigin ? env.FINANCE_BYBIT_BTC_DEPOSIT_ADDRESS : null,
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
