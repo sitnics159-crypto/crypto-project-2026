@@ -23,6 +23,11 @@ function moreTokens(){
 }
 
 const byId=id=>document.getElementById(id);
+// The owner-only server-rendered BTC panel refreshes through the same authenticated GET.
+byId('load-bitcoin')?.addEventListener('click',event=>{
+ event.currentTarget.disabled=true;
+ location.reload();
+});
 const result=byId('result'), explorer=byId('explorer'), status=byId('status');
 function clear(){
  generation++; controller?.abort(); resetTokens(); resetTransfers(); byId('transfers').hidden=true; byId('transfer-filter').value='all';
