@@ -32,7 +32,7 @@ export function createNetworkStartLimits(now = Date.now) {
   };
 }
 
-export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, stripeOneTime, ...options } = {}) {
   // Fixed vocabulary only: never log request URLs, headers, bodies or exception text.
   const report = (network, status, reason) => {
     try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
@@ -79,6 +79,11 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
       }
       outgoing.writeHead(200, {'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*','cache-control':'public, max-age=300'});
       outgoing.end(incoming.method === 'HEAD' ? undefined : body);
+      return;
+    }
+    if (accountPath === '/api/stripe/test/one-time-webhook') {
+      if (typeof stripeOneTime !== 'function') { outgoing.writeHead(404, {'cache-control':'no-store'}).end(); return; }
+      await stripeOneTime(incoming,outgoing);
       return;
     }
     if (accountPath === '/api/stripe/test/checkout-webhook') {
@@ -305,9 +310,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     insightReportView: readFileSync(join(directory, 'insight-report-view.mjs'))
   } : undefined;
   const account = {};
-  let refundHandler, checkoutHandler;
-  let refundPending = true, checkoutPending = true;
-  const server = createSepoliaHttpServer({ account, stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  let refundHandler, checkoutHandler, oneTimeHandler;
+  let refundPending = true, checkoutPending = true, oneTimePending = true;
+  const server = createSepoliaHttpServer({ account, stripeOneTime: (req,res) => oneTimeHandler ? oneTimeHandler(req,res) : res.writeHead(oneTimePending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     import('./commercial-startup.mjs').then(({ startCommercialInfrastructure }) => startCommercialInfrastructure(server)).catch(() => console.warn('Commercial startup unavailable'));
@@ -333,6 +338,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } catch {
     console.warn('Stripe Sandbox checkout receiver disabled: configuration unavailable');
   } finally { checkoutPending = false; }
+  try {
+    const { installStandaloneTestReceiver } = await import('./stripe-one-time-evidence-startup.mjs');
+    oneTimeHandler = await installStandaloneTestReceiver(process.env,server);
+    if(oneTimeHandler) console.log('Stripe isolated one-time evidence receiver ready');
+  } catch { console.warn('Stripe isolated one-time evidence receiver disabled'); }
+  finally { oneTimePending = false; }
   try {
     const { installNeonAccount } = await import('./neon-account.mjs');
     Object.assign(account, await installNeonAccount(process.env, server, {webhookReady:typeof checkoutHandler==='function'}));
