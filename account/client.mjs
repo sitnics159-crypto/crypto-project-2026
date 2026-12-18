@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { createAuthClient } from '@neon/auth';
 import { isEmbeddedMobileAuth, authRetryRequested, accountEntryURL, rememberWalletReturn, resetWalletReturn, takeWalletReturn, verifiedGoogleSession, androidChromeIntent } from './browser-auth.mjs';
 import { manualOrderAvailability } from './manual-order-availability.mjs';
@@ -141,6 +142,7 @@ setInterval(()=>void pollFinance(),15000);
 const manualPanel = document.querySelector('#manual-order-panel');
 const manualStatus = document.querySelector('#manual-order-status');
 function clearProfile() {
+  clearCheckoutQr();
   manualPanel.hidden=true; manualStatus.textContent='';
   clearFinance();
   sessionWallet.hidden = true;
@@ -161,6 +163,35 @@ const recoveryEmail = document.querySelector('#recovery-email');
 const recoveryPassword = document.querySelector('#recovery-password');
 const backToSignIn = document.querySelector('#back-to-signin');
 const checkout = document.querySelector('#test-checkout');
+const checkoutQrButton = document.querySelector('#test-checkout-qr');
+const checkoutQrPanel = document.querySelector('#test-checkout-qr-panel');
+const checkoutQrCanvas = document.querySelector('#test-checkout-qr-canvas');
+const checkoutQrStatus = document.querySelector('#test-checkout-qr-status');
+let preparedCheckoutUrl = null;
+function clearCheckoutQr() {
+  preparedCheckoutUrl = null;
+  checkoutQrButton.hidden = true;
+  checkoutQrPanel.hidden = true;
+  checkoutQrCanvas.hidden = true;
+  checkoutQrCanvas.getContext('2d')?.clearRect(0, 0, checkoutQrCanvas.width, checkoutQrCanvas.height);
+  checkoutQrStatus.textContent = '';
+}
+async function prepareTestCheckout() {
+  if (checkout.hidden) throw new Error('Sandbox checkout unavailable');
+  if (preparedCheckoutUrl) return preparedCheckoutUrl;
+  const response = await fetch('/api/account/test-checkout', {
+    method: 'POST', headers: {'content-type':'application/json'},
+    credentials:'same-origin', cache:'no-store', body:JSON.stringify({plan:'pro'}),
+    signal:AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error();
+  const result = await response.json();
+  const url = new URL(result.url);
+  if (result.mode !== 'test' || url.origin !== 'https://checkout.stripe.com' || url.username || url.password ||
+      !/^\/(?:c\/)?pay\/cs_test_[A-Za-z0-9_]+$/.test(url.pathname)) throw new Error('Invalid sandbox checkout');
+  preparedCheckoutUrl = url.href;
+  return preparedCheckoutUrl;
+}
 const refreshPlan = document.querySelector('#refresh-plan');
 const paymentMode = document.querySelector('#payment-mode');
 const entitlements = document.querySelector('#entitlements');
@@ -289,6 +320,7 @@ async function refresh({autoRetry = true} = {}) {
   refreshPlan.hidden = false;
   if (result.plan === 'free' && result.testCheckout === true) {
     checkout.hidden = false;
+    checkoutQrButton.hidden = false;
     paymentMode.textContent = 'Stripe Sandbox: только тестовая оплата, без реальных списаний.';
   }
   if (result.plan === 'free' && new URLSearchParams(location.search).get('checkout') === 'success') {
@@ -451,15 +483,23 @@ recoveryPassword.addEventListener('submit', event => {
 });
 checkout.addEventListener('click', () => run(async () => {
   if (checkout.hidden) return;
-  const response = await fetch('/api/account/test-checkout', {
-    method: 'POST', headers: {'content-type':'application/json'},
-    credentials:'same-origin', cache:'no-store', body:JSON.stringify({plan:'pro'})
-  });
-  if (!response.ok) throw new Error();
-  const result = await response.json();
-  const url = new URL(result.url);
-  if (result.mode !== 'test' || url.origin !== 'https://checkout.stripe.com' || url.username || url.password) throw new Error();
-  location.assign(url.href);
+  location.assign(await prepareTestCheckout());
+}));
+checkoutQrButton.addEventListener('click', () => run(async () => {
+  if (checkout.hidden || checkoutQrButton.hidden) return;
+  checkoutQrPanel.hidden = false;
+  checkoutQrCanvas.hidden = true;
+  checkoutQrStatus.textContent = 'Подготавливаем QR тестовой оплаты…';
+  try {
+    const url = await prepareTestCheckout();
+    // Render locally: never transmit a temporary Checkout session URL to a QR service.
+    await QRCode.toCanvas(checkoutQrCanvas, url, {width:224,margin:4,errorCorrectionLevel:'M'});
+    checkoutQrCanvas.hidden = false;
+    checkoutQrStatus.textContent = 'Только Stripe Sandbox, без реальных списаний. На телефоне отсканируйте QR либо нажмите кнопку обычной оплаты. Не публикуйте QR-код.';
+  } catch {
+    checkoutQrCanvas.getContext('2d')?.clearRect(0,0,checkoutQrCanvas.width,checkoutQrCanvas.height);
+    checkoutQrStatus.textContent = 'QR недоступен. Попробуйте обычную кнопку тестовой оплаты.';
+  }
 }));
 refreshPlan.addEventListener('click', () => run(refresh));
 window.addEventListener('online', () => {
