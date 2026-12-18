@@ -1,0 +1,24 @@
+name: P0 npm dependency audit
+on:
+  push:
+    branches: ['security/npm-audit-p0']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Detailed dependency audit (no install or fix)
+        shell: bash
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json"
+          status=$?
+          cat "$RUNNER_TEMP/npm-audit.json"
+          echo "npm audit exit code: $status"
+          exit "$status"
