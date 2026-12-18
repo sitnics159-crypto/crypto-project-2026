@@ -3,7 +3,7 @@ const byId=id=>document.getElementById(id);
 // Keeper's TRON-specific provider API is not documented/verified. The public
 // preview must not discover, read, or invoke any injected TRON provider.
 const keeperStatus=byId('tron-owner-status');
-if(keeperStatus){
+if(keeperStatus && !byId('tron-project')?.hidden){
  byId('tron-keeper-address').textContent=TRON_OWNER;
  if(location.origin===TRON_ORIGIN&&location.pathname==='/account/wallet/'){
   const flow=byId('keeper-tron-owner-flow'),prepare=byId('keeper-tron-prepare'),details=byId('keeper-tron-details'),url=byId('keeper-tron-url'),link=byId('keeper-tron-open'),input=byId('keeper-tron-signature'),verify=byId('keeper-tron-verify');

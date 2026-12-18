@@ -46,3 +46,5 @@ ul{padding-inline-start:20px}
 #ton-address,#ton-incoming li{overflow-wrap:anywhere}
 
 .keeper-tron-qr{display:block;max-width:100%;height:auto;background:#fff;margin:0.75rem auto;border-radius:0.5rem;image-rendering:pixelated}
+
+#bitcoin-readonly li{overflow-wrap:anywhere;margin:12px 0}

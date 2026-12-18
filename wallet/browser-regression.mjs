@@ -28,7 +28,10 @@ try {
   Object.defineProperty(window,'tron',{configurable:true,get(){window.__tronCalls.push('provider access');return {request:()=>{throw Error('unexpected request');}};}});
   window.addEventListener('TIP6963:requestProvider',()=>window.__tronCalls.push('provider discovery'));
  });
- await tronStatus.click();
+ assert.equal(await page.locator('#tron-project').isVisible(),false);
+ assert.equal(await page.locator('.wallet-subtitle').textContent(),'ETHEREUM / TON / BITCOIN WALLET');
+ assert.equal(await page.locator('#load-bitcoin').count(),0); // BTC data is owner-only.
+ assert.equal(await tronStatus.isVisible(),false);
  assert.equal(page.url(),initialUrl);
  assert.deepEqual(await page.evaluate(()=>window.__tronCalls),[]);
 

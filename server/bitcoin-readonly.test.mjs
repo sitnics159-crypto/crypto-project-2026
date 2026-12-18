@@ -21,9 +21,17 @@ test('owner sees public address balance, not exchange balance',async()=>{
   const html=await renderBitcoinReadonly('<main></main>',options,mock);
   assert.match(html,/0\.00000800 BTC/);
   assert.match(html,/Не баланс аккаунта Bybit/);
+  assert.match(html,/<button type="button" id="load-bitcoin">Проверить баланс BTC<\/button>/);
+  assert.match(html,/История транзакций Bitcoin/);
+  assert.match(html,/подтверждений: 2/);
 });
 test('upstream failure does not report zero',async()=>{
   const html=await renderBitcoinReadonly('<main></main>',options,async()=>({ok:false}));
   assert.match(html,/временно недоступны/);
   assert.doesNotMatch(html,/0\.00000000/);
+});
+
+test('empty history is explicit',async()=>{
+ const html=await renderBitcoinReadonly('<main></main>',options,async url=>url.endsWith('/txs')?{ok:true,json:async()=>[]}:mock(url));
+ assert.match(html,/Нет транзакций в полученной истории/);
 });

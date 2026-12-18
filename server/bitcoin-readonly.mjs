@@ -34,9 +34,9 @@ export async function renderBitcoinReadonly(html, options, fetcher) {
     const data = await readBitcoinAddress(address, fetcher);
     details = '<p>Подтверждённый баланс адреса: ' + (data.confirmed / 1e8).toFixed(8) + ' BTC</p>' +
       '<p>Неподтверждённое изменение: ' + (data.pending / 1e8).toFixed(8) + ' BTC</p>' +
-      '<ul>' + data.transactions.map(tx => '<li>' + tx.txid + ' — подтверждений: ' + tx.confirmations + '</li>').join('') + '</ul>';
+      '<h3>История транзакций Bitcoin</h3>' + (data.transactions.length ? '<ul>' + data.transactions.map(tx => '<li>' + tx.txid + ' — подтверждений: ' + tx.confirmations + '</li>').join('') + '</ul>' : '<p>Нет транзакций в полученной истории.</p>');
   } catch {
     details = '<p role="status">Данные Bitcoin временно недоступны.</p>';
   }
-  return String(html).replace('</main>', '<section id="bitcoin-readonly"><h2>Bitcoin — публичные данные адреса</h2><p>Не баланс аккаунта Bybit. Источник: Mempool.space. Только чтение, до 25 последних транзакций.</p>' + details + '</section></main>');
+  return String(html).replace('</main>', '<section id="bitcoin-readonly"><h2>Bitcoin — публичные данные адреса</h2><p>Не баланс аккаунта Bybit. Источник: Mempool.space. Только чтение, до 25 последних транзакций.</p><button type="button" id="load-bitcoin">Проверить баланс BTC</button><p>Кнопка обновляет страницу и публичные данные.</p>' + details + '</section></main>');
 }
