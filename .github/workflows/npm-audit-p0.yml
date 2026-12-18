@@ -1,0 +1,33 @@
+name: P0 npm dependency audit
+on:
+  push:
+    branches: ['security/npm-audit-p0']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate candidate lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Candidate lockfile for review
+        run: cat package-lock.json
+      - name: Detailed dependency audit
+        run: |
+          set +e
+          npm audit --json > "$RUNNER_TEMP/npm-audit.json"
+          status=$?
+          cat "$RUNNER_TEMP/npm-audit.json"
+          echo "npm audit exit code: $status"
+          node -e 'const a=require(process.env.RUNNER_TEMP+"/npm-audit.json"); if (!a.metadata || a.metadata.vulnerabilities.high || a.metadata.vulnerabilities.critical) process.exit(1)'
+      - name: Install and build candidate
+        run: npm ci --ignore-scripts && npm run build:account
+      - name: Financial and commercial regression
+        run: node --test commercial/*.test.mjs server/report-finance.test.mjs server/neon-account.test.mjs tests/neon-account-link.test.mjs server/commercial-startup.test.mjs
