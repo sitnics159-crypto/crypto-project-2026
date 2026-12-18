@@ -48,6 +48,8 @@ try{
   await page.goto(origin+'/account');
   await waitStatus('Войдите или создайте аккаунт');
   assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr-panel').isVisible(),false);
   await fill();await page.locator('#signup').click();
   await waitStatus('Для завершения регистрации');
   await page.locator('#send-code').click();await waitStatus('Код отправлен');
@@ -58,6 +60,13 @@ try{
   await waitStatus('Тариф по данным сервера: Free');
   assert.equal(await page.locator('#entitlements').isVisible(),true);
   assert.equal(await page.locator('#feature-pdf').innerText(),'Не предусмотрено тарифом');
+  await page.locator('#test-checkout-qr').click();
+  await page.locator('#test-checkout-qr-canvas').waitFor();
+  assert.equal(checkoutCalls,1);
+  assert.equal(await page.locator('#test-checkout-qr-canvas').evaluate(canvas=>{const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;return pixels.some((v,i)=>i%4===0&&v===0);}),true);
+  await page.locator('#test-checkout-qr').click();
+  await page.locator('#test-checkout-qr-canvas').waitFor();
+  assert.equal(checkoutCalls,1);
   await page.locator('#test-checkout').click();
   await page.waitForURL('https://checkout.stripe.com/**');
   assert.equal(checkoutCalls,1);
@@ -68,6 +77,8 @@ try{
   subscription={plan:'pro',status:'active',startsAtMs:Date.now()-1000,endsAtMs:Date.now()+60000};
   await page.locator('#refresh-plan').click();await waitStatus('Professional');
   assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr-panel').isVisible(),false);
   assert.equal(await page.locator('#feature-pdf').innerText(),'Предусмотрено тарифом');
   assert.equal(await page.locator('#feature-corporate').innerText(),'Не предусмотрено тарифом');
   const unavailable=route=>route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'});
@@ -86,6 +97,8 @@ try{
   await waitStatus('Подписка временно недоступна');
   assert.equal(await page.locator('#entitlements').isVisible(),false);
   assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr-panel').isVisible(),false);
   assert.equal(await page.locator('#refresh-plan').isVisible(),true);
   await page.unroute('**/api/account/subscription',unavailable);
   // The bounded automatic read retry restores the confirmed plan without reload.
@@ -100,6 +113,8 @@ try{
   await page.evaluate(()=>window.dispatchEvent(new Event('online')));
   await waitStatus('Professional');
   assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr-panel').isVisible(),false);
   assert.equal(checkoutCalls,1);
   await page.reload();await waitStatus('Professional');
   subscription={...subscription,endsAtMs:Date.now()-1};
@@ -109,6 +124,8 @@ try{
   assert.equal(await page.locator('#entitlements').isVisible(),false);
   assert.equal(await page.locator('#feature-pdf').textContent(),'');
   assert.equal(await page.locator('#test-checkout').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr').isVisible(),false);
+  assert.equal(await page.locator('#test-checkout-qr-panel').isVisible(),false);
   assert.equal(await page.locator('#refresh-plan').isVisible(),false);
   assert.deepEqual(errors,[]);
   await page.close();
