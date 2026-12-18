@@ -15,6 +15,7 @@ import { createTronSessionChallenge } from '../commercial/tron-owner-proof.mjs';
 import { createWalletRegistry } from './wallet-registry.mjs';
 import { renderBitcoinReadonly } from './bitcoin-readonly.mjs';
 import { renderBybitBtcPreview } from './bybit-btc-preview.mjs';
+import { renderBybitAccountReadonly } from './bybit-account-readonly.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 
 const routes = new Map([
@@ -70,7 +71,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {} }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -372,7 +373,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         const rendered = ethereumConfirmed ? String(body).replace(/(<p id="ethereum-owner-status" role="status">)[^<]*(<\/p>)/, '$1Владение Ethereum подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.$2') : body;
         const btcOptions = {googleEnabled,financeOwnerEmail,user,address:bybitBtcAddress};
         const preview = renderBybitBtcPreview(rendered,btcOptions);
-        return new Response(await renderBitcoinReadonly(preview,btcOptions),{headers:asset.headers});
+        const [publicWallet, exchangeWallet] = await Promise.all([
+          renderBitcoinReadonly(preview,btcOptions),
+          renderBybitAccountReadonly('<main></main>',btcOptions,bybitAccountReadonly)
+        ]);
+        return new Response(String(publicWallet).replace('</main>',exchangeWallet.slice(6,-7)+'</main>'),{headers:asset.headers});
       };
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
@@ -616,6 +621,10 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       financeOwnerEmail: origin.origin === 'https://crypto-project-2026.onrender.com' ? (env.FINANCE_OWNER_EMAIL || '').trim().toLowerCase() : '',
       manualPaynet: origin.origin === 'https://crypto-project-2026.onrender.com' ? parseManualPaynet(env.FINANCE_PAYNET_MANUAL_DETAILS) : null,
       bybitBtcAddress: isProductionOrigin ? env.FINANCE_BYBIT_BTC_DEPOSIT_ADDRESS : null,
+      bybitAccountReadonly: isProductionOrigin ? {
+        enabled:env.FINANCE_BYBIT_READONLY_ENABLED==='true',
+        apiKey:env.FINANCE_BYBIT_READONLY_API_KEY,apiSecret:env.FINANCE_BYBIT_READONLY_API_SECRET
+      } : {},
       proxy: (request, path) => handleAuthProxyRequest({
         request, path, baseUrl: auth.href, cookieSecret, sameSite: 'lax'
       }),
