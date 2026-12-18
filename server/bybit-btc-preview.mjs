@@ -26,7 +26,7 @@ export function renderBybitBtcPreview(html, { googleEnabled, financeOwnerEmail, 
       '<p role="status">Реквизиты не настроены или не прошли проверку формата.</p>') +
     '<p>Только предварительная проверка реквизитов. Адрес биржевой: контроль приватного ключа не подтверждён. ' +
     'Приём платежей через проект не активирован. Не используйте реквизиты для оплаты до повторной проверки в Bybit и подтверждения зачисления.</p>' +
-    '<p>Баланс аккаунта Bybit и финансовый реестр не подключены. Переводы недоступны.</p></section>';
+    '<p>Баланс аккаунта Bybit проверяется отдельно при наличии read-only API. Финансовый реестр не подключён. Переводы недоступны.</p></section>';
   // Render only in the authenticated document, never in publicly served source.
   return String(html).replace('</main>', section + '</main>');
 }
