@@ -16,6 +16,7 @@ import { createWalletRegistry } from './wallet-registry.mjs';
 import { renderBitcoinReadonly } from './bitcoin-readonly.mjs';
 import { renderBybitBtcPreview } from './bybit-btc-preview.mjs';
 import { renderBybitAccountReadonly } from './bybit-account-readonly.mjs';
+import { installUsdWalletConnection } from './usd-wallet-connection.mjs';
 import { createUsdWalletReader } from './usd-wallet-reader.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 
@@ -72,7 +73,7 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {} }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {} }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -384,8 +385,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             typeof user.email === 'string' && user.email.toLowerCase() === financeOwnerEmail) {
           let status = 'Подтверждённый баланс недоступен.';
           try {
-            const usd = await createUsdWalletReader(null)(user.id);
-            if (usd.status === 'unverified') status = 'Баланс USD не подтверждён.';
+            const usd = await createUsdWalletReader(usdWalletDb)(user.id);
+            if (usd.status === 'unverified') status = usdWalletDb ? 'Подключение USD проверено. Баланс USD не подтверждён.' : 'Подключение USD недоступно. Баланс USD не подтверждён.';
           } catch { /* Never display an invented zero balance. */ }
           usdPreview = '<section aria-label="Fiat USD"><h2>Fiat USD</h2><p role="status">'+status+'</p><p>Приём и перевод средств не активированы. Тестовые средства не учитываются.</p></section>';
         }
@@ -517,6 +518,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
      loadReportFinance=createReportFinanceReader(financeDb);
    }catch{console.warn('Finance ledger reader unavailable');}
   }
+  const usdWalletDb = isProductionOrigin ? await installUsdWalletConnection({Pool,server,connectionString:env.USD_WALLET_DATABASE_URL}) : null;
   let bindIdentity;
   let productionBind;
   let startTestCheckout;
@@ -624,7 +626,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     origin: origin.origin,
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
-      googleEnabled, identityOnly, loadFinance, loadReportFinance,
+      googleEnabled, identityOnly, loadFinance, loadReportFinance, usdWalletDb,
       requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
