@@ -16,6 +16,7 @@ import { createWalletRegistry } from './wallet-registry.mjs';
 import { renderBitcoinReadonly } from './bitcoin-readonly.mjs';
 import { renderBybitBtcPreview } from './bybit-btc-preview.mjs';
 import { renderBybitAccountReadonly } from './bybit-account-readonly.mjs';
+import { createUsdWalletReader } from './usd-wallet-reader.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 
 const routes = new Map([
@@ -377,7 +378,18 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           renderBitcoinReadonly(preview,btcOptions),
           renderBybitAccountReadonly('<main></main>',btcOptions,bybitAccountReadonly)
         ]);
-        return new Response(String(publicWallet).replace('</main>',exchangeWallet.slice(6,-7)+'</main>'),{headers:asset.headers});
+        // Owner-only preview: live evidence remains disabled until independently verified.
+        let usdPreview = '';
+        if (googleEnabled && financeOwnerEmail && user.banned !== true &&
+            typeof user.email === 'string' && user.email.toLowerCase() === financeOwnerEmail) {
+          let status = 'Подтверждённый баланс недоступен.';
+          try {
+            const usd = await createUsdWalletReader(null)(user.id);
+            if (usd.status === 'unverified') status = 'Баланс USD не подтверждён.';
+          } catch { /* Never display an invented zero balance. */ }
+          usdPreview = '<section aria-label="Fiat USD"><h2>Fiat USD</h2><p role="status">'+status+'</p><p>Приём и перевод средств не активированы. Тестовые средства не учитываются.</p></section>';
+        }
+        return new Response(String(publicWallet).replace('</main>',exchangeWallet.slice(6,-7)+usdPreview+'</main>'),{headers:asset.headers});
       };
       if (identityOnly) {
         // Session-only mode must never read, bind or mutate commercial identities.
