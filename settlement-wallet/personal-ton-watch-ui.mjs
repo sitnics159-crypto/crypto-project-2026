@@ -77,7 +77,14 @@ if(typeof document!=='undefined'){
     if(ui.connector.wallet){ui.connector.unPauseConnection();await ui.connector.disconnect();}
     if(attempt!==a)return;
     stage='расширение Tonkeeper';
-    const key=['tonkeeper','tonkeeperPro'].find(k=>typeof window[k]?.tonconnect?.connect==='function');
+    report('Ищем расширение Tonkeeper в Chrome…');
+    let key;
+    for(let i=0;i<30&&!key;i++){
+     if(attempt!==a)return;
+     key=['tonkeeper','tonkeeperPro'].find(k=>typeof window[k]?.tonconnect?.connect==='function');
+     if(!key)await wait(100);
+    }
+    if(attempt!==a)return;
     if(!key){finish(a,'Расширение Tonkeeper не обнаружено в Chrome. Откройте кошелёк в Chrome с активным расширением Tonkeeper.');return;}
     stage='серверный запрос TON Proof';
     const challenge=await post('challenge',{});
@@ -87,7 +94,9 @@ if(typeof document!=='undefined'){
     stage='подключение Tonkeeper';
     a.unsubscribe=ui.connector.onStatusChange(wallet=>{if(attempt===a&&wallet)void verify(wallet);},()=>finish(a,'Tonkeeper отменил или не завершил подключение. Повторите попытку.'));
     report('Подтвердите только TON Proof в расширении Tonkeeper на компьютере.');
-    ui.connector.unPauseConnection();ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    ui.connector.unPauseConnection();
+    await ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    if(attempt===a&&!a.verifying)report('Запрос передан расширению Tonkeeper. Ожидаем подтверждение TON Proof.');
    }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Этап: '+stage+'. Повторите попытку.');}
   });
  }
