@@ -694,3 +694,16 @@ test('standalone watch uses old TonAPI parser for TON and USDT, no zero on failu
  const missing=await readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_TON:address},{fetcher:async()=>new Response('',{status:404})})();
  assert.ok(missing.every(x=>x.amount===null&&x.status==='unavailable'));
 });
+
+test('only two matching provider observations can report absence of a USDT wallet',async()=>{
+ const raw='0:'+'ab'.repeat(32);const bytes=Buffer.alloc(36);bytes[0]=0x51;Buffer.from(raw.slice(2),'hex').copy(bytes,2);
+ let crc=0;for(const b of bytes.subarray(0,34)){crc^=b<<8;for(let i=0;i<8;i++)crc=((crc&0x8000)?((crc<<1)^0x1021):(crc<<1))&0xffff;}bytes.writeUInt16BE(crc,34);
+ const address=bytes.toString('base64url');
+ const read=async(confirmed=true)=>readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_TON:address},{fetcher:async url=>{
+  if(url.includes('toncenter.com/api/v3/jetton/wallets?'))return Response.json({jetton_wallets:[]});
+  if(url.includes('tonapi.io/')&&url.includes('/jettons/'))return Response.json({error:confirmed?'account '+raw+' has no jetton wallet '+personalWatchUsdtMaster:'provider unavailable'},{status:404});
+  return new Response('',{status:503});
+ }})();
+ const ok=(await read()).find(x=>x.asset==='USDT');assert.equal(ok.status,'public_no_token_wallet');assert.equal(ok.amount,'0');assert.equal(ok.contributesToBalance,false);
+ const unknown=(await read(false)).find(x=>x.asset==='USDT');assert.equal(unknown.status,'unavailable');assert.equal(unknown.amount,null);
+});
