@@ -1,4 +1,6 @@
-# Settlement Wallet — isolated scope
+# Crypto Projects 2027 — isolated personal wallet
+
+Crypto Projects 2027 is the separate personal wallet interface hosted on the existing Crypto Project 2026 infrastructure. The original platform and wallet retain their names and scope.
 
 An independent, owner-only personal wallet module with optional separately reconciled settlement records. Personal balances and commercial revenue are distinct. This draft contains unconfigured, read-only metadata and a non-crediting external receipt review model and does not change the existing wallet, application routes, production deployment or database.
 
