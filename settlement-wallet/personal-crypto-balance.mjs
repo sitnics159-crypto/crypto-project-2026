@@ -11,7 +11,7 @@ export async function readPersonalCryptoBalance(proof,{fetcher=fetch}={}){
  return readPersonalPublicBalance(proof.asset,proof.rail,proof.address,{fetcher});
 }
 // Read-only observation; does not establish ownership or available funds.
-export async function readPersonalPublicBalance(asset,rail,address,{fetcher=fetch}={}){
+export async function readPersonalPublicBalance(asset,rail,address,{fetcher=fetch,watchAbsentJetton=false}={}){
  const assets=asset==='ETH'?['ETH']:['TON','USDT'];
  const missing=()=>assets.map(unavailable);
  if(asset==='ETH'){
@@ -34,6 +34,7 @@ export async function readPersonalPublicBalance(asset,rail,address,{fetcher=fetc
    const r=await fetcher(url,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return unavailable(asset);
    const body=await readBoundedJson(r,128*1024);
    const rows=native?body?.accounts:body?.jetton_wallets;
+   if(!native&&watchAbsentJetton&&Array.isArray(rows)&&rows.length===0)return {...unavailable(asset),status:'empty_jetton_index'};
    if(!Array.isArray(rows)||rows.length!==1)return unavailable(asset);
    const row=rows[0];
    if(native?(row.address?.toLowerCase()!==a.identity||!['active','uninit','nonexist','frozen'].includes(row.status)):(row.owner?.toLowerCase()!==a.identity||row.jetton?.toLowerCase()!==USDT_MASTER))return unavailable(asset);
