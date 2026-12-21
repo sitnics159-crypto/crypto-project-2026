@@ -33,6 +33,23 @@ async function watchEth(address,fetcher){
   return [observation('ETH',BigInt(s.slice(0,-18)).toString()+(fraction?'.'+fraction:''),'Ethereum RPC (PublicNode)')];
  }catch{return primary;}
 }
+// A getter computes the expected contract; no deploy or transaction is sent.
+// The returned address is an informational contract identifier, never a payment address.
+export async function inspectUsdtJettonContract(owner,fetcher=fetch){
+ try{
+  const getter='https://tonapi.io/v2/blockchain/accounts/'+encodeURIComponent(USDT_MASTER)+'/methods/get_wallet_address?'+new URLSearchParams({args:owner});
+  const read=async url=>{const r=await fetcher(url,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('upstream');return readBoundedJson(r,128*1024);};
+  const result=await read(getter);
+  const wallet=result?.decoded?.jetton_wallet_address??result?.decoded?.jettonWalletAddress;
+  if(result?.success!==true||result.exit_code!==0||typeof wallet!=='string'||!/^0:[a-f0-9]{64}$/.test(wallet)||wallet===owner||wallet===USDT_MASTER||/^0:0{64}$/.test(wallet))throw Error('invalid_getter');
+  let state='unavailable';
+  try{
+   const data=await read('https://toncenter.com/api/v3/accountStates?'+new URLSearchParams({address:wallet,include_boc:'false'}));
+   if(Array.isArray(data?.accounts)&&data.accounts.length===1&&data.accounts[0].address?.toLowerCase()===wallet&&['active','uninit','nonexist','frozen'].includes(data.accounts[0].status))state=data.accounts[0].status;
+  }catch{}
+  return {address:wallet,state};
+ }catch{return null;}
+}
 async function watchTon(address,fetcher){
  const a=normalizePublicRecipient('TON','ton-mainnet',address);
  if(!a)return [unavailable('TON'),unavailable('USDT')];
@@ -48,7 +65,7 @@ async function watchTon(address,fetcher){
    if(!r.ok){
     if(item.asset==='USDT'&&item.status==='empty_jetton_index'&&[400,404].includes(r.status)){
      const error=await readBoundedJson(r,4096);
-     if(error?.error===`account ${a.identity} has no jetton wallet ${USDT_MASTER}`){usdtDiagnostic('TonAPI','no_wallet_confirmed');return {...observation('USDT','0','TON Center + TonAPI'),status:'public_no_token_wallet'};}
+     if(error?.error===`account ${a.identity} has no jetton wallet ${USDT_MASTER}`){usdtDiagnostic('TonAPI','no_wallet_confirmed');const jettonContract=await inspectUsdtJettonContract(a.identity,fetcher);if(jettonContract&&['active','frozen'].includes(jettonContract.state))return {...missing,jettonContract};return {...observation('USDT','0','TON Center + TonAPI'),status:'public_no_token_wallet',...(jettonContract?{jettonContract}:{})};}
     }
     if(item.asset==='USDT')usdtDiagnostic('TonAPI','http_'+r.status);
     return missing;
