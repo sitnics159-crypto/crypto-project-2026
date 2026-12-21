@@ -620,8 +620,11 @@ test('personal wallet preview reuses owner session and never reads the original 
 test('personal wallet HTML is protected by existing owner authentication',async()=>{
  const origin='https://account.example';let user={id:'subject-owner',email:'owner@example.com',emailVerified:true};let active=true;
  const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
- const request=()=>handler(new Request(origin+'/account/wallet/personal/',{headers:{origin}}));
+ const request=(query='')=>handler(new Request(origin+'/account/wallet/personal/'+query,{headers:{origin}}));
+ assert.equal((await request('?utm_source=chatgpt.com')).status,200);
+ for(const query of ['?x=1','?utm_source=a&utm_source=b','?utm_source=%3Cscript%3E','?utm_source=a&x=1']) assert.equal((await request(query)).status,404);
+ assert.equal((await handler(new Request(origin+'/api/account/wallet/personal-preview?utm_source=chatgpt.com',{headers:{origin}}))).status,404);
  const ok=await request();assert.equal(ok.status,200);assert.match(ok.headers.get('content-type'),/text\/html/);assert.equal(ok.headers.get('cache-control'),'no-store');assert.match(ok.headers.get('content-security-policy'),/frame-ancestors 'none'/);const body=await ok.text();assert.match(body,/Личный кошелёк/);assert.match(body,/Не подключено/);assert.match(body,/Bybit/);assert.doesNotMatch(body,/<script|owner@example\.com/);
  user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
- active=false;assert.equal((await request()).status,303);
+ active=false;assert.equal((await request()).status,303);assert.equal((await request('?utm_source=chatgpt.com')).status,303);
 });
