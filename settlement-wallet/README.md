@@ -1,6 +1,6 @@
 # Settlement Wallet — isolated scope
 
-An independent, non-custodial settlement wallet module. This draft contains unconfigured, read-only metadata and a non-crediting external receipt review model and does not change the existing wallet, application routes, production deployment or database.
+An independent, owner-only personal wallet module with optional separately reconciled settlement records. Personal balances and commercial revenue are distinct. This draft contains unconfigured, read-only metadata and a non-crediting external receipt review model and does not change the existing wallet, application routes, production deployment or database.
 
 | Asset | Rail | Initial state |
 | --- | --- | --- |
@@ -23,5 +23,9 @@ No native TON balance, CHF, USDC, TRON or other asset is in scope.
 ## Optional external fiat receipt reconciliation
 
 PayPal, Paynet and bank cards are reserve channels, not connected accounts or wallet assets. Only USD and MDL are eligible as fiat receipt claims. The review-only model accepts the currency, amount in minor units and an opaque internal evidence UUID; no PAN, CVV, password, account ID, provider credential, screenshot or free text. The evidence UUID must later point to independently verified evidence held privately, not in this public repository. A review candidate is never a balance, deposit, confirmed payment or revenue. No automatic credit or conversion is available. Duplicate references are idempotent in the in-memory model, and conflicting amounts are rejected. Production persistence, authorization, durable uniqueness (including one provider receipt linked to one internal reference), verified bank/provider settlement evidence and separate commercial classification are mandatory before any accounting implementation. Personal transfers must not be automatically treated as sale revenue. Verify account and commercial eligibility/limits with each provider before allowing a payment; do not disguise commercial payments as personal ones.
+
+## Private address candidate validation
+
+The standalone server-side helper validates EIP-55 ETH addresses, TON Mainnet user-friendly checksums for the USDT recipient, and legacy P2PKH Bitcoin Mainnet addresses (other BTC formats are not supported by this draft). It rejects secret fields and unsupported chains, distinguishes exchange custody from self-controlled addresses, and compares canonical existing recipient identities when a private registry is supplied. A missing or unsupported registry comparison is unknown, never proof of independence. Source labels and a valid checksum are not owner or network proof. All candidates remain unverified, do not contribute to balances, and cannot enable payments. No actual user addresses or keys are committed. The authenticated owner-only interface, private configuration, durable storage, and asset-specific ownership and network checks remain pending.
 
 Local deterministic tests: `node --test settlement-wallet/*.test.mjs`. No external network, dependencies or funds required.
