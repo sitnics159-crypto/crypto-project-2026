@@ -24,11 +24,12 @@ export function renderPersonalWalletPage(rawSnapshots = null, proofEnabled = fal
  const assets=view.assets.map(item=>{
    const [name,rail]=labels[item.asset];
    const observed=Array.isArray(watch)?watch.find(v=>v?.asset===item.asset):null;
-   const validAmount=observed?.status==='public_indexed'&&typeof observed.amount==='string'&&/^[0-9]{1,78}(?:\.[0-9]{1,18})?$/.test(observed.amount);
+   const noToken=item.asset==='USDT'&&observed?.status==='public_no_token_wallet'&&observed.amount==='0';
+   const validAmount=(observed?.status==='public_indexed'||noToken)&&typeof observed.amount==='string'&&/^[0-9]{1,78}(?:\.[0-9]{1,18})?$/.test(observed.amount);
    const amount=validAmount?observed.amount:'—';
    const timestamp=validAmount&&typeof observed.observedAt==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(observed.observedAt)?'<span>'+observed.observedAt+'</span>':'';
-   const source=validAmount&&['Blockscout Ethereum','Ethereum RPC (PublicNode)','TON Center','TonAPI','mempool.space confirmed UTXO'].includes(observed.source)?'<span>'+observed.source+'</span>':'';
-   const state=validAmount?(item.asset==='BTC'?'Адрес Bybit · не баланс аккаунта':'Публичный адрес · владение не подтверждено'):observed?'Источник недоступен / адрес не подтверждён':item.asset==='USD'?'Баланс не подтверждён':'Не подключено';
+   const source=validAmount&&['Blockscout Ethereum','Ethereum RPC (PublicNode)','TON Center','TonAPI','mempool.space confirmed UTXO','TON Center + TonAPI'].includes(observed.source)?'<span>'+observed.source+'</span>':'';
+   const state=noToken?'USDT jetton-кошелёк не найден':validAmount?(item.asset==='BTC'?'Адрес Bybit · не баланс аккаунта':'Публичный адрес · владение не подтверждено'):observed?'Источник недоступен / адрес не подтверждён':item.asset==='USD'?'Баланс не подтверждён':'Не подключено';
    return '<article class="asset"><div class="symbol">'+item.asset+'</div><div><h2>'+name+'</h2><p>'+rail+'</p></div><div class="amount"><strong id="personal-amount-'+item.asset+'">'+amount+'</strong><span id="personal-state-'+item.asset+'">'+state+'</span>'+source+timestamp+'</div></article>';
  }).join('');
  return `<!doctype html><html lang="ru"${wcEnabled?' data-walletconnect-project-id="'+walletConnectProjectId+'"':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>CryptoS Wallet2027</title><style>
