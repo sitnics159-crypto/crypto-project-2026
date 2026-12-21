@@ -56,7 +56,7 @@ export async function connectPersonalEthereum({provider,address,signal,post=post
  active();onPhase('verify');
  const result=await post('verify',{asset:'ETH',proof:{address:selected,signature}},{signal});
  active();
- if(result.ownershipVerified!==true||result.financialActivation!==false||result.persisted!==false||result.asset!=='ETH'||result.address!==address)throw Error('proof_failed');
+ if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.asset!=='ETH'||result.address!==address)throw Error('proof_failed');
  return result;
 }
 function tonBridge(){for(const name of ['tonkeeper','tonkeeperPro']){const b=window[name]?.tonconnect;if(b&&typeof b.connect==='function')return b;}return null;}
@@ -75,7 +75,7 @@ if(typeof document!=='undefined')for(const asset of ['ETH','TON']){
      get('personal-amount-'+a).textContent=b.amount;get('personal-state-'+a).textContent='Публичный баланс · '+(isEth?'Blockscout':'TON Center');
    }else get('personal-state-'+a).textContent='Баланс недоступен';
   }
-  report('Владение подтверждено для текущей проверки. Не сохранено в реестре, переводы отключены.');
+  report(result.persisted===true?'Владение подтверждено и сохранено. Переводы отключены.':'Владение подтверждено для текущей проверки. Не сохранено в реестре, переводы отключены.');
  }
  input.addEventListener('input',()=>{clear();report('Подтвердите новый адрес.');});
  button.addEventListener('click',async()=>{
@@ -96,7 +96,7 @@ if(typeof document!=='undefined')for(const asset of ['ETH','TON']){
    const a=items.find(i=>i.name==='ton_addr'),p=items.find(i=>i.name==='ton_proof');
    if(a?.network!=='-239'||p?.proof?.payload!==challenge.payload)throw Error('proof_failed');
    phase='verify';const result=await postPersonalProof('verify',{asset,proof:{address:a.address,network:a.network,proof:p.proof}});
-   if(result.ownershipVerified!==true||result.financialActivation!==false||result.persisted!==false||result.asset!==asset||result.address!==address)throw Error('proof_failed');
+   if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.asset!==asset||result.address!==address)throw Error('proof_failed');
    present(result);
   }catch(e){report(proofFailureMessage(e,phase));}
   finally{lock(false);}
@@ -130,3 +130,17 @@ if(typeof document!=='undefined')for(const asset of ['ETH','TON']){
   });
  }
 }
+
+export async function restorePersonalAddresses({fetcher=fetch,lookup=get}={}){
+ const response=await fetcher('/api/account/wallet/personal-preview',{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
+ if(!response.ok)throw Error('restore_unavailable');
+ const data=await response.json();
+ for(const row of data.savedWallet?.addresses??[]){
+  if(!['ETH','TON'].includes(row.asset)||typeof row.address!=='string')continue;
+  const input=lookup('personal-proof-address-'+row.asset),status=lookup('personal-proof-status-'+row.asset);
+  if(!input||!status||input.value||input.disabled)continue;
+  input.value=row.address;
+  status.textContent=row.verified_at?'Владение подтверждено и сохранено. Переводы отключены.':'Адрес сохранён. Владение не подтверждено.';
+ }
+}
+if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
