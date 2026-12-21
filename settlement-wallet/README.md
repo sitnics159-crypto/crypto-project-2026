@@ -1,6 +1,6 @@
 # Settlement Wallet — isolated scope
 
-An independent, non-custodial settlement wallet module. This draft contains only unconfigured, read-only metadata and does not change the existing wallet, application routes, production deployment or database.
+An independent, non-custodial settlement wallet module. This draft contains unconfigured, read-only metadata and a non-crediting external receipt review model and does not change the existing wallet, application routes, production deployment or database.
 
 | Asset | Rail | Initial state |
 | --- | --- | --- |
@@ -20,4 +20,8 @@ No native TON balance, CHF, USDC, TRON or other asset is in scope.
 5. Only show a real balance or recipient after verification, otherwise display unavailable/not configured. Never infer zero balance from absence of evidence.
 6. No actual transfers, real payment activation, production migrations, additional costs, or payment instructions until independently approved and verified. No confidential addresses or credentials belong in this repository.
 
-Local deterministic tests: `node --test settlement-wallet/preview.test.mjs`. No external network, dependencies or funds required.
+## Optional external fiat receipt reconciliation
+
+PayPal, Paynet and bank cards are reserve channels, not connected accounts or wallet assets. Only USD and MDL are eligible as fiat receipt claims. The review-only model accepts the currency, amount in minor units and an opaque internal evidence UUID; no PAN, CVV, password, account ID, provider credential, screenshot or free text. The evidence UUID must later point to independently verified evidence held privately, not in this public repository. A review candidate is never a balance, deposit, confirmed payment or revenue. No automatic credit or conversion is available. Duplicate references are idempotent in the in-memory model, and conflicting amounts are rejected. Production persistence, authorization, durable uniqueness (including one provider receipt linked to one internal reference), verified bank/provider settlement evidence and separate commercial classification are mandatory before any accounting implementation. Personal transfers must not be automatically treated as sale revenue. Verify account and commercial eligibility/limits with each provider before allowing a payment; do not disguise commercial payments as personal ones.
+
+Local deterministic tests: `node --test settlement-wallet/*.test.mjs`. No external network, dependencies or funds required.
