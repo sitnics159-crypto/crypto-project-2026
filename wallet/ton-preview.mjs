@@ -13,8 +13,8 @@ function atomicString(value){
  if(Number.isSafeInteger(value)&&value>=0)return String(value);
  throw Error('Invalid atomic amount');
 }
-export function parseTonAccount(a){
- if(a?.address?.toLowerCase()!==TON_OWNER||!['active','uninit','nonexist','frozen'].includes(a.status))throw Error('Invalid account');
+export function parseTonAccount(a,owner=TON_OWNER){
+ if(a?.address?.toLowerCase()!==owner||!['active','uninit','nonexist','frozen'].includes(a.status))throw Error('Invalid account');
  return formatAtomic(atomicString(a.balance),9);
 }
 export function parseToken(data){
