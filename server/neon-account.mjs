@@ -363,7 +363,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         const result=await personalAddressProofs.verify(data.session.id,input.asset,input.proof,existing);
         if(!result.ownershipVerified)return json(403,result);
         let balances;try{balances=await personalBalanceReader(result);}catch{balances=[];}
-        return json(200,{...result,publicBalances:balances});
+        const {challengeDigest,...publicResult}=result;
+        if(personalWalletStore){
+          try { await personalWalletStore.saveVerifiedProof(user.id,{asset:result.asset,address:result.address,challengeDigest}); }
+          catch { return json(503,{error:'personal_wallet_store_unavailable',persisted:false}); }
+        }
+        return json(200,{...publicResult,persisted:!!personalWalletStore,publicBalances:balances});
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
