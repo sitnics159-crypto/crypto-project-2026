@@ -16,7 +16,7 @@ export function getSettlementAsset(asset,rail) {
 
 // An unconfigured wallet must never look funded or publish an unverified
 // recipient. A separate verified integration will supply actual balances.
-export function createSettlementPreview(rawSnapshots = null) {
+export function createSettlementPreview(rawSnapshots = null, {hideTon = false} = {}) {
   return {
     walletId:SETTLEMENT_WALLET_ID,
     mode:'unconfigured',
@@ -30,7 +30,7 @@ export function createSettlementPreview(rawSnapshots = null) {
       address:null,balanceAtomic:null,contributesToBalance:false,
       contributesToRevenue:false,paymentsEnabled:false
     }],
-    assets:assets.map(item=>({
+    assets:assets.filter(item=>!hideTon||item.asset!=='TON').map(item=>({
       ...item,
       connectionStatus:'not_configured',
       balanceAtomic:null,
