@@ -2,19 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createSettlementPreview,getSettlementAsset,SETTLEMENT_WALLET_ID} from './preview.mjs';
 
-test('only USD fiat, USDT on TON and native ETH on Ethereum are in scope',()=>{
+test('only USD fiat, USDT on TON, native ETH and native BTC are in scope',()=>{
   const preview=createSettlementPreview();
   assert.deepEqual(preview.assets.map(({asset,rail})=>[asset,rail]),[
-    ['USD','fiat-usd'],['USDT','ton-mainnet'],['ETH','ethereum-mainnet']
+    ['USD','fiat-usd'],['USDT','ton-mainnet'],['ETH','ethereum-mainnet'],['BTC','bitcoin-mainnet']
   ]);
   assert.equal(preview.walletId,SETTLEMENT_WALLET_ID);
   assert.equal(getSettlementAsset('USD','fiat-usd').kind,'fiat');
   assert.equal(getSettlementAsset('USDT','ton-mainnet').kind,'token');
   assert.equal(getSettlementAsset('ETH','ethereum-mainnet').kind,'native');
+  assert.equal(getSettlementAsset('BTC','bitcoin-mainnet').kind,'native');
 });
 test('other currencies, networks and asset/rail combinations fail closed',()=>{
   for(const [asset,rail] of [
-    ['CHF','fiat-chf'],['BTC','bitcoin-mainnet'],['TON','ton-mainnet'],
+    ['CHF','fiat-chf'],['BTC','bitcoin-testnet'],['BTC','ethereum-mainnet'],['TON','ton-mainnet'],
     ['USDC','ethereum-mainnet'],['USDT','tron-mainnet'],['USDT','ethereum-mainnet'],
     ['USD','ethereum-mainnet'],['ETH','sepolia']
   ])assert.equal(getSettlementAsset(asset,rail),null);
