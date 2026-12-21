@@ -41,7 +41,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
       finally { client.release(); }
     }});
   }
-  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,financeOwnerEmail:email,
+  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,financeOwnerEmail:email,
     personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
