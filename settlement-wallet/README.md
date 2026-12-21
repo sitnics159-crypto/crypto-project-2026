@@ -2,21 +2,22 @@
 
 CryptoS Wallet2027 is the separate personal wallet interface hosted on the existing Crypto Project 2026 infrastructure. The original platform and wallet retain their names and scope.
 
-An independent, owner-only personal wallet module with optional separately reconciled settlement records. Personal balances and commercial revenue are distinct. This draft contains unconfigured, read-only metadata and a non-crediting external receipt review model and does not change the existing wallet, application routes, production deployment or database.
+An independent, owner-only personal wallet module with optional separately reconciled settlement records. Personal balances and commercial revenue are distinct. The personal interface and its owner-only proof routes are separate from the original wallet and its database records; public indexed balances and fiat snapshots are never credited to either ledger.
 
 | Asset | Rail | Initial state |
 | --- | --- | --- |
 | USD | Fiat USD (not a stablecoin) | Provider and separate settlement account not configured |
-| USDT | TON Mainnet token (network choice must be confirmed before activation) | New recipient and token identity not verified |
-| ETH | Ethereum Mainnet native asset | New recipient not verified |
+| TON | TON Mainnet native asset (Tonkeeper) | New owner address; read-only after proof |
+| USDT | TON Mainnet token | Same TON owner address; read-only after proof |
+| ETH | Potential wrapped token on TON, not native Ethereum | Disabled until exact jetton master, decimals and provenance verified |
 | BTC | Bitcoin Mainnet native asset | New self-controlled recipient not verified |
 
-No native TON balance, CHF, USDC, TRON or other asset is in scope.
+Native Ethereum Mainnet remains in Crypto Project 2026; CHF, USDC and TRON are not in scope for the personal wallet. Bitcoin remains reserve-only.
 
 ## Integration gates
 
 1. Allocate a separate owner-authenticated service/namespace and separately configured recipient addresses. Do not reuse the existing wallet's credentials, addresses or financial ledger. Keys remain under owner control in a trusted external wallet; never collect private keys or recovery phrases. 
-2. Verify the actual asset and network, ownership and recipient for ETH, BTC and USDT. Before any USDT receipt, require documented confirmation of the agreed chain and token contract identity. Use read-only integrations and separate receipt reconciliation with replay protection.
+2. Verify TON address ownership and independently verify token identity; BTC remains reserve-only. Before any USDT receipt, require documented confirmation of the agreed chain and token contract identity. Use read-only integrations and separate receipt reconciliation with replay protection.
 3. Bitcoin: use a new owner-controlled Bitcoin Mainnet receive address, not an exchange deposit address. Bybit may be the external source of an independently authorized withdrawal. In addition, an existing Bybit deposit address may be listed in a separate owner-only external reference section, explicitly labeled exchange custody and excluded from settlement-wallet balance, confirmed revenue, and payment instructions. The same address may already appear in the original wallet; never create duplicate balance or receipt entries. Do not publish or store the actual address in the public repository. No Bybit API, authentication, balances or custody integration. Verify the address, network and owner control before publishing it, then reconcile confirmed on-chain receipts by transaction ID and output index. No actual withdrawal in this draft. The external reference is intentionally unconfigured until private configuration and address/account verification.
 4. Reuse the design lessons of PRs #552, #554, #587, #636 and #648 without importing production credentials or mutating the first wallet. Personal fiat USD uses independently authorized personal provider or bank accounts; do not enable commercial acquiring for the personal wallet. Sandbox evidence must never be counted as live receipts.
 5. Only show a real balance or recipient after verification, otherwise display unavailable/not configured. Never infer zero balance from absence of evidence.
@@ -42,10 +43,10 @@ Optional server-only setting `PERSONAL_USD_SNAPSHOTS_JSON` accepts an array of a
 ```
 These are manually reported historical observations, never independently verified by the provider. Missing or malformed values display unavailable. Observations older than 24 hours are marked stale. No aggregate, no payment, no live connection, no database writes or commercial revenue. Only the existing owner-protected GET routes can return the observations. Never store real observations in GitHub. Updating the Render environment is a separate authorized step and may trigger a redeploy.
 
-## Personal wallet proof preparation (P0)
+## Shared TON foundation (P0)
 
-`personal-address-proofs.mjs` is an isolated, ephemeral proof helper for ETH/Ethereum Mainnet and a TON Mainnet wallet intended for USDT. ETH uses a CryptoS Wallet2027-specific EIP-191 message (https://eips.ethereum.org/EIPS/eip-191); TON uses a scoped random, expiring, one-use payload and the existing TON Proof signature primitive (https://docs.ton.org/applications/ton-connect/how-to/ton-proof). A TON wallet proof does not identify a USDT jetton, establish its balance, or authorize a transfer. Bitcoin remains reserve-only and no TRON or USDC activation is included.
+The owner uses a single distinct Tonkeeper TON Mainnet address for the personal wallet. The existing server-side TON Proof verifier and trusted public-key resolver from Crypto Project 2026 are reused; the ephemeral challenge namespace and recipient remain separate. Both issuance and verification compare the selected address with the original registry, including canonical cross-token TON ownership. A native Ethereum or token-specific ownership challenge is rejected.
 
-A future **owner-authenticated** server route must pass the existing private registry from trusted server-side storage at issue and verification, never from a client. A duplicate or unknown comparison fails closed; do not use an empty registry unless its completeness has been established. The TON resolver must resolve the actual wallet's trusted public key independently (not a key sent by the client). The helper does not persist proof, configure a recipient, connect a wallet, or publish payment instructions. Independent route authorization, request throttling, durable separate registry design and review of proof verification are required before integration; production migrations require separate consent. Tests use generated/fixed fictional fixture keys only. No actual owner's keys or addresses belong in GitHub.
+After a successful proof the server reads TON and USDT through publicly indexed TON Center data, reusing the existing USDT master and atomic number formatter. Both returned results are explicitly outside ledger totals; missing or inconsistent data remains unavailable. The wrapped ETH card is only a placeholder until the exact on-chain token identity and issuer/bridge provenance have been independently established. No ETH transfers or balance queries are enabled. A native ETH address is not a TON recipient.
 
-Tests: `node --test settlement-wallet/personal-address-proofs.test.mjs`. Fiat USD functionality and current PayPal/maib configuration are unchanged.
+The new proof remains ephemeral, requires the authenticated owner and Tonkeeper's compatible injected bridge, does not persist recipients, and cannot move funds. A previously uninitialized TON wallet may not expose a trusted public key and therefore may not verify; do not fund it merely for a test. No production migrations or payment activation are included. PayPal Personal and maib remain external fiat sources, with USD off-chain. No seed phrase, private key, or actual user address is committed.
