@@ -649,3 +649,13 @@ test('personal ownership routes are owner-only; public balance follows verified 
  user={...user,emailVerified:true,email:'other@example.com'};assert.equal((await call('verify')).status,403);
  active=false;assert.equal((await call('verify')).status,401);assert.equal(reads,1);
 });
+
+ test('personal WalletConnect button and relay CSP require owner authentication, project ID and existing bundle',async()=>{
+ const origin='https://account.example';
+ const user={id:'owner',email:'owner@example.com',emailVerified:true};let active=true;
+ const config={origin,googleEnabled:true,financeOwnerEmail:user.email,identityOnly:true,proxy:async()=>Response.json(active?{user,session:{id:'session',userId:user.id}}:null),walletRegistry:{readExistingPersonalRecipients:async()=>[]},personalAddressProofs:{},personalWalletConnectProjectId:'ab'.repeat(16)};
+ const request=()=>new Request(origin+'/account/wallet/personal/',{headers:{origin}});
+ const disabled=createNeonAccount({...config,assets:new Map()});let off=await disabled(request());assert.doesNotMatch(await off.text(),/personal-wc-start/);assert.doesNotMatch(off.headers.get('content-security-policy'),/relay.walletconnect/);
+ const enabled=createNeonAccount({...config,assets:new Map([['/account/wallet/walletconnect-bundle.mjs',{body:'fixture',headers:{'content-type':'text/javascript'}}]])});
+ const ok=await enabled(request());assert.equal(ok.status,200);assert.match(await ok.text(),/personal-wc-start/);assert.match(ok.headers.get('content-security-policy'),/wss:\/\/relay\.walletconnect\.com/);assert.match(ok.headers.get('content-security-policy'),/script-src 'self'/);active=false;assert.equal((await enabled(request())).status,303);
+ });
