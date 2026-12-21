@@ -19,6 +19,8 @@ import { renderBybitAccountReadonly } from './bybit-account-readonly.mjs';
 import { installUsdWalletConnection } from './usd-wallet-connection.mjs';
 import { createUsdWalletReader } from './usd-wallet-reader.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
+import { createSettlementPreview } from '../settlement-wallet/preview.mjs';
+import { renderPersonalWalletPage } from '../settlement-wallet/page.mjs';
 
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
@@ -147,6 +149,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isEntitlements = pathname === '/api/account/entitlements';
     const isFinance = pathname === '/api/account/finance';
     const isOwnership = pathname === '/api/account/wallet/ownership';
+    const isPersonalWalletPage = pathname === '/account/wallet/personal/';
+    const isPersonalWalletPreview = isPersonalWalletPage || pathname === '/api/account/wallet/personal-preview';
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
     const isTonHandoff = pathname === '/api/account/ton/handoff';
@@ -162,24 +166,24 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
     if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isPersonalWalletPreview || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
     // All API requests retain the original origin and fetch-site checks.
-    const walletNavigation = isWallet && request.method === 'GET' &&
+    const walletNavigation = (isWallet || isPersonalWalletPage) && request.method === 'GET' &&
       request.headers.get('sec-fetch-mode') === 'navigate' &&
       request.headers.get('sec-fetch-dest') === 'document';
     // A wallet document is a browser entry point, not an API.
     // Send unauthenticated users to the fixed same-origin sign-in page.
-    const signInRequired = () => isWallet
+    const signInRequired = () => (isWallet || isPersonalWalletPage)
       ? new Response(null, {status:303, headers:{...privateHeaders, location:accountEntryURL(origin, googleEnabled)}})
       : json(401, {error:'sign_in_required'});
     const source = request.headers.get('origin');
     // External top-level links may reach the account entry page, but never
     // receive a protected document or bypass the origin check.
-    if (isWallet && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
+    if ((isWallet || isPersonalWalletPage) && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
         request.headers.get('sec-fetch-dest') === 'document' &&
         ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
       return signInRequired();
@@ -203,7 +207,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(Object.keys(input).length!==2||typeof input.signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(input.signature))return json(400,{error:'invalid_request'});
         return tronChallenge.submit(input.code,input.signature)?json(200,{received:true,verified:false}):json(404,{error:'not_found'});
       }
-      if (!isManualOrder && !isWallet && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
+      if (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
           if (isEmbeddedMobileAuth(request.headers.get('user-agent') || '')) return json(400, {error:'external_browser_required'});
           const input = await readBoundedJson(request.clone(), 4096);
@@ -334,6 +338,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
            }
          }
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
+      }
+      if (isPersonalWalletPreview) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        if (isPersonalWalletPage) return new Response(renderPersonalWalletPage(),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
+        return json(200,createSettlementPreview());
       }
       // Ownership is independent of finance totals. Never query the ledger to
       // report wallet verification, and never expose another subject's rows.

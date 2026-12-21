@@ -598,3 +598,30 @@ test('TRON code exchange never creates ownership outside the original owner sess
  assert.equal((await post('verify',{address:TRON_OWNER,code:challenge.code},'owner-a')).status,403);
  assert.equal(records,0);
 });
+
+
+test('personal wallet preview reuses owner session and never reads the original registry or ledger', async()=>{
+ const origin='https://account.example';
+ let user={id:'subject-owner',email:'owner@example.com',emailVerified:true};
+ let active=true;
+ const forbidden=async()=>{throw Error('original wallet must not be accessed');};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null),loadSubscription:forbidden,loadFinance:forbidden,walletRegistry:{read:forbidden}});
+ const request=(method='GET',query='',headers={})=>handler(new Request(origin+'/api/account/wallet/personal-preview'+query,{method,headers:{origin,...headers}}));
+ const ok=await request();assert.equal(ok.status,200);assert.equal(ok.headers.get('cache-control'),'no-store');
+ const view=await ok.json();assert.equal(view.walletId,'settlement-wallet-v1');assert.equal(view.paymentsEnabled,false);assert.equal(view.assets.length,4);assert.ok(view.assets.every(item=>item.balanceAtomic===null&&item.recipient===null));
+ assert.equal((await request('POST')).status,405);assert.equal((await request('GET','?x=1')).status,404);assert.equal((await request('GET','',{origin:'https://wrong.example'})).status,403);
+ user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
+ user={...user,email:'owner@example.com',banned:true};assert.equal((await request()).status,403);
+ user={...user,banned:false,emailVerified:false};assert.equal((await request()).status,403);
+ active=false;assert.equal((await request()).status,401);
+});
+
+
+test('personal wallet HTML is protected by existing owner authentication',async()=>{
+ const origin='https://account.example';let user={id:'subject-owner',email:'owner@example.com',emailVerified:true};let active=true;
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
+ const request=()=>handler(new Request(origin+'/account/wallet/personal/',{headers:{origin}}));
+ const ok=await request();assert.equal(ok.status,200);assert.match(ok.headers.get('content-type'),/text\/html/);assert.equal(ok.headers.get('cache-control'),'no-store');assert.match(ok.headers.get('content-security-policy'),/frame-ancestors 'none'/);const body=await ok.text();assert.match(body,/Личный кошелёк/);assert.match(body,/Не подключено/);assert.match(body,/Bybit/);assert.doesNotMatch(body,/<script|owner@example\.com/);
+ user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
+ active=false;assert.equal((await request()).status,303);
+});
