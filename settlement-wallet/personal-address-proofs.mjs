@@ -1,6 +1,6 @@
 // Scope-separated ephemeral proof model. Never stores a private key or moves funds.
 // A future authenticated route must supply a trusted, complete existing-recipient registry.
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { createRecipientCandidate, normalizePublicRecipient } from './address-candidates.mjs';
 import { verifyEthereumOwnerProof } from '../commercial/ethereum-owner-proof.mjs';
 import { verifyOwnerProof } from '../commercial/ton-owner-proof.mjs';
@@ -56,7 +56,7 @@ export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math
         verified=await verifyOwnerProof(proof,{sessionId,challenge:c,now,allowCandidate:true,resolveTrustedKey:resolveTrustedTonKey,consumeChallenge:consume});
       }
       if(!verified)return fail();
-      return {ownershipVerified:true,scope:'personal_wallet_ownership_only',asset,rail:c.candidate.rail,address:c.candidate.address,paymentsEnabled:false,financialActivation:false,persisted:false,contributesToBalance:false};
+      return {challengeDigest:createHash('sha256').update(c.payload).digest('hex'),ownershipVerified:true,scope:'personal_wallet_ownership_only',asset,rail:c.candidate.rail,address:c.candidate.address,paymentsEnabled:false,financialActivation:false,persisted:false,contributesToBalance:false};
     }
   };
 }
