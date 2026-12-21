@@ -140,7 +140,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
    else if(p.method==='eth_getLogs'){
     assert.equal(p.params[0].fromBlock,'0x'+(BigInt('0x123456')-9000n).toString(16));assert.equal(p.params[0].toBlock,'0x123456');
     const incoming=p.params[0].topics[2]===addressTopic;
-    result=p.params[0].address===token&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x'+'1312d0'.padStart(64,'0'),transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
+    result=p.params[0].address.includes(token)&&incoming?[{address:token,topics:[topic,word(from),addressTopic],data:'0x'+'1312d0'.padStart(64,'0'),transactionHash:'0x'+'a'.repeat(64),blockNumber:'0x123450',logIndex:'0x2',removed:false}]:[];
    }else throw new Error('Unexpected RPC method');
    return Response.json({jsonrpc:'2.0',id:p.id,result});
   }});
@@ -151,7 +151,7 @@ test('independent RPC fallback returns validated ERC-20 transfer history with ex
  assert.equal(payload.items.length,1);assert.equal(payload.items[0].transaction_hash,'0x'+'a'.repeat(64));
  assert.equal(payload.items[0].from.hash,from);assert.equal(payload.items[0].to.hash,address);
  assert.equal(payload.items[0].total.value,'1250000');assert.equal(payload.items[0].token.symbol,'USDC');
- assert.equal(rpcCalls,10);assert.equal(quota,3);
+ assert.equal(rpcCalls,4);assert.equal(quota,3);
 });
 test('independent ERC-20 transfer RPC fallback rejects a wrong chain',async()=>{
  const address='0x'+'d'.repeat(40);
@@ -191,4 +191,35 @@ test('Mainnet address RPC fallback rejects a wrong chain',async()=>{
  });
  const response=await h(new Request('http://localhost/addresses/'+address));
  assert.equal(response.status,502);
+});
+
+test('transfer RPC failover uses a narrower window and validates chain and filter',{timeout:20000},async()=>{
+ const address='0x'+'d'.repeat(40);let secondary=0,primary=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>true,
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async(url,options)=>{
+   const p=JSON.parse(options.body);
+   if(url.host==='ethereum-rpc.publicnode.com'){primary++;return new Response('',{status:503});}
+   assert.equal(url.host,'eth.llamarpc.com');secondary++;
+   assert.equal(url.search,'');assert.equal(options.redirect,'error');
+   let result;
+   if(p.method==='eth_chainId')result='0x1';
+   else if(p.method==='eth_blockNumber')result='0x123456';
+   else {assert.equal(p.method,'eth_getLogs');assert.equal(p.params[0].address.length,4);assert.equal(p.params[0].fromBlock,'0x'+(0x123456-1000).toString(16));assert.equal(p.params[0].topics[1],'0x'+address.slice(2).padStart(64,'0'));result=[];}
+   return Response.json({jsonrpc:'2.0',id:p.id,result});
+  }});
+ const response=await h(new Request('http://localhost/addresses/'+address+'/token-transfers?filter=from'));
+ assert.equal(response.status,200);const data=await response.json();
+ assert.equal(data.incomplete,true);assert.equal(data.coverage,'curated-contracts-recent-1000-blocks');assert.equal(primary,1);assert.equal(secondary,3);
+});
+test('transfer RPC does not bypass HTTP 429 or substitute a sample for pagination',async()=>{
+ const address='0x'+'d'.repeat(40);let rpcCalls=0;
+ const h=createMainnetHandler({enabled:true,apiKey:'test',reserveStart:async()=>true,
+  fetchUpstream:async()=>new Response('',{status:503}),
+  fetchRpc:async()=>{rpcCalls++;return new Response('',{status:429,headers:{'retry-after':'7'}});}});
+ const path='http://localhost/addresses/'+address+'/token-transfers';
+ assert.equal((await h(new Request(path+'?block_number=123'))).status,502);
+ assert.equal(rpcCalls,0);
+ const limited=await h(new Request(path));assert.equal(limited.status,429);assert.equal(limited.headers.get('retry-after'),'7');
+ assert.equal(rpcCalls,1);
 });
