@@ -80,7 +80,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalWatchTonProof = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -161,7 +161,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalProof = isPersonalProofIssue || isPersonalProofVerify;
     const personalProofEnabled = !!personalAddressProofs && typeof walletRegistry?.readExistingPersonalRecipients === 'function';
     const personalWcEnabled = personalProofEnabled && /^[a-f0-9]{32}$/i.test(personalWalletConnectProjectId) && assets.has('/account/wallet/walletconnect-bundle.mjs');
-    if (isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
+    const personalWatchTonEnabled=!!personalWatchTonProof&&origin==='https://cryptos-wallet2027.onrender.com';
+    if (isPersonalProof && !personalProofEnabled && !personalWatchTonEnabled) return json(404,{error:'not_found'});
     const personalWalletTracking = isPersonalWalletPage && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
@@ -351,6 +352,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
          }
         return json(verified?200:403,{verified,scope:'signature_only',financialActivation:false,...(walletRegistry?{persisted:verified}:{})});
       }
+      if(isPersonalProof && personalWatchTonEnabled){
+        if(!googleEnabled||!financeOwnerEmail||user.banned===true||user.email?.toLowerCase()!==financeOwnerEmail||typeof data.session.id!=='string'||!data.session.id)return json(403,{error:'access_denied'});
+        if(!request.headers.get('content-type')?.startsWith('application/json'))return json(400,{error:'invalid_request'});
+        let input;try{input=await readBoundedJson(request,8192);}catch{return json(400,{error:'invalid_request'});}
+        if(!input||typeof input!=='object'||Array.isArray(input))return json(400,{error:'invalid_request'});
+        if(isPersonalProofIssue){if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});const challenge=personalWatchTonProof.issue(data.session.id);return challenge?json(200,challenge):json(503,{error:'challenge_unavailable'});}
+        const result=await personalWatchTonProof.verify(data.session.id,input);return json(result.ownershipVerified?200:403,result);
+      }
       if (isPersonalProof) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail || typeof data.session.id !== 'string' || !data.session.id) return json(403,{error:'access_denied'});
         if(!request.headers.get('content-type')?.startsWith('application/json'))return json(400,{error:'invalid_request'});
@@ -372,7 +381,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
-        if (isPersonalWalletPage) { const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")}}); }
+        if (isPersonalWalletPage) { const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalWatchTonEnabled?{verified:personalWatchTonProof.status(data.session.id)}:null),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalWatchTonEnabled?"; script-src 'self' https://unpkg.com; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com; img-src 'self' data: https://avatars.githubusercontent.com https://raw.githubusercontent.com":"")+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")}}); }
         if (personalWalletStore) {
           try { return json(200,{...createSettlementPreview(personalFiatSnapshots),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
