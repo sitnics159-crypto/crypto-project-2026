@@ -13,7 +13,7 @@ export function normalizePublicRecipient(asset,rail,address){
   const checksum='0x'+[...lower].map((c,i)=>parseInt(hash[i],16)>=8?c.toUpperCase():c).join('');
   return address===checksum?{address:checksum,identity:'0x'+lower}:null;
  }
- if(asset==='USDT'&&rail==='ton-mainnet'){
+ if(['TON','USDT'].includes(asset)&&rail==='ton-mainnet'){
   if(!/^[A-Za-z0-9_-]{48}$/.test(address))return null;
   const bytes=Buffer.from(address,'base64url');
   if(bytes.length!==36||bytes.toString('base64url')!==address||![0x11,0x51].includes(bytes[0])||bytes[1]!==0||bytes.subarray(2,34).every(b=>b===0))return null;
@@ -52,12 +52,12 @@ export function createRecipientCandidate(input,{existingRecipients=null}={}){
  const result=normalizePublicRecipient(asset,rail,address);
  if(!result)throw Error('invalid_or_unsupported_address');
  if(existingRecipients!==null&&!Array.isArray(existingRecipients))throw Error('invalid_existing_recipients');
- const comparable=existingRecipients?.filter(item=>item?.asset===asset&&item?.rail===rail).map(item=>{
+ const comparable=existingRecipients?.filter(item=>item?.rail===rail&&(item.asset===asset||rail==='ton-mainnet')).map(item=>{
   const normalized=normalizePublicRecipient(asset,rail,item.address);
   if(normalized)return normalized.identity;
   // Existing registries may store canonical Ethereum hex or TON raw form.
   if(asset==='ETH'&&typeof item.address==='string'&&/^0x[0-9a-fA-F]{40}$/.test(item.address))return item.address.toLowerCase();
-  if(asset==='USDT'&&typeof item.address==='string'&&/^0:[0-9a-fA-F]{64}$/.test(item.address))return item.address.toLowerCase();
+  if(rail==='ton-mainnet'&&typeof item.address==='string'&&/^0:[0-9a-fA-F]{64}$/.test(item.address))return item.address.toLowerCase();
   return null;
  });
  const duplicate=comparable?.includes(result.identity)?true:comparable&&!comparable.includes(null)?false:null;

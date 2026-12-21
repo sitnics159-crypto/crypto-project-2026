@@ -7,12 +7,12 @@ import { verifyOwnerProof } from '../commercial/ton-owner-proof.mjs';
 
 const ORIGIN='https://crypto-project-2026.onrender.com';
 const TTL=300;
-const allowed=(asset,rail)=>(asset==='ETH'&&rail==='ethereum-mainnet')||(asset==='USDT'&&rail==='ton-mainnet');
+const allowed=(asset,rail)=>(asset==='ETH'&&rail==='ethereum-mainnet')||(asset==='TON'&&rail==='ton-mainnet');
 const validSession=id=>typeof id==='string'&&id.length>0&&id.length<=255;
 const keyOf=(session,asset)=>JSON.stringify([session,asset]);
 // Registry must be passed by the authenticated server, never a browser.
 function validate(input,existingRecipients){
-  if(!Array.isArray(existingRecipients)||!allowed(input?.asset,input?.rail))throw Error('unsupported_or_registry_unavailable');
+  if(!Array.isArray(existingRecipients)||!allowed(input?.asset,input?.rail)||(input?.asset==='TON'&&input?.source!=='keeper'))throw Error('unsupported_or_registry_unavailable');
   const c=createRecipientCandidate(input,{existingRecipients});
   if(c.duplicateOfExisting!==false)throw Error('duplicate_or_registry_unavailable');
   return c;
@@ -38,7 +38,7 @@ export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math
     },
     async verify(sessionId,asset,proof,existingRecipients){
       const fail=()=>({ownershipVerified:false,paymentsEnabled:false,financialActivation:false,persisted:false});
-      if(!validSession(sessionId)||!['ETH','USDT'].includes(asset))return fail();
+      if(!validSession(sessionId)||!['ETH','TON'].includes(asset))return fail();
       const now=clock();if(!Number.isSafeInteger(now)||now<0)return fail();prune(now);
       const k=keyOf(sessionId,asset),c=pending.get(k);
       if(!c||!proof||typeof proof!=='object')return fail();

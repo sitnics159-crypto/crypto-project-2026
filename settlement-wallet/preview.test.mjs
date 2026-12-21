@@ -1,21 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {renderPersonalWalletPage} from './page.mjs';
 import {createSettlementPreview,getSettlementAsset,SETTLEMENT_WALLET_ID} from './preview.mjs';
 
-test('only USD fiat, USDT on TON, native ETH and native BTC are in scope',()=>{
+test('USD fiat, TON and USDT, native ETH and reserve BTC',()=>{
   const preview=createSettlementPreview();
   assert.deepEqual(preview.assets.map(({asset,rail})=>[asset,rail]),[
-    ['USD','fiat-usd'],['USDT','ton-mainnet'],['ETH','ethereum-mainnet'],['BTC','bitcoin-mainnet']
+    ['USD','fiat-usd'],['TON','ton-mainnet'],['USDT','ton-mainnet'],['ETH','ethereum-mainnet'],['BTC','bitcoin-mainnet']
   ]);
   assert.equal(preview.walletId,SETTLEMENT_WALLET_ID);
   assert.equal(getSettlementAsset('USD','fiat-usd').kind,'fiat');
   assert.equal(getSettlementAsset('USDT','ton-mainnet').kind,'token');
+  assert.equal(getSettlementAsset('TON','ton-mainnet').kind,'native');
   assert.equal(getSettlementAsset('ETH','ethereum-mainnet').kind,'native');
+  assert.equal(getSettlementAsset('ETH','ethereum-mainnet').decimals,18);
   assert.equal(getSettlementAsset('BTC','bitcoin-mainnet').kind,'native');
 });
 test('other currencies, networks and asset/rail combinations fail closed',()=>{
   for(const [asset,rail] of [
-    ['CHF','fiat-chf'],['BTC','bitcoin-testnet'],['BTC','ethereum-mainnet'],['TON','ton-mainnet'],
+    ['CHF','fiat-chf'],['BTC','bitcoin-testnet'],['BTC','ethereum-mainnet'],['ETH','ton-mainnet'],
     ['USDC','ethereum-mainnet'],['USDT','tron-mainnet'],['USDT','ethereum-mainnet'],
     ['USD','ethereum-mainnet'],['ETH','sepolia']
   ])assert.equal(getSettlementAsset(asset,rail),null);
@@ -51,3 +54,10 @@ test('exchange BTC is separate and excluded from wallet totals and payment instr
  assert.equal(createSettlementPreview().externalReferences[0].address,null);
  assert.equal(createSettlementPreview().assets.find(x=>x.asset==='BTC').recipient,null);
 });
+
+ test('personal page shows independent ETH and TON address controls and read-only amounts',()=>{
+ const page=renderPersonalWalletPage(null,true);
+ assert.match(page,/Подтверждение криптоадресов/);assert.match(page,/id="personal-proof-address-ETH"/);assert.match(page,/id="personal-proof-address-TON"/);assert.match(page,/id="personal-amount-TON"/);assert.match(page,/id="personal-amount-USDT"/);
+ assert.match(page,/Ethereum Mainnet/);assert.doesNotMatch(page,/обёрнутый токен|personal-proof-asset/);
+ assert.match(page,/PayPal Personal → maib Visa \/ Mastercard/);
+ });
