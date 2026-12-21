@@ -22,3 +22,23 @@ test('standalone HTTP service redirects root and blocks old routes',async t=>{
   assert.equal((await fetch(url+'/account')).status,200);
   assert.equal((await fetch(url+'/account/wallet/personal/')).status,200);
 });
+
+import { createPersonalWatchReader } from '../settlement-wallet/personal-public-watch.mjs';
+import { renderPersonalWalletPage } from '../settlement-wallet/page.mjs';
+test('watch reads only configured valid public address and labels it as unverified',async()=>{
+  const address='1BoatSLRHtKNngkdXEeobR76b53LETtpyT';
+  let calls=0;
+  const read=createPersonalWatchReader({PERSONAL_WALLET_WATCH_BTC:address,PERSONAL_WALLET_WATCH_ETH:'invalid'},{fetcher:async url=>{
+    calls++;assert.equal(url,'https://mempool.space/api/address/'+address);
+    return Response.json({address,chain_stats:{funded_txo_sum:120000000,spent_txo_sum:100000000}});
+  }});
+  const result=await read();assert.equal(calls,1);
+  assert.equal(result.find(x=>x.asset==='BTC').amount,'0.2');assert.equal(result.find(x=>x.asset==='ETH').status,'unavailable');
+  assert.ok(result.every(x=>x.contributesToBalance===false));
+  const html=renderPersonalWalletPage(null,false,'',result);
+  assert.match(html,/>0\.2<\/strong>/);assert.match(html,/Адрес Bybit · не баланс аккаунта/);assert.ok(!html.includes(address));
+});
+test('unconfigured watch does not call any provider',async()=>{
+ const result=await createPersonalWatchReader({},{fetcher:async()=>{throw Error('unexpected')}})();
+ assert.deepEqual(result,[]);
+});

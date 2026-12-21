@@ -1,0 +1,26 @@
+import { normalizePublicRecipient } from './address-candidates.mjs';
+import { readPersonalPublicBalance } from './personal-crypto-balance.mjs';
+import { readBoundedJson } from '../server/bounded-json.mjs';
+// Server-configured public addresses only. Do not expose addresses in HTML or claim custody.
+const unavailable=asset=>({asset,status:'unavailable',amount:null,contributesToBalance:false});
+async function btc(address,fetcher){
+ const a=normalizePublicRecipient('BTC','bitcoin-mainnet',address);
+ if(!a)return unavailable('BTC');
+ try {
+  const r=await fetcher('https://mempool.space/api/address/'+a.address,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)return unavailable('BTC');
+  const body=await readBoundedJson(r,128*1024);
+  const f=body?.chain_stats?.funded_txo_sum,s=body?.chain_stats?.spent_txo_sum;
+  if(body?.address!==a.address||!Number.isSafeInteger(f)||!Number.isSafeInteger(s)||f<s||s<0)return unavailable('BTC');
+  const n=BigInt(f)-BigInt(s),str=n.toString().padStart(9,'0'),frac=str.slice(-8).replace(/0+$/,'');
+  return {asset:'BTC',status:'public_indexed',amount:BigInt(str.slice(0,-8)).toString()+(frac?'.'+frac:''),source:'mempool.space confirmed UTXO',observedAt:new Date().toISOString(),contributesToBalance:false};
+ }catch{return unavailable('BTC');}
+}
+export function createPersonalWatchReader(env,{fetcher=fetch}={}){
+ const eth=env.PERSONAL_WALLET_WATCH_ETH?.trim(),ton=env.PERSONAL_WALLET_WATCH_TON?.trim(),bitcoin=env.PERSONAL_WALLET_WATCH_BTC?.trim();
+ return async()=> (await Promise.all([
+  eth?readPersonalPublicBalance('ETH','ethereum-mainnet',eth,{fetcher}):[],
+  ton?readPersonalPublicBalance('TON','ton-mainnet',ton,{fetcher}):[],
+  bitcoin?btc(bitcoin,fetcher):[]
+ ])).flat();
+}

@@ -8,9 +8,15 @@ export async function readPersonalCryptoBalance(proof,{fetcher=fetch}={}){
  const assets=proof?.asset==='ETH'?['ETH']:['TON','USDT'];
  const missing=()=>assets.map(unavailable);
  if(proof?.ownershipVerified!==true||proof.scope!=='personal_wallet_ownership_only'||proof.financialActivation!==false)return missing();
- if(proof.asset==='ETH'){
+ return readPersonalPublicBalance(proof.asset,proof.rail,proof.address,{fetcher});
+}
+// Read-only observation; does not establish ownership or available funds.
+export async function readPersonalPublicBalance(asset,rail,address,{fetcher=fetch}={}){
+ const assets=asset==='ETH'?['ETH']:['TON','USDT'];
+ const missing=()=>assets.map(unavailable);
+ if(asset==='ETH'){
   try{
-   const a=normalizePublicRecipient('ETH',proof.rail,proof.address);if(!a)return missing();
+   const a=normalizePublicRecipient('ETH',rail,address);if(!a)return missing();
    const r=await fetcher('https://eth.blockscout.com/api/v2/addresses/'+a.identity,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return missing();
    const body=await readBoundedJson(r,128*1024);
    const v=body?.coin_balance;if(body?.hash?.toLowerCase()!==a.identity||typeof v!=='string'||!/^(0|[1-9][0-9]{0,77})$/.test(v)||BigInt(v)>2n**256n-1n)return missing();
@@ -18,8 +24,8 @@ export async function readPersonalCryptoBalance(proof,{fetcher=fetch}={}){
    return [{status:'public_indexed',amount,asset:'ETH',source:'Blockscout Ethereum',observedAt:new Date().toISOString(),contributesToBalance:false}];
   }catch{return missing();}
  }
- if(proof.asset!=='TON'||proof.rail!=='ton-mainnet')return missing();
- const a=normalizePublicRecipient('TON','ton-mainnet',proof.address);if(!a)return missing();
+ if(asset!=='TON'||rail!=='ton-mainnet')return missing();
+ const a=normalizePublicRecipient('TON','ton-mainnet',address);if(!a)return missing();
  async function read(asset){
   try{
    const native=asset==='TON';
