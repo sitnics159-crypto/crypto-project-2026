@@ -38,3 +38,16 @@ test('each preview is independent and metadata is immutable',()=>{
   assert.equal(createSettlementPreview().assets[0].rail,'fiat-usd');
   assert.ok(Object.isFrozen(getSettlementAsset('USD','fiat-usd')));
 });
+
+test('exchange BTC is separate and excluded from wallet totals and payment instructions',()=>{
+ const a=createSettlementPreview();
+ assert.deepEqual(a.externalReferences,[{
+   provider:'bybit',asset:'BTC',rail:'bitcoin-mainnet',custody:'external_exchange',
+   connectionStatus:'not_configured',address:null,balanceAtomic:null,
+   contributesToBalance:false,contributesToRevenue:false,paymentsEnabled:false
+ }]);
+ assert.equal(a.assets.filter(x=>x.asset==='BTC').length,1);
+ a.externalReferences[0].address='fixture';
+ assert.equal(createSettlementPreview().externalReferences[0].address,null);
+ assert.equal(createSettlementPreview().assets.find(x=>x.asset==='BTC').recipient,null);
+});
