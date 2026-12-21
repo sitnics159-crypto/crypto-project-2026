@@ -15,7 +15,7 @@ const fixture=(accounts=[account],jetton_wallets=[token])=>async url=>{
  assert.equal(u.pathname,'/api/v3/jetton/wallets');assert.equal(u.searchParams.get('owner_address'),raw);assert.equal(u.searchParams.get('jetton_address'),USDT_MASTER);return Response.json({jetton_wallets});
 };
 test('unverified or wrong-network proof never queries any external balance',async()=>{
- let calls=0;for(const p of [{...ton,ownershipVerified:false},{...ton,asset:'ETH',rail:'ethereum-mainnet'},{...ton,asset:'USDT'}]){
+ let calls=0;for(const p of [{...ton,ownershipVerified:false},{...ton,asset:'ETH',rail:'ton-mainnet'},{...ton,asset:'USDT'}]){
  const r=await readPersonalCryptoBalance(p,{fetcher:async()=>{calls++;}});assert.ok(r.every(x=>x.amount===null));
  }assert.equal(calls,0);
 });
@@ -30,3 +30,11 @@ test('wrong owners, fake jettons, multiple rows, malformed amounts and no rows f
  assert.deepEqual(await read([account,account],[token,token]),[null,null]);
  assert.deepEqual(await read([{...account,balance:'-1'}],[{...token,balance:'bad'}]),[null,null]);
 });
+
+ test('native ETH is read independently from Ethereum Mainnet, never TON',async()=>{
+ const address='0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
+ const proof={...base,asset:'ETH',rail:'ethereum-mainnet',address};
+ const read=async(hash,coin_balance)=>readPersonalCryptoBalance(proof,{fetcher:async url=>{assert.equal(new URL(url).origin,'https://eth.blockscout.com');return Response.json({hash,coin_balance});}});
+ let r=await read(address,'1250000000000000000');assert.deepEqual(r.map(x=>[x.asset,x.amount]),[['ETH','1.25']]);assert.equal(r[0].contributesToBalance,false);
+ assert.equal((await read(address,'0'))[0].amount,'0');assert.equal((await read('0x123','1'))[0].amount,null);
+ });
