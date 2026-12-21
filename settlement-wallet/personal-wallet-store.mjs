@@ -25,6 +25,7 @@ export function createPersonalWalletStore({withTransaction}) {
       if (!['ETH','TON'].includes(asset) || typeof challengeDigest !== 'string' || !/^[0-9a-f]{64}$/.test(challengeDigest)) throw new TypeError('invalid verified proof');
       return withTransaction(async db => {
         await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
+        await db.query('INSERT INTO personal_wallet.consumed_challenges(challenge_digest) VALUES ($1)',[challengeDigest]);
         await db.query('DELETE FROM personal_wallet.ownership_proofs WHERE owner_id=$1 AND asset=$2',[id,asset]);
         await db.query('INSERT INTO personal_wallet.addresses(owner_id,asset,address) VALUES ($1,$2,$3) ON CONFLICT(owner_id,asset) DO UPDATE SET address=EXCLUDED.address,updated_at=now()',[id,asset,addr]);
         await db.query('INSERT INTO personal_wallet.ownership_proofs(owner_id,asset,address,challenge_digest) VALUES ($1,$2,$3,$4)',[id,asset,addr,challengeDigest]);
