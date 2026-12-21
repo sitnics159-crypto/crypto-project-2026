@@ -383,12 +383,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
-        if (isPersonalWalletPage) { const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:personalTonWatchProof.isVerified(data.session.id)}:null),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")+(personalTonWatchProof?"; script-src 'self' https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":"")}}); }
+        if (isPersonalWalletPage) { const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:personalTonWatchProof.isVerified(data.session.id)}:null,{hideTon:identityOnly&&origin==='https://cryptos-wallet2027.onrender.com'}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")+(personalTonWatchProof?"; script-src 'self' https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":"")}}); }
         if (personalWalletStore) {
-          try { return json(200,{...createSettlementPreview(personalFiatSnapshots),savedWallet:await personalWalletStore.restore(user.id)}); }
+          try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:identityOnly&&origin==='https://cryptos-wallet2027.onrender.com'}),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
         }
-        return json(200,createSettlementPreview(personalFiatSnapshots));
+        return json(200,createSettlementPreview(personalFiatSnapshots,{hideTon:identityOnly&&origin==='https://cryptos-wallet2027.onrender.com'}));
       }
       // Ownership is independent of finance totals. Never query the ledger to
       // report wallet verification, and never expose another subject's rows.
