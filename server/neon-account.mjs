@@ -21,6 +21,7 @@ import { createUsdWalletReader } from './usd-wallet-reader.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 import { createSettlementPreview } from '../settlement-wallet/preview.mjs';
 import { renderPersonalWalletPage } from '../settlement-wallet/page.mjs';
+import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
 import { createPersonalAddressProofs } from '../settlement-wallet/personal-address-proofs.mjs';
 import { readPersonalCryptoBalance } from '../settlement-wallet/personal-crypto-balance.mjs';
 
@@ -79,7 +80,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '' }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '' }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -367,6 +368,10 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
         if (isPersonalWalletPage) return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:''),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")}});
+        if (personalWalletStore) {
+          try { return json(200,{...createSettlementPreview(personalFiatSnapshots),savedWallet:await personalWalletStore.restore(user.id)}); }
+          catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
+        }
         return json(200,createSettlementPreview(personalFiatSnapshots));
       }
       // Ownership is independent of finance totals. Never query the ledger to
@@ -665,6 +670,12 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       personalWalletConnectProjectId: assets.has('/account/wallet/walletconnect-bundle.mjs') ? wcProjectId : '',
       requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
+      personalWalletStore: isProductionOrigin && env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true' ? createPersonalWalletStore({withTransaction:async work=>{
+        const client=await db.connect();
+        try { await client.query('BEGIN'); const result=await work(client); await client.query('COMMIT'); return result; }
+        catch(error){ await client.query('ROLLBACK'); throw error; }
+        finally { client.release(); }
+      }}) : null,
       personalAddressProofs: isProductionOrigin && env.WALLET_REGISTRY_ENABLED === 'true' ? createPersonalAddressProofs({resolveTrustedTonKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tonChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TON_OWNER_PROOF_ENABLED === 'true' ? createTonSessionChallenge({allowCandidate:true,resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
       tronChallenge: origin.origin === 'https://crypto-project-2026.onrender.com' && env.TRON_OWNER_PROOF_ENABLED === 'true' && (env.KEEPER_TRON_REGISTRY_V7_READY === 'true' || env.TRON_OWNER_DIAGNOSTIC_ENABLED === 'true') ? createTronSessionChallenge() : null,
