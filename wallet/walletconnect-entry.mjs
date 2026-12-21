@@ -1,7 +1,7 @@
 import UniversalProvider from '@walletconnect/universal-provider';
 import QRCode from 'qrcode';
 import {connectExternalOwner} from './walletconnect-owner.mjs';
-export async function startWalletConnect({canvas,onUri,onPaired,signal}){
+async function start({canvas,onUri,onPaired,signal,personal=false,connectPersonalOwner=null}){
  const projectId=document.documentElement.dataset.walletconnectProjectId??'';
  let active=true;
  const renderQr=uri=>{
@@ -15,6 +15,9 @@ export async function startWalletConnect({canvas,onUri,onPaired,signal}){
 
   }).catch(()=>{if(active&&!signal?.aborted)canvas.hidden=true;});
  };
- try{return await connectExternalOwner({UniversalProvider,projectId,renderQr,onUri,signal,onPaired:()=>{active=false;onPaired?.();}});}
+ try{return await connectExternalOwner({UniversalProvider,projectId,renderQr,onUri,signal,personal,connectPersonalOwner,onPaired:()=>{active=false;onPaired?.();}});}
  finally{active=false;}
 }
+
+export const startWalletConnect=options=>start({...options,personal:false,connectPersonalOwner:null});
+export const startPersonalWalletConnect=options=>start({...options,personal:true});
