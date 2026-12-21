@@ -1,5 +1,6 @@
-// Desktop TON Connect is signature-only, using the same pinned SDK and Keeper bridge as 2026.
+// Mobile and desktop TON Connect is signature-only, using the same pinned SDK and Keeper bridge as 2026.
 const API='/api/account/wallet/personal-ton-proof/';
+const source={universalLink:'https://app.tonkeeper.com/ton-connect',bridgeUrl:'https://bridge.tonapi.io/bridge'};
 export function keeperLinks(link,payload,origin){
  const url=new URL(link);
  if(url.origin!=='https://app.tonkeeper.com'||url.pathname!=='/ton-connect'||url.hash||
@@ -78,7 +79,6 @@ if(typeof document!=='undefined'){
     if(attempt!==a)return;
     stage='расширение Tonkeeper';
     const key=['tonkeeper','tonkeeperPro'].find(k=>typeof window[k]?.tonconnect?.connect==='function');
-    if(!key){finish(a,'Расширение Tonkeeper не обнаружено в Chrome. Откройте кошелёк в Chrome с активным расширением Tonkeeper.');return;}
     stage='серверный запрос TON Proof';
     const challenge=await post('challenge',{});
     if(attempt!==a)return;
@@ -86,8 +86,17 @@ if(typeof document!=='undefined'){
     a.payload=challenge.payload;a.expiresAt=challenge.expiresAt*1000;
     stage='подключение Tonkeeper';
     a.unsubscribe=ui.connector.onStatusChange(wallet=>{if(attempt===a&&wallet)void verify(wallet);},()=>finish(a,'Tonkeeper отменил или не завершил подключение. Повторите попытку.'));
-    report('Подтвердите только TON Proof в расширении Tonkeeper на компьютере.');
-    ui.connector.unPauseConnection();ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    if(key){
+     report('Подтвердите только TON Proof в Tonkeeper.');
+     ui.connector.unPauseConnection();ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    }else{
+     const link=ui.connector.connect(source,{tonProof:a.payload});
+     if(attempt!==a)return;
+     const links=keeperLinks(link,a.payload,location.origin);
+     ui.connector.unPauseConnection();
+     open.href=links.native;open.hidden=false;fallback.href=links.https;fallback.hidden=false;
+     report('Откройте Tonkeeper, подтвердите только TON Proof и вернитесь в исходную вкладку Chrome. Не открывайте сайт кошелька внутри Tonkeeper.');
+    }
    }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Этап: '+stage+'. Повторите попытку.');}
   });
  }
