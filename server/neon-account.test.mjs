@@ -642,7 +642,7 @@ test('personal ownership routes are owner-only; public balance follows verified 
  assert.equal((await call('verify',{}, {method:'GET',body:undefined})).status,405);
  assert.equal((await call('verify',{}, {headers:{origin:'https://other.example','content-type':'application/json'}})).status,403);
  assert.equal((await call('verify',{}, {body:'{bad json'})).status,400);
- assert.equal((await call('verify',{asset:'ETH',proof:{}})).status,400);assert.equal((await call('verify')).status,403);assert.equal(reads,0);
+ assert.equal((await call('verify',{asset:'USDT',proof:{}})).status,400);assert.equal((await call('verify')).status,403);assert.equal(reads,0);
  verified=true;const ok=await call('verify');assert.equal(ok.status,200);const result=await ok.json();assert.equal(reads,1);assert.equal(result.publicBalances[0].amount,'1.25');assert.equal(result.publicBalances[0].contributesToBalance,false);assert.equal(result.publicBalances[1].asset,'USDT');assert.equal(result.paymentsEnabled,false);assert.equal(result.persisted,false);
  registryOK=false;assert.equal((await call('verify')).status,503);registryOK=true;
  user={...user,emailVerified:false};assert.equal((await call('verify')).status,403);
