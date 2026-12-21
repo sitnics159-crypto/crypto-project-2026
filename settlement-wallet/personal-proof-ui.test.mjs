@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage} from './personal-proof-ui.mjs';
+import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage,connectPersonalEthereum} from './personal-proof-ui.mjs';
 const address='0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
 const other='0x1111111111111111111111111111111111111111';
 const provider=(accounts=[address],chain='0x1')=>({request:async({method})=>method==='eth_requestAccounts'?accounts:chain});
@@ -29,3 +29,15 @@ test('diagnostic messages never expose arbitrary wallet errors and identify reje
  assert.match(proofFailureMessage(Error('wrong_chain'),'account'),/Ethereum Mainnet/);
  const msg=proofFailureMessage(Error('private fixture data'),'verify');assert.doesNotMatch(msg,/private fixture/);assert.match(msg,/Этап: проверка подписи сервером/);
 });
+
+ test('WalletConnect and injected ETH reuse only personal proof endpoints and exact message bytes',async()=>{
+ const methods=[],calls=[],msg='CryptoS Wallet2027 personal wallet ownership proof ONLY\nFixture';
+ const p={request:async ({method,params})=>{methods.push(method);if(method==='eth_requestAccounts')return [address];if(method==='eth_chainId')return '0x1';assert.equal(method,'personal_sign');assert.equal(Buffer.from(params[0].slice(2),'hex').toString(),msg);assert.equal(params[1],address);return '0x'+'11'.repeat(65);}};
+ const post=async(path,body)=>{calls.push([path,body]);return path==='challenge'?{message:msg}:{ownershipVerified:true,financialActivation:false,persisted:false,asset:'ETH',address};};
+ assert.equal((await connectPersonalEthereum({provider:p,address,post,hexMessage:true})).ownershipVerified,true);
+ assert.deepEqual(methods,['eth_requestAccounts','eth_chainId','personal_sign']);assert.deepEqual(calls.map(x=>x[0]),['challenge','verify']);assert.equal(calls[0][1].rail,'ethereum-mainnet');
+ });
+ test('wrong account and cancelled request never issue a personal signature challenge',async()=>{
+ let calls=0;const post=async()=>{calls++;};await assert.rejects(connectPersonalEthereum({provider:provider([other]),address,post}),/wallet_mismatch/);
+ const c=new AbortController();c.abort();await assert.rejects(connectPersonalEthereum({provider:provider(),address,post,signal:c.signal}),/wc_cancelled/);assert.equal(calls,0);
+ });
