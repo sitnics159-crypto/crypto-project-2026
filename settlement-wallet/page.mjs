@@ -25,7 +25,7 @@ export function renderPersonalWalletPage(rawSnapshots = null, proofEnabled = fal
    const [name,rail]=labels[item.asset];
    return '<article class="asset"><div class="symbol">'+item.asset+'</div><div><h2>'+name+'</h2><p>'+rail+'</p></div><div class="amount"><strong id="personal-amount-'+item.asset+'">—</strong><span id="personal-state-'+item.asset+'">'+ (item.asset === 'USD' ? 'Баланс не подтверждён' : 'Не подключено') +'</span></div></article>';
  }).join('');
- return `<!doctype html><html lang="ru"${wcEnabled?' data-walletconnect-project-id="'+walletConnectProjectId+'"':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>CryptoS Wallet2027 — Личный кошелёк</title><style>
+ return `<!doctype html><html lang="ru"${wcEnabled?' data-walletconnect-project-id="'+walletConnectProjectId+'"':''}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>CryptoS Wallet2027</title><style>
  :root{color-scheme:dark;font-family:system-ui,sans-serif;background:#081226;color:#f4dfa2;--gold:#f4dfa2;--accent:#e8bd64;--muted:#d2bdad;--panel:#111c34;--line:#78623b}
  *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0%,#281b48 0%,#10284d 35%,#081226 72%);min-height:100vh}main{max-width:760px;margin:auto;padding:24px 18px 48px}nav{border-bottom:1px solid #80623c;padding-bottom:14px}
  a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}a:hover{color:#fff0bd}a:focus-visible{outline:2px solid #f9df8d;outline-offset:4px;border-radius:3px}
