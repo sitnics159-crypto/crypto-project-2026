@@ -19,6 +19,14 @@ export function createSettlementPreview() {
     walletId:SETTLEMENT_WALLET_ID,
     mode:'unconfigured',
     paymentsEnabled:false,
+    // An exchange deposit address is an external reference, never a
+    // second copy of the same funds or a self-controlled recipient.
+    externalReferences:[{
+      provider:'bybit',asset:'BTC',rail:'bitcoin-mainnet',
+      custody:'external_exchange',connectionStatus:'not_configured',
+      address:null,balanceAtomic:null,contributesToBalance:false,
+      contributesToRevenue:false,paymentsEnabled:false
+    }],
     assets:assets.map(item=>({
       ...item,
       connectionStatus:'not_configured',
