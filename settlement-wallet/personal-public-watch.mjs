@@ -34,18 +34,25 @@ async function watchEth(address,fetcher){
 async function watchTon(address,fetcher){
  const a=normalizePublicRecipient('TON','ton-mainnet',address);
  if(!a)return [unavailable('TON'),unavailable('USDT')];
- const primary=await readPersonalPublicBalance('TON','ton-mainnet',address,{fetcher});
+ const primary=await readPersonalPublicBalance('TON','ton-mainnet',address,{fetcher,watchAbsentJetton:true});
  return Promise.all(primary.map(async item=>{
   if(item.status==='public_indexed')return item;
+  const missing=unavailable(item.asset);
   try{
    const base='https://tonapi.io/v2/accounts/'+encodeURIComponent(a.identity);
    const url=item.asset==='TON'?base:base+'/jettons/'+encodeURIComponent(USDT_MASTER);
    const r=await fetcher(url,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
-   if(!r.ok)return item;
+   if(!r.ok){
+    if(item.asset==='USDT'&&item.status==='empty_jetton_index'&&[400,404].includes(r.status)){
+     const error=await readBoundedJson(r,4096);
+     if(error?.error===`account ${a.identity} has no jetton wallet ${USDT_MASTER}`)return {...observation('USDT','0','TON Center + TonAPI'),status:'public_no_token_wallet'};
+    }
+    return missing;
+   }
    const body=await readBoundedJson(r,128*1024);
    const amount=item.asset==='TON'?parseTonAccount(body,a.identity):parseToken(body);
    return observation(item.asset,amount,'TonAPI');
-  }catch{return item;}
+  }catch{return missing;}
  }));
 }
 export function createPersonalWatchReader(env,{fetcher=fetch}={}){
