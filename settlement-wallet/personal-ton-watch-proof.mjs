@@ -8,6 +8,8 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
  const candidate=normalizePublicRecipient('TON','ton-mainnet',address);
  if(!candidate||candidate.identity===OWNER||typeof resolveTrustedKey!=='function')return null;
  const pending=new Map(), verified=new Map();
+ // Emit fixed stage/reason codes only; never log addresses, signatures, payloads or session IDs.
+ const diagnostic=(stage,reason)=>{try{console.info(JSON.stringify({event:'personal_ton_proof',stage,reason}));}catch{}};
  const valid=id=>typeof id==='string'&&id.length>0&&id.length<=255;
  const prune=now=>{
   for(const [id,c] of pending)if(now<c.issuedAt||now-c.issuedAt>300)pending.delete(id);
@@ -20,21 +22,29 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
    if(pending.size>=64&&!pending.has(sessionId))throw Error('challenge_capacity');
    const payload='435032303237544f'+randomBytes(24).toString('hex');
    pending.set(sessionId,{sessionId,payload,issuedAt:now});
+   diagnostic('challenge','issued');
    return {payload,expiresAt:now+300,scope:'personal_watch_signature_only'};
   },
   isVerified(sessionId){prune(clock());return valid(sessionId)&&verified.has(sessionId);},
   async verify(sessionId,input){
    const fail={ownershipVerified:false,financialActivation:false,persisted:false};
-   const now=clock();prune(now);
+   const reject=reason=>{diagnostic('verify',reason);return fail;};
+   const now=clock();
+   const previous=pending.get(sessionId);prune(now);
    const c=pending.get(sessionId);
-   if(!valid(sessionId)||!c||!input||Object.keys(input).length!==3||input.address!==candidate.identity||input.network!=='-239')return fail;
-   const ok=await verifyOwnerProof(input,{sessionId,challenge:c,now,allowCandidate:true,domain:PERSONAL_WATCH_DOMAIN,resolveTrustedKey,consumeChallenge:()=>{
+   if(!valid(sessionId))return reject('invalid_session');
+   if(!c)return reject(previous?'challenge_expired':'challenge_missing');
+   if(!input||Object.keys(input).length!==3)return reject('invalid_input');
+   if(input.address!==candidate.identity)return reject('configured_address_mismatch');
+   if(input.network!=='-239')return reject('network_mismatch');
+   const ok=await verifyOwnerProof(input,{sessionId,challenge:c,now,allowCandidate:true,domain:PERSONAL_WATCH_DOMAIN,resolveTrustedKey,onReject:reason=>diagnostic('verify',reason),consumeChallenge:()=>{
     const t=clock();if(pending.get(sessionId)!==c||t<c.issuedAt||t-c.issuedAt>300)return false;
     pending.delete(sessionId);return true;
    }});
    if(!ok)return fail;
    if(verified.size>=64&&!verified.has(sessionId))verified.delete(verified.keys().next().value);
    verified.set(sessionId,clock());
+   diagnostic('verify','accepted');
    return {ownershipVerified:true,financialActivation:false,persisted:false,scope:'personal_watch_signature_only'};
   }
  };
