@@ -1,4 +1,16 @@
 // Desktop TON Connect is signature-only, using the same pinned SDK and Keeper bridge as 2026.
+function liveKeeperBridge() {
+  for (const key of ['tonkeeper', 'tonkeeperPro']) {
+    try { if (typeof window[key]?.tonconnect?.connect === 'function') return {jsBridgeKey:key}; } catch {}
+  }
+  return null;
+}
+function listedKeeperBridge(wallets) {
+  const candidates = wallets.filter(wallet => ['tonkeeper','tonkeeper-pro'].includes(wallet.appName) &&
+    wallet.injected === true && typeof wallet.jsBridgeKey === 'string' && wallet.jsBridgeKey.length > 0);
+  return candidates.find(wallet => wallet.embedded === true) || candidates[0];
+}
+
 const API='/api/account/wallet/personal-ton-proof/';
 export function keeperLinks(link,payload,origin){
  const url=new URL(link);
@@ -78,13 +90,14 @@ if(typeof document!=='undefined'){
     if(attempt!==a)return;
     stage='расширение Tonkeeper';
     report('Ищем расширение Tonkeeper в Chrome…');
-    let key;
-    for(let i=0;i<30&&!key;i++){
-     if(attempt!==a)return;
-     key=['tonkeeper','tonkeeperPro'].find(k=>typeof window[k]?.tonconnect?.connect==='function');
-     if(!key)await wait(100);
+    let keeper=liveKeeperBridge();
+    if(!keeper){
+     let timer;
+     const wallets=await Promise.race([ui.getWallets(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('registry_timeout')),8000);})]).catch(()=>[]).finally(()=>clearTimeout(timer));
+     keeper=liveKeeperBridge()||listedKeeperBridge(wallets);
     }
     if(attempt!==a)return;
+    const key=keeper?.jsBridgeKey;
     if(!key){finish(a,'Расширение Tonkeeper не обнаружено в Chrome. Откройте кошелёк в Chrome с активным расширением Tonkeeper.');return;}
     stage='серверный запрос TON Proof';
     const challenge=await post('challenge',{});
@@ -96,6 +109,7 @@ if(typeof document!=='undefined'){
     report('Подтвердите только TON Proof в расширении Tonkeeper на компьютере.');
     ui.connector.unPauseConnection();
     await ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    if(attempt===a)void verify(ui.connector.wallet||ui.wallet);
     if(attempt===a&&!a.verifying)report('Запрос передан расширению Tonkeeper. Ожидаем подтверждение TON Proof.');
    }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Этап: '+stage+'. Повторите попытку.');}
   });
