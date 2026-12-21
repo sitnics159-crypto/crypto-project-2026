@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build:account": "esbuild account/client.mjs --bundle --format=esm --outfile=dist/account.js && npm run build:walletconnect",
+    "build:account": "esbuild account/client.mjs --bundle --format=esm --outfile=dist/account.js && esbuild account/personal-client.mjs --bundle --format=esm --outfile=dist/personal-account.js && npm run build:walletconnect",
     "build:walletconnect": "esbuild wallet/walletconnect-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/walletconnect-bundle.mjs && esbuild wallet/ton-qr-entry.mjs --bundle --platform=browser --format=esm --outfile=dist/ton-qr.mjs",
     "build:okx-mobile": "esbuild wallet/okx-mobile-entry.mjs --bundle --platform=browser --format=esm --outfile=wallet/okx-mobile-bundle.mjs"
   },

@@ -1,0 +1,47 @@
+import { readFile } from 'node:fs/promises';
+import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
+
+export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
+const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
+const paths = new Set(['/account','/account.js','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out']);
+export const personalAccountPath = path => paths.has(path);
+
+export async function installPersonalWalletAccount(env, server, createNeonAccount) {
+  const email = (env.PERSONAL_WALLET_OWNER_EMAIL || '').trim().toLowerCase();
+  const cookieSecret = env.PERSONAL_WALLET_COOKIE_SECRET;
+  if (env.PERSONAL_WALLET_ORIGIN !== PERSONAL_ORIGIN || env.NEON_AUTH_BASE_URL !== AUTH_ISSUER ||
+      !cookieSecret || cookieSecret.length < 32 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw Error('Invalid standalone wallet configuration');
+  const [{handleAuthProxyRequest}, script] = await Promise.all([
+    import('@neon/auth/server'), readFile(new URL('../dist/personal-account.js', import.meta.url))
+  ]);
+  const headers = {'cache-control':'no-store','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
+  const html = '<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CryptoS Wallet2027</title><script type="module" src="/account.js"></script></head><body><main><h1>CryptoS Wallet2027</h1><p>Вход в личный кошелёк через Google.</p><p id="status" role="status">Проверяем сессию…</p><button id="signin" hidden>Войти через Google</button><button id="signout" hidden>Выйти</button><p><a id="wallet" href="/account/wallet/personal/" hidden>Открыть кошелёк</a></p></main></body></html>';
+  const assets = new Map([
+    ['/account',{body:html,headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}}],
+    ['/account.js',{body:script,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}}]
+  ]);
+  let personalWalletStore = null;
+  // DB credentials belong exclusively to the isolated personal-wallet role.
+  // Keep disabled until migration and grants have been reviewed and applied.
+  if (env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true') {
+    const url = new URL(env.PERSONAL_WALLET_DATABASE_URL);
+    if (!['postgres:','postgresql:'].includes(url.protocol) || url.username !== 'personal_wallet_app' ||
+        url.hostname !== 'ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech' || url.pathname !== '/neondb' || !url.password) throw Error('Invalid personal wallet database');
+    for (const key of ['sslmode','sslcert','sslkey','sslrootcert','ssl','uselibpqcompat']) url.searchParams.delete(key);
+    const {Pool} = await import('pg');
+    const db = new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
+    db.on('error',()=>{});
+    server.once('close',()=>{void db.end();});
+    await db.query('SELECT 1 FROM personal_wallet.addresses LIMIT 0');
+    personalWalletStore = createPersonalWalletStore({withTransaction:async work=>{
+      const client=await db.connect();
+      try { await client.query('BEGIN'); const result=await work(client); await client.query('COMMIT'); return result; }
+      catch(error){ await client.query('ROLLBACK'); throw error; }
+      finally { client.release(); }
+    }});
+  }
+  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,financeOwnerEmail:email,
+    personalWalletStore,personalFiatSnapshots:null,proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
+    loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
+  return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
+}

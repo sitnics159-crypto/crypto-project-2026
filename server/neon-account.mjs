@@ -507,6 +507,10 @@ export function createSubscriptionReader(db, issuer) {
 }
 
 export async function installNeonAccount(env, server, {webhookReady=false}={}) {
+  if (env.PERSONAL_WALLET_STANDALONE === 'true') {
+    const { installPersonalWalletAccount } = await import('./personal-wallet-account.mjs');
+    return installPersonalWalletAccount(env, server, createNeonAccount);
+  }
   if (env.COMMERCIAL_NEON_ACCOUNT !== 'true') {
     console.log(JSON.stringify(accountReadiness(env,{webhookReady})));
     return;

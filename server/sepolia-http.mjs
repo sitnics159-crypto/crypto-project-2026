@@ -32,7 +32,7 @@ export function createNetworkStartLimits(now = Date.now) {
   };
 }
 
-export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, stripeOneTime, ...options } = {}) {
+export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientIdentity, account, stripeRefund, stripeCheckout, stripeOneTime, personalOnly = false, ...options } = {}) {
   // Fixed vocabulary only: never log request URLs, headers, bodies or exception text.
   const report = (network, status, reason) => {
     try { console.warn(JSON.stringify({ event: 'api_failure', network, status, reason })); } catch {}
@@ -53,6 +53,14 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
     outgoing.setHeader('X-Frame-Options', 'DENY');
     if (process.env.RENDER === 'true') outgoing.setHeader('Strict-Transport-Security', 'max-age=31536000');
     const accountPath = incoming.url?.split('?', 1)[0];
+    if (personalOnly && accountPath === '/' && ['GET','HEAD'].includes(incoming.method)) {
+      outgoing.writeHead(303, {'location':'/account','cache-control':'no-store'}).end();
+      return;
+    }
+    if (personalOnly && !['/healthz','/account','/account.js','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out'].includes(accountPath)) {
+      outgoing.writeHead(404, {'cache-control':'no-store'}).end();
+      return;
+    }
     // Tonkeeper opens the manifest origin with its own attribution query.
     // Serve a public entry page even when the optional preview is disabled.
     if (accountPath === '/' && ['GET','HEAD'].includes(incoming.method) &&
@@ -312,7 +320,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const account = {};
   let refundHandler, checkoutHandler, oneTimeHandler;
   let refundPending = true, checkoutPending = true, oneTimePending = true;
-  const server = createSepoliaHttpServer({ account, stripeOneTime: (req,res) => oneTimeHandler ? oneTimeHandler(req,res) : res.writeHead(oneTimePending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
+  const server = createSepoliaHttpServer({ account, personalOnly: process.env.PERSONAL_WALLET_STANDALONE === 'true', stripeOneTime: (req,res) => oneTimeHandler ? oneTimeHandler(req,res) : res.writeHead(oneTimePending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeCheckout: (req,res) => checkoutHandler ? checkoutHandler(req,res) : res.writeHead(checkoutPending ? 503 : 404, {'cache-control':'no-store'}).end(), stripeRefund: (req,res) => refundHandler ? refundHandler(req,res) : res.writeHead(refundPending ? 503 : 404, {'cache-control':'no-store'}).end(), clientIdentity: process.env.RENDER === 'true' && process.env.TRUST_RENDER_CLIENT_IP === 'true' ? renderClientIdentity : undefined, apiKey: process.env.BLOCKSCOUT_API_KEY?.trim(), preview, mainnet: { enabled: process.env.MAINNET_ENABLED === 'true', apiKey: process.env.BLOCKSCOUT_MAINNET_API_KEY?.trim() || process.env.BLOCKSCOUT_API_KEY?.trim() } });
   server.listen(port, host, () => {
     console.log('Sepolia API listening on port', server.address().port);
     import('./commercial-startup.mjs').then(({ startCommercialInfrastructure }) => startCommercialInfrastructure(server)).catch(() => console.warn('Commercial startup unavailable'));
