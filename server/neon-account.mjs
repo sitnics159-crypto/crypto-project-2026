@@ -20,6 +20,7 @@ import { installUsdWalletConnection } from './usd-wallet-connection.mjs';
 import { createUsdWalletReader } from './usd-wallet-reader.mjs';
 import { createReportFinanceReader } from './report-finance.mjs';
 import { createSettlementPreview } from '../settlement-wallet/preview.mjs';
+import { renderPersonalWalletPage } from '../settlement-wallet/page.mjs';
 
 const routes = new Map([
   ['/api/auth/sign-up/email', 'POST'],
@@ -148,7 +149,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isEntitlements = pathname === '/api/account/entitlements';
     const isFinance = pathname === '/api/account/finance';
     const isOwnership = pathname === '/api/account/wallet/ownership';
-    const isPersonalWalletPreview = pathname === '/api/account/wallet/personal-preview';
+    const isPersonalWalletPage = pathname === '/account/wallet/personal/';
+    const isPersonalWalletPreview = isPersonalWalletPage || pathname === '/api/account/wallet/personal-preview';
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
     const isTonHandoff = pathname === '/api/account/ton/handoff';
@@ -170,18 +172,18 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     }
     // Permit top-level wallet document navigation from external links only.
     // All API requests retain the original origin and fetch-site checks.
-    const walletNavigation = isWallet && request.method === 'GET' &&
+    const walletNavigation = (isWallet || isPersonalWalletPage) && request.method === 'GET' &&
       request.headers.get('sec-fetch-mode') === 'navigate' &&
       request.headers.get('sec-fetch-dest') === 'document';
     // A wallet document is a browser entry point, not an API.
     // Send unauthenticated users to the fixed same-origin sign-in page.
-    const signInRequired = () => isWallet
+    const signInRequired = () => (isWallet || isPersonalWalletPage)
       ? new Response(null, {status:303, headers:{...privateHeaders, location:accountEntryURL(origin, googleEnabled)}})
       : json(401, {error:'sign_in_required'});
     const source = request.headers.get('origin');
     // External top-level links may reach the account entry page, but never
     // receive a protected document or bypass the origin check.
-    if (isWallet && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
+    if ((isWallet || isPersonalWalletPage) && !source && request.headers.get('sec-fetch-mode') === 'navigate' &&
         request.headers.get('sec-fetch-dest') === 'document' &&
         ['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site'))) {
       return signInRequired();
@@ -339,6 +341,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        if (isPersonalWalletPage) return new Response(renderPersonalWalletPage(),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}});
         return json(200,createSettlementPreview());
       }
       // Ownership is independent of finance totals. Never query the ledger to
