@@ -1,0 +1,39 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSettlementPreview,getSettlementAsset,SETTLEMENT_WALLET_ID} from './preview.mjs';
+
+test('only USD fiat, USDT on TON and native ETH on Ethereum are in scope',()=>{
+  const preview=createSettlementPreview();
+  assert.deepEqual(preview.assets.map(({asset,rail})=>[asset,rail]),[
+    ['USD','fiat-usd'],['USDT','ton-mainnet'],['ETH','ethereum-mainnet']
+  ]);
+  assert.equal(preview.walletId,SETTLEMENT_WALLET_ID);
+  assert.equal(getSettlementAsset('USD','fiat-usd').kind,'fiat');
+  assert.equal(getSettlementAsset('USDT','ton-mainnet').kind,'token');
+  assert.equal(getSettlementAsset('ETH','ethereum-mainnet').kind,'native');
+});
+test('other currencies, networks and asset/rail combinations fail closed',()=>{
+  for(const [asset,rail] of [
+    ['CHF','fiat-chf'],['BTC','bitcoin-mainnet'],['TON','ton-mainnet'],
+    ['USDC','ethereum-mainnet'],['USDT','tron-mainnet'],['USDT','ethereum-mainnet'],
+    ['USD','ethereum-mainnet'],['ETH','sepolia']
+  ])assert.equal(getSettlementAsset(asset,rail),null);
+});
+test('unconfigured wallets never report a balance or a payment destination',()=>{
+  const preview=createSettlementPreview();
+  assert.equal(preview.paymentsEnabled,false);
+  assert.equal(preview.mode,'unconfigured');
+  for(const asset of preview.assets){
+    assert.equal(asset.balanceAtomic,null);
+    assert.equal(asset.recipient,null);
+    assert.equal(asset.connectionStatus,'not_configured');
+  }
+});
+test('each preview is independent and metadata is immutable',()=>{
+  const a=createSettlementPreview();
+  a.assets[0].balanceAtomic='999';
+  a.assets[0].rail='wrong';
+  assert.equal(createSettlementPreview().assets[0].balanceAtomic,null);
+  assert.equal(createSettlementPreview().assets[0].rail,'fiat-usd');
+  assert.ok(Object.isFrozen(getSettlementAsset('USD','fiat-usd')));
+});
