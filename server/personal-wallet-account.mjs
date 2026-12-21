@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { createPersonalWatchReader } from '../settlement-wallet/personal-public-watch.mjs';
 import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
@@ -41,7 +42,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     }});
   }
   const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,financeOwnerEmail:email,
-    personalWalletStore,personalFiatSnapshots:null,proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
+    personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
 }
