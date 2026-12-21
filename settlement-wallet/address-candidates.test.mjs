@@ -37,3 +37,10 @@ test('canonical existing-address records detect duplicate and unknown comparison
  assert.equal(createRecipientCandidate(e,{existingRecipients:[{...e,address:eth.toLowerCase()}]}).duplicateOfExisting,true);
  assert.equal(createRecipientCandidate(e,{existingRecipients:[{...e,address:'unsupported'}]}).duplicateOfExisting,null);
 });
+
+ test('native TON and TON token owners are the same canonical identity',()=>{
+ const input={asset:'TON',rail:'ton-mainnet',address:ton(0x51),source:'keeper'};
+ assert.equal(createRecipientCandidate(input,{existingRecipients:[{asset:'USDT',rail:'ton-mainnet',address:ton(0x11)}]}).duplicateOfExisting,true);
+ assert.equal(createRecipientCandidate(input,{existingRecipients:[{asset:'USDT',rail:'ton-mainnet',address:'malformed'}]}).duplicateOfExisting,null);
+ assert.equal(createRecipientCandidate(input,{existingRecipients:[]}).duplicateOfExisting,false);
+ });
