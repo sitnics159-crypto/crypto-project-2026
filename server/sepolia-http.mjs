@@ -19,6 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { createBlockscoutHandler } from './blockscout-sepolia.mjs';
 
 import { createMainnetHandler } from './blockscout-mainnet.mjs';
+import { personalAccountPath } from './personal-wallet-account.mjs';
 
 export function createNetworkStartLimits(now = Date.now) {
   let starts = [];
@@ -57,7 +58,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
       outgoing.writeHead(303, {'location':'/account','cache-control':'no-store'}).end();
       return;
     }
-    if (personalOnly && !['/healthz','/account','/account.js','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out'].includes(accountPath)) {
+    if (personalOnly && accountPath !== '/healthz' && !personalAccountPath(accountPath)) {
       outgoing.writeHead(404, {'cache-control':'no-store'}).end();
       return;
     }
