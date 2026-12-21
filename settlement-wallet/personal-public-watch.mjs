@@ -1,6 +1,8 @@
 import { normalizePublicRecipient } from './address-candidates.mjs';
 import { readPersonalPublicBalance } from './personal-crypto-balance.mjs';
 import { readBoundedJson } from '../server/bounded-json.mjs';
+import { readEthereumRpcBalance } from '../server/wallet-public-rpc.mjs';
+import { parseTonAccount, parseToken, USDT_MASTER } from '../wallet/ton-preview.mjs';
 // Server-configured public addresses only. Do not expose addresses in HTML or claim custody.
 const unavailable=asset=>({asset,status:'unavailable',amount:null,contributesToBalance:false});
 async function btc(address,fetcher){
@@ -16,11 +18,41 @@ async function btc(address,fetcher){
   return {asset:'BTC',status:'public_indexed',amount:BigInt(str.slice(0,-8)).toString()+(frac?'.'+frac:''),source:'mempool.space confirmed UTXO',observedAt:new Date().toISOString(),contributesToBalance:false};
  }catch{return unavailable('BTC');}
 }
+const observation=(asset,amount,source)=>({asset,status:'public_indexed',amount,source,observedAt:new Date().toISOString(),contributesToBalance:false});
+async function watchEth(address,fetcher){
+ const a=normalizePublicRecipient('ETH','ethereum-mainnet',address);
+ if(!a)return [unavailable('ETH')];
+ const primary=await readPersonalPublicBalance('ETH','ethereum-mainnet',address,{fetcher});
+ if(primary[0]?.status==='public_indexed')return primary;
+ try {
+  const {address:returned,wei}=await readEthereumRpcBalance(fetcher,a.identity);
+  if(returned!==a.identity)return primary;
+  const s=wei.padStart(19,'0'),fraction=s.slice(-18).replace(/0+$/,'');
+  return [observation('ETH',BigInt(s.slice(0,-18)).toString()+(fraction?'.'+fraction:''),'Ethereum RPC (PublicNode)')];
+ }catch{return primary;}
+}
+async function watchTon(address,fetcher){
+ const a=normalizePublicRecipient('TON','ton-mainnet',address);
+ if(!a)return [unavailable('TON'),unavailable('USDT')];
+ const primary=await readPersonalPublicBalance('TON','ton-mainnet',address,{fetcher});
+ return Promise.all(primary.map(async item=>{
+  if(item.status==='public_indexed')return item;
+  try{
+   const base='https://tonapi.io/v2/accounts/'+encodeURIComponent(a.identity);
+   const url=item.asset==='TON'?base:base+'/jettons/'+encodeURIComponent(USDT_MASTER);
+   const r=await fetcher(url,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
+   if(!r.ok)return item;
+   const body=await readBoundedJson(r,128*1024);
+   const amount=item.asset==='TON'?parseTonAccount(body,a.identity):parseToken(body);
+   return observation(item.asset,amount,'TonAPI');
+  }catch{return item;}
+ }));
+}
 export function createPersonalWatchReader(env,{fetcher=fetch}={}){
  const eth=env.PERSONAL_WALLET_WATCH_ETH?.trim(),ton=env.PERSONAL_WALLET_WATCH_TON?.trim(),bitcoin=env.PERSONAL_WALLET_WATCH_BTC?.trim();
  return async()=> (await Promise.all([
-  eth?readPersonalPublicBalance('ETH','ethereum-mainnet',eth,{fetcher}):[],
-  ton?readPersonalPublicBalance('TON','ton-mainnet',ton,{fetcher}):[],
+  eth?watchEth(eth,fetcher):[],
+  ton?watchTon(ton,fetcher):[],
   bitcoin?btc(bitcoin,fetcher):[]
  ])).flat();
 }

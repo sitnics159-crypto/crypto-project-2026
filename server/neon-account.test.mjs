@@ -659,3 +659,38 @@ test('personal ownership routes are owner-only; public balance follows verified 
  const enabled=createNeonAccount({...config,assets:new Map([['/account/wallet/walletconnect-bundle.mjs',{body:'fixture',headers:{'content-type':'text/javascript'}}]])});
  const ok=await enabled(request());assert.equal(ok.status,200);assert.match(await ok.text(),/personal-wc-start/);assert.match(ok.headers.get('content-security-policy'),/wss:\/\/relay\.walletconnect\.com/);assert.match(ok.headers.get('content-security-policy'),/script-src 'self'/);active=false;assert.equal((await enabled(request())).status,303);
  });
+
+import { createPersonalWatchReader as readConfiguredPublicWatch } from '../settlement-wallet/personal-public-watch.mjs';
+import { USDT_MASTER as personalWatchUsdtMaster } from '../wallet/ton-preview.mjs';
+test('standalone watch reuses old Ethereum RPC only when primary fails and checks chain',async()=>{
+ const address='0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
+ const calls=[];
+ const read=readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_ETH:address},{fetcher:async (url,options)=>{
+  calls.push(url);
+  if(url.startsWith('https://eth.blockscout.com/'))return new Response('',{status:503});
+  assert.equal(url,'https://ethereum-rpc.publicnode.com');
+  const req=JSON.parse(options.body);
+  if(req.method==='eth_chainId')return Response.json({jsonrpc:'2.0',id:1,result:'0x1'});
+  assert.equal(req.method,'eth_getBalance');assert.deepEqual(req.params,[address.toLowerCase(),'latest']);
+  return Response.json({jsonrpc:'2.0',id:1,result:'0xde0b6b3a7640000'});
+ }});
+ const [result]=await read();assert.equal(calls.length,3);assert.equal(result.amount,'1');assert.equal(result.source,'Ethereum RPC (PublicNode)');assert.equal(result.contributesToBalance,false);
+ const [wrongChain]=await readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_ETH:address},{fetcher:async url=>url.includes('blockscout')?new Response('',{status:503}):Response.json({jsonrpc:'2.0',id:1,result:'0x5'})})();
+ assert.equal(wrongChain.status,'unavailable');
+});
+test('standalone watch uses old TonAPI parser for TON and USDT, no zero on failure',async()=>{
+ const raw='0:'+'ab'.repeat(32);const bytes=Buffer.alloc(36);bytes[0]=0x51;Buffer.from(raw.slice(2),'hex').copy(bytes,2);
+ let crc=0;for(const b of bytes.subarray(0,34)){crc^=b<<8;for(let i=0;i<8;i++)crc=((crc&0x8000)?((crc<<1)^0x1021):(crc<<1))&0xffff;}bytes.writeUInt16BE(crc,34);
+ const address=bytes.toString('base64url');
+ const result=await readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_TON:address},{fetcher:async url=>{
+  if(url.startsWith('https://toncenter.com/'))return new Response('',{status:503});
+  const base='https://tonapi.io/v2/accounts/'+encodeURIComponent(raw);
+  if(url===base)return Response.json({address:raw,status:'active',balance:500000000});
+  assert.equal(url,base+'/jettons/'+encodeURIComponent(personalWatchUsdtMaster));
+  return Response.json({balance:'1250000',jetton:{address:personalWatchUsdtMaster,decimals:6},wallet_address:{address:'0:'+'cd'.repeat(32)}});
+ }})();
+ assert.deepEqual(result.map(x=>[x.asset,x.amount,x.source]),[['TON','0.5','TonAPI'],['USDT','1.25','TonAPI']]);
+ assert.ok(result.every(x=>x.contributesToBalance===false));
+ const missing=await readConfiguredPublicWatch({PERSONAL_WALLET_WATCH_TON:address},{fetcher:async()=>new Response('',{status:404})})();
+ assert.ok(missing.every(x=>x.amount===null&&x.status==='unavailable'));
+});
