@@ -615,3 +615,13 @@ test('personal wallet preview reuses owner session and never reads the original 
  user={...user,banned:false,emailVerified:false};assert.equal((await request()).status,403);
  active=false;assert.equal((await request()).status,401);
 });
+
+
+test('personal wallet HTML is protected by existing owner authentication',async()=>{
+ const origin='https://account.example';let user={id:'subject-owner',email:'owner@example.com',emailVerified:true};let active=true;
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null)});
+ const request=()=>handler(new Request(origin+'/account/wallet/personal/',{headers:{origin}}));
+ const ok=await request();assert.equal(ok.status,200);assert.match(ok.headers.get('content-type'),/text\/html/);assert.equal(ok.headers.get('cache-control'),'no-store');assert.match(ok.headers.get('content-security-policy'),/frame-ancestors 'none'/);const body=await ok.text();assert.match(body,/Личный кошелёк/);assert.match(body,/Не подключено/);assert.match(body,/Bybit/);assert.doesNotMatch(body,/<script|owner@example\.com/);
+ user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
+ active=false;assert.equal((await request()).status,303);
+});
