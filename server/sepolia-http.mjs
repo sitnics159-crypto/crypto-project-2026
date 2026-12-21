@@ -57,7 +57,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
       outgoing.writeHead(303, {'location':'/account','cache-control':'no-store'}).end();
       return;
     }
-    if (personalOnly && !['/healthz','/account','/account.js','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out'].includes(accountPath)) {
+    if (personalOnly && !['/healthz','/account','/account.js','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-watch-ton.mjs','/account/wallet/personal/personal-tonconnect-manifest.json','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify'].includes(accountPath)) {
       outgoing.writeHead(404, {'cache-control':'no-store'}).end();
       return;
     }
