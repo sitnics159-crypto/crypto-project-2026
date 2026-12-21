@@ -32,7 +32,7 @@ export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math
       // TON verifier accepts a hex payload. Scope marker + 192 bits of entropy.
       const nonce='435032303237544f'+randomBytes(24).toString('hex');
       const identity=normalizePublicRecipient(asset,rail,address).identity;
-      const message=asset==='ETH'?'Crypto Projects 2027 personal wallet ownership proof ONLY\nNo transaction, approval or transfer\nOrigin: '+ORIGIN+'\nChain ID: 1\nAddress: '+identity+'\nNonce: '+nonce+'\nIssued At: '+now:null;
+      const message=asset==='ETH'?'CryptoS Wallet2027 personal wallet ownership proof ONLY\nNo transaction, approval or transfer\nOrigin: '+ORIGIN+'\nChain ID: 1\nAddress: '+identity+'\nNonce: '+nonce+'\nIssued At: '+now:null;
       pending.set(k,{sessionId,candidate,identity,payload:nonce,issuedAt:now,message});
       return {asset,rail,scope:'personal_wallet_ownership_only',expiresAt:now+TTL,...(asset==='ETH'?{message}:{payload:nonce})};
     },
