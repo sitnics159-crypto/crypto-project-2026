@@ -41,3 +41,11 @@ Optional server-only setting `PERSONAL_USD_SNAPSHOTS_JSON` accepts an array of a
 [{"provider":"paypal","currency":"USD","balanceMinor":"1234","observedAt":"2026-01-01T00:00:00.000Z","source":"statement"}]
 ```
 These are manually reported historical observations, never independently verified by the provider. Missing or malformed values display unavailable. Observations older than 24 hours are marked stale. No aggregate, no payment, no live connection, no database writes or commercial revenue. Only the existing owner-protected GET routes can return the observations. Never store real observations in GitHub. Updating the Render environment is a separate authorized step and may trigger a redeploy.
+
+## Personal wallet proof preparation (P0)
+
+`personal-address-proofs.mjs` is an isolated, ephemeral proof helper for ETH/Ethereum Mainnet and a TON Mainnet wallet intended for USDT. ETH uses a Crypto Projects 2027-specific EIP-191 message (https://eips.ethereum.org/EIPS/eip-191); TON uses a scoped random, expiring, one-use payload and the existing TON Proof signature primitive (https://docs.ton.org/applications/ton-connect/how-to/ton-proof). A TON wallet proof does not identify a USDT jetton, establish its balance, or authorize a transfer. Bitcoin remains reserve-only and no TRON or USDC activation is included.
+
+A future **owner-authenticated** server route must pass the existing private registry from trusted server-side storage at issue and verification, never from a client. A duplicate or unknown comparison fails closed; do not use an empty registry unless its completeness has been established. The TON resolver must resolve the actual wallet's trusted public key independently (not a key sent by the client). The helper does not persist proof, configure a recipient, connect a wallet, or publish payment instructions. Independent route authorization, request throttling, durable separate registry design and review of proof verification are required before integration; production migrations require separate consent. Tests use generated/fixed fictional fixture keys only. No actual owner's keys or addresses belong in GitHub.
+
+Tests: `node --test settlement-wallet/personal-address-proofs.test.mjs`. Fiat USD functionality and current PayPal/maib configuration are unchanged.
