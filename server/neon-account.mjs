@@ -77,7 +77,9 @@ export function createFinanceReader(db) {
   });
  };
 }
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalBalanceReader = readPersonalCryptoBalance }) {
+const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
+
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '' }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -157,6 +159,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalProofVerify = pathname === '/api/account/wallet/personal-proof/verify';
     const isPersonalProof = isPersonalProofIssue || isPersonalProofVerify;
     const personalProofEnabled = !!personalAddressProofs && typeof walletRegistry?.readExistingPersonalRecipients === 'function';
+    const personalWcEnabled = personalProofEnabled && /^[a-f0-9]{32}$/i.test(personalWalletConnectProjectId) && assets.has('/account/wallet/walletconnect-bundle.mjs');
     if (isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
     const personalWalletTracking = isPersonalWalletPage && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
     const isTonIssue = pathname === '/api/account/ton/challenge';
@@ -363,7 +366,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
-        if (isPersonalWalletPage) return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'":"")}});
+        if (isPersonalWalletPage) return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:''),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")}});
         return json(200,createSettlementPreview(personalFiatSnapshots));
       }
       // Ownership is independent of finance totals. Never query the ledger to
@@ -635,7 +638,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
       const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
       const doc = assets.get('/account/wallet/');
       doc.body = doc.body.replace('<html lang="ru">', '<html lang="ru" data-walletconnect-project-id="'+wcProjectId+'">');
-      const extra = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
+      const extra = WALLETCONNECT_CONNECT_SOURCES;
       doc.headers['content-security-policy'] = doc.headers['content-security-policy'].replace('; form-action', extra+'; form-action');
       doc.body = doc.body.replace('; base-uri', extra+'; base-uri');
       assets.set('/account/wallet/walletconnect-bundle.mjs', {body:bundle,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
@@ -659,6 +662,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     handle: createNeonAccount({
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance, loadReportFinance, usdWalletDb,
+      personalWalletConnectProjectId: assets.has('/account/wallet/walletconnect-bundle.mjs') ? wcProjectId : '',
       requestManualOrder: manualOrdersEnabled ? requestManualOrder : null,
       walletRegistry: origin.origin === 'https://crypto-project-2026.onrender.com' && env.WALLET_REGISTRY_ENABLED === 'true' ? createWalletRegistry(db) : null,
       personalAddressProofs: isProductionOrigin && env.WALLET_REGISTRY_ENABLED === 'true' ? createPersonalAddressProofs({resolveTrustedTonKey:address=>resolveTonOwnerKey(address,{allowCandidate:true})}) : null,
