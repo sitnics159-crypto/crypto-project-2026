@@ -4,8 +4,10 @@ import { readPersonalFiatSnapshots } from './personal-fiat-snapshots.mjs';
 export const SETTLEMENT_WALLET_ID = 'settlement-wallet-v1';
 const assets = Object.freeze([
   Object.freeze({asset:'USD',kind:'fiat',rail:'fiat-usd',decimals:2}),
+  Object.freeze({asset:'TON',kind:'native',rail:'ton-mainnet',decimals:9}),
   Object.freeze({asset:'USDT',kind:'token',rail:'ton-mainnet',decimals:6}),
-  Object.freeze({asset:'ETH',kind:'native',rail:'ethereum-mainnet',decimals:18}),
+  // Wrapped ETH is planned only; no master contract or decimal precision has been verified.
+  Object.freeze({asset:'ETH',kind:'token',rail:'ton-mainnet',decimals:null,tokenVerified:false}),
   Object.freeze({asset:'BTC',kind:'native',rail:'bitcoin-mainnet',decimals:8})
 ]);
 
