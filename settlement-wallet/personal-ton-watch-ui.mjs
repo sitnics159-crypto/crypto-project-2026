@@ -1,0 +1,97 @@
+// Mobile TON Connect is signature-only, using the same pinned SDK and Keeper bridge as 2026.
+const API='/api/account/wallet/personal-ton-proof/';
+const source={universalLink:'https://app.tonkeeper.com/ton-connect',bridgeUrl:'https://bridge.tonapi.io/bridge'};
+export function keeperLinks(link,payload,origin){
+ const url=new URL(link);
+ if(url.origin!=='https://app.tonkeeper.com'||url.pathname!=='/ton-connect'||url.hash||
+    !/^[a-f0-9]{64}$/i.test(url.searchParams.get('id')||'')||url.searchParams.get('v')!=='2')throw Error('invalid_link');
+ const req=JSON.parse(url.searchParams.get('r'));
+ if(req.manifestUrl!==origin+'/account/wallet/personal/tonconnect-manifest.json'||!Array.isArray(req.items)||req.items.length!==2||
+    !req.items.some(x=>x.name==='ton_addr'&&x.network==='-239')||!req.items.some(x=>x.name==='ton_proof'&&x.payload===payload))throw Error('invalid_link');
+ return {native:'tonkeeper-tc://'+url.search,https:url.href};
+}
+export function keeperProof(wallet,payload){
+ const item=wallet?.connectItems?.tonProof?.proof;
+ if(wallet?.account?.chain!=='-239'||!/^0:[a-f0-9]{64}$/.test(wallet?.account?.address||'')||item?.payload!==payload)return null;
+ return {address:wallet.account.address,network:'-239',proof:item};
+}
+async function post(path,body){
+ const c=new AbortController(), timer=setTimeout(()=>c.abort(),45000);
+ try{
+  const r=await fetch(API+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(body),signal:c.signal});
+  if(r.status===401)throw Error('session');
+  if(!r.ok)throw Error('rejected');
+  return await r.json();
+ }finally{clearTimeout(timer);}
+}
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+if(typeof document!=='undefined'){
+ const get=id=>document.getElementById('personal-ton-watch-'+id);
+ const start=get('start'),cancel=get('cancel'),open=get('open'),fallback=get('fallback'),status=get('status');
+ if(start&&cancel&&open&&fallback&&status){
+  let ui=null,attempt=null;
+  const report=message=>{status.textContent=message;};
+  const hideLinks=()=>{for(const a of [open,fallback]){a.hidden=true;a.removeAttribute('href');}};
+  const finish=(a,message)=>{
+   if(attempt!==a)return;
+   attempt=null;clearTimeout(a.timer);hideLinks();cancel.hidden=true;start.disabled=false;
+   try{a.unsubscribe?.();ui?.connector.pauseConnection();}catch{}
+   report(message);
+  };
+  const verify=async wallet=>{
+   const a=attempt;if(!a||!a.payload||a.verifying)return;
+   const proof=keeperProof(wallet,a.payload);
+   if(!proof){if(wallet)finish(a,'Tonkeeper не вернул TON Proof для TON Mainnet. Начните заново.');return;}
+   a.verifying=true;hideLinks();cancel.hidden=true;report('Проверяем подпись и адрес на сервере…');
+   try{
+    const result=await post('verify',proof);
+    if(attempt!==a)return;
+    if(result.ownershipVerified!==true||result.financialActivation!==false||result.persisted!==false||result.scope!=='personal_watch_signature_only')throw Error('rejected');
+    finish(a,'Владение TON подтверждено для текущей сессии. Переводы отключены.');
+    const state=document.getElementById('personal-state-TON');if(state)state.textContent='TON Proof подтверждён для текущей сессии';
+    start.textContent='Повторить проверку TON';
+   }catch{finish(a,'Сервер не подтвердил подпись настроенного адреса. Проверьте выбранный TON-кошелёк и повторите попытку.');}
+  };
+  function recover(){if(attempt&&ui){try{ui.connector.unPauseConnection();void verify(ui.connector.wallet);}catch{}}}
+  window.addEventListener('pageshow',recover);window.addEventListener('focus',recover);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)recover();});
+  cancel.addEventListener('click',()=>{if(attempt&&!attempt.verifying)finish(attempt,'Запрос отменён.');});
+  for(const a of [open,fallback])a.addEventListener('click',e=>{if(!attempt||Date.now()>=attempt.expiresAt){e.preventDefault();if(attempt)finish(attempt,'Срок запроса истёк.');}else recover();});
+  start.addEventListener('click',async()=>{
+   if(attempt)return;
+   const a={payload:null,expiresAt:0,verifying:false};attempt=a;start.disabled=true;cancel.hidden=false;
+   a.timer=setTimeout(()=>finish(a,'Срок ожидания истёк. Начните новый запрос.'),300000);
+   try{
+    report('Подготавливаем TON Connect…');
+    for(let i=0;i<50&&!window.TON_CONNECT_UI?.TonConnectUI;i++)await wait(100);
+    if(attempt!==a)return;
+    if(!window.TON_CONNECT_UI?.TonConnectUI)throw Error('sdk');
+    if(!ui){
+     ui=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/account/wallet/personal/tonconnect-manifest.json',analytics:{enabled:false}});
+     ui.setConnectionNetwork('-239');
+     await ui.connectionRestored;
+    }
+    if(attempt!==a)return;
+    if(ui.connector.wallet){ui.connector.unPauseConnection();await ui.connector.disconnect();}
+    if(attempt!==a)return;
+    const challenge=await post('challenge',{});
+    if(attempt!==a)return;
+    if(!/^435032303237544f[a-f0-9]{48}$/.test(challenge.payload)||!Number.isSafeInteger(challenge.expiresAt)||challenge.expiresAt*1000<=Date.now())throw Error('challenge');
+    a.payload=challenge.payload;a.expiresAt=challenge.expiresAt*1000;
+    a.unsubscribe=ui.connector.onStatusChange(wallet=>{if(attempt===a&&wallet)void verify(wallet);},()=>finish(a,'Tonkeeper отменил или не завершил подключение. Повторите попытку.'));
+    const key=['tonkeeper','tonkeeperPro'].find(k=>typeof window[k]?.tonconnect?.connect==='function');
+    if(key){
+     report('Подтвердите только TON Proof в Tonkeeper.');
+     ui.connector.unPauseConnection();ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    }else{
+     const link=ui.connector.connect(source,{tonProof:a.payload});
+     if(attempt!==a)return;
+     const links=keeperLinks(link,a.payload,location.origin);
+     ui.connector.unPauseConnection();
+     open.href=links.native;open.hidden=false;fallback.href=links.https;fallback.hidden=false;
+     report('Откройте Tonkeeper на этом телефоне, подтвердите TON Proof и вернитесь в эту вкладку. Не подтверждайте перевод.');
+    }
+   }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Обновите страницу и повторите попытку.');}
+  });
+ }
+}

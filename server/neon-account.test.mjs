@@ -707,3 +707,51 @@ test('only two matching provider observations can report absence of a USDT walle
  const ok=(await read()).find(x=>x.asset==='USDT');assert.equal(ok.status,'public_no_token_wallet');assert.equal(ok.amount,'0');assert.equal(ok.contributesToBalance,false);
  const unknown=(await read(false)).find(x=>x.asset==='USDT');assert.equal(unknown.status,'unavailable');assert.equal(unknown.amount,null);
 });
+
+import { generateKeyPairSync as mobileKeyPair, sign as mobileSign } from 'node:crypto';
+import { createPersonalTonWatchProof } from '../settlement-wallet/personal-ton-watch-proof.mjs';
+import { proofDigest as mobileDigest, DOMAIN as legacyTonDomain, PERSONAL_WATCH_DOMAIN } from '../commercial/ton-owner-proof.mjs';
+import { keeperLinks, keeperProof } from '../settlement-wallet/personal-ton-watch-ui.mjs';
+
+test('standalone mobile TON proof is owner-only, scoped to configured recipient, domain and session; never persists or activates payments',async()=>{
+ const raw='0:'+'ab'.repeat(32),bytes=Buffer.alloc(36);bytes[0]=0x51;Buffer.from(raw.slice(2),'hex').copy(bytes,2);
+ let crc=0;for(const b of bytes.subarray(0,34)){crc^=b<<8;for(let i=0;i<8;i++)crc=((crc&0x8000)?((crc<<1)^0x1021):(crc<<1))&0xffff;}bytes.writeUInt16BE(crc,34);
+ const address=bytes.toString('base64url'),origin='https://'+PERSONAL_WATCH_DOMAIN;
+ const {publicKey,privateKey}=mobileKeyPair('ed25519');
+ let now=1000, keyCalls=0;
+ const api=createPersonalTonWatchProof({address,clock:()=>now,resolveTrustedKey:async a=>{assert.equal(a,raw);keyCalls++;return publicKey.export({format:'der',type:'spki'}).subarray(-32);}});
+ const handler=createNeonAccount({origin,assets:new Map(),googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',personalTonWatchProof:api,
+  personalWatchReader:async()=>[{asset:'TON',status:'public_indexed',amount:'0',source:'TonAPI'}],
+  proxy:async r=>{const cookie=r.headers.get('cookie');return Response.json(cookie?{user:{id:'u',emailVerified:true,email:cookie==='other'?'other@example.com':'owner@example.com'},session:{userId:'u',id:cookie}}:null);},
+  loadSubscription:async()=>{throw Error('not allowed');}});
+ const call=(path,body,cookie='owner',source=origin)=>handler(new Request(origin+path,{method:body===undefined?'GET':'POST',headers:{cookie,origin:source,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})}));
+ const prefix='/api/account/wallet/personal-ton-proof/';
+ assert.equal((await call(prefix+'challenge',{},'')).status,401);
+ assert.equal((await call(prefix+'challenge',{},'other')).status,403);
+ assert.equal((await call(prefix+'challenge',{},'owner','https://evil.example')).status,403);
+ assert.equal((await call(prefix+'challenge',{address})).status,400);
+ assert.equal((await call('/api/account/wallet/personal-proof/challenge',{})).status,404);
+ const page=await call('/account/wallet/personal/');assert.match(await page.text(),/Подключить Tonkeeper/);assert.match(page.headers.get('content-security-policy'),/https:\/\/bridge\.tonapi\.io/);
+ const {payload}=await (await call(prefix+'challenge',{})).json();
+ const signature=domain=>{const proof={timestamp:now,domain:{value:domain,lengthBytes:Buffer.byteLength(domain)},payload};proof.signature=mobileSign(null,mobileDigest(raw,proof,{allowCandidate:true,domain}),privateKey).toString('base64');return {address:raw,network:'-239',proof};};
+ assert.equal((await call(prefix+'verify',signature(legacyTonDomain))).status,403);
+ assert.equal((await call(prefix+'verify',{...signature(PERSONAL_WATCH_DOMAIN),network:'-3'})).status,403);
+ assert.equal((await call(prefix+'verify',{...signature(PERSONAL_WATCH_DOMAIN),address:'0:'+'cd'.repeat(32)})).status,403);
+ assert.equal((await call(prefix+'verify',signature(PERSONAL_WATCH_DOMAIN),'second-session')).status,403);
+ assert.equal(keyCalls,0);
+ const result=await (await call(prefix+'verify',signature(PERSONAL_WATCH_DOMAIN))).json();assert.deepEqual(result,{ownershipVerified:true,financialActivation:false,persisted:false,scope:'personal_watch_signature_only'});
+ assert.equal((await call(prefix+'verify',signature(PERSONAL_WATCH_DOMAIN))).status,403);
+ assert.match(await (await call('/account/wallet/personal/')).text(),/Владение TON подтверждено для текущей сессии/);
+ assert.doesNotMatch(await (await call('/account/wallet/personal/',undefined,'second-session')).text(),/Владение TON подтверждено для текущей сессии/);
+ now+=3601;assert.equal(api.isVerified('owner'),false);
+});
+test('mobile link restricts wallet origin, Mainnet and proof-only request',()=>{
+ const payload='435032303237544f'+'ab'.repeat(24), origin='https://'+PERSONAL_WATCH_DOMAIN;
+ const request={manifestUrl:origin+'/account/wallet/personal/tonconnect-manifest.json',items:[{name:'ton_addr',network:'-239'},{name:'ton_proof',payload}]};
+ const url='https://app.tonkeeper.com/ton-connect?v=2&id='+'a'.repeat(64)+'&r='+encodeURIComponent(JSON.stringify(request));
+ assert.match(keeperLinks(url,payload,origin).native,/^tonkeeper-tc:\/\//);
+ assert.throws(()=>keeperLinks(url.replace('app.tonkeeper.com','evil.example'),payload,origin));
+ assert.throws(()=>keeperLinks(url,'bad',origin));
+ assert.equal(keeperProof({account:{chain:'-3',address:'0:'+'ab'.repeat(32)},connectItems:{tonProof:{proof:{payload}}}},payload),null);
+ assert.equal(keeperProof({account:{chain:'-239',address:'0:'+'ab'.repeat(32)},connectItems:{tonProof:{proof:{payload}}}},payload).proof.payload,payload);
+});
