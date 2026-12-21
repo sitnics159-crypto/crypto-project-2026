@@ -707,3 +707,29 @@ test('only two matching provider observations can report absence of a USDT walle
  const ok=(await read()).find(x=>x.asset==='USDT');assert.equal(ok.status,'public_no_token_wallet');assert.equal(ok.amount,'0');assert.equal(ok.contributesToBalance,false);
  const unknown=(await read(false)).find(x=>x.asset==='USDT');assert.equal(unknown.status,'unavailable');assert.equal(unknown.amount,null);
 });
+
+import { generateKeyPairSync as watchTonKeyPair, sign as watchTonSign } from 'node:crypto';
+import { createPersonalWatchTonProof } from '../settlement-wallet/personal-watch-ton-proof.mjs';
+import { proofDigest as desktopTonDigest, PERSONAL_WATCH_DOMAIN as desktopTonDomain, DOMAIN as oldTonDomain } from '../commercial/ton-owner-proof.mjs';
+test('desktop Tonkeeper proof binds new domain, configured watch address and owner session; no registry write',async()=>{
+ const raw='0:'+'ab'.repeat(32);const bytes=Buffer.alloc(36);bytes[0]=0x51;Buffer.from(raw.slice(2),'hex').copy(bytes,2);
+ let crc=0;for(const b of bytes.subarray(0,34)){crc^=b<<8;for(let i=0;i<8;i++)crc=((crc&0x8000)?((crc<<1)^0x1021):(crc<<1))&0xffff;}bytes.writeUInt16BE(crc,34);
+ const {privateKey,publicKey}=watchTonKeyPair('ed25519');const trusted=publicKey.export({format:'der',type:'spki'}).subarray(-32);
+ let now=1000;const service=createPersonalWatchTonProof(bytes.toString('base64url'),{clock:()=>now,resolveTrustedKey:async address=>{assert.equal(address,raw);return trusted;}});
+ const c=service.issue('s1');
+ const signFor=domain=>{const proof={payload:c.payload,timestamp:now,domain:{value:domain,lengthBytes:Buffer.byteLength(domain)}};proof.signature=watchTonSign(null,desktopTonDigest(raw,proof,{allowCandidate:true,domain}),privateKey).toString('base64');return {address:raw,network:'-239',proof};};
+ const input=signFor(desktopTonDomain);
+ assert.equal((await service.verify('s2',input)).ownershipVerified,false);
+ assert.equal((await service.verify('s1',signFor(oldTonDomain))).ownershipVerified,false);
+ assert.equal((await service.verify('s1',{...input,address:'0:'+'cd'.repeat(32)})).ownershipVerified,false);
+ const checked=await service.verify('s1',input);assert.equal(checked.ownershipVerified,true);assert.equal(checked.scope,'personal_watch_address_ownership_only');assert.equal(checked.financialActivation,false);assert.equal(checked.persisted,false);assert.equal(service.status('s1'),true);
+ assert.equal((await service.verify('s1',input)).ownershipVerified,false);now+=1801;assert.equal(service.status('s1'),false);
+});
+test('standalone desktop TON watch endpoints require owner email and same origin',async()=>{
+ const origin='https://cryptos-wallet2027.onrender.com', user={id:'owner',email:'owner@example.com',emailVerified:true};let activeUser=user,issued=0;
+ const account=createNeonAccount({origin,googleEnabled:true,financeOwnerEmail:user.email,identityOnly:true,assets:new Map(),proxy:async()=>Response.json({user:activeUser,session:{id:'s',userId:activeUser.id}}),personalWatchTonProof:{issue:()=>{issued++;return {payload:'ab'.repeat(32),expiresAt:1000};},status:()=>false,verify:async()=>({ownershipVerified:false})}});
+ const request=(source=origin)=>new Request(origin+'/api/account/wallet/personal-proof/challenge',{method:'POST',headers:{origin:source,'content-type':'application/json'},body:'{}'});
+ assert.equal((await account(request('https://another.example'))).status,403);
+ activeUser={...user,email:'other@example.com'};assert.equal((await account(request())).status,403);
+ activeUser=user;assert.equal((await account(request())).status,200);assert.equal(issued,1);
+});
