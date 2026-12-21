@@ -629,3 +629,23 @@ test('personal wallet HTML is protected by existing owner authentication',async(
  user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
  active=false;assert.equal((await request()).status,303);assert.equal((await request('?utm_source=chatgpt.com')).status,303);
 });
+
+
+test('personal ownership routes are owner-only; public balance follows verified proof only',async()=>{
+ const origin='https://account.example';let active=true,registryOK=true,verified=false,reads=0;
+ let user={id:'owner',email:'owner@example.com',emailVerified:true};
+ const proof={ownershipVerified:true,scope:'personal_wallet_ownership_only',asset:'ETH',rail:'ethereum-mainnet',address:'0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf',paymentsEnabled:false,financialActivation:false,persisted:false,contributesToBalance:false};
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:user.email,assets:new Map(),proxy:async()=>Response.json(active?{user,session:{id:'session-owner',userId:user.id}}:null),walletRegistry:{async readExistingPersonalRecipients(id){assert.equal(id,'owner');if(!registryOK)throw Error('unavailable');return []; }},personalAddressProofs:{issue(id){assert.equal(id,'session-owner');return {message:'fixture'};},async verify(){return verified?proof:{ownershipVerified:false};}},personalBalanceReader:async p=>{assert.equal(p,proof);reads++;return {status:'public_indexed',amount:'1.25',asset:'ETH',contributesToBalance:false};}});
+ const call=(path,body={asset:'ETH',proof:{}},opts={})=>handler(new Request(origin+'/api/account/wallet/personal-proof/'+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body),...opts}));
+ assert.equal((await call('challenge')).status,200);
+ assert.equal((await call('verify?utm_source=x')).status,404);
+ assert.equal((await call('verify',{}, {method:'GET',body:undefined})).status,405);
+ assert.equal((await call('verify',{}, {headers:{origin:'https://other.example','content-type':'application/json'}})).status,403);
+ assert.equal((await call('verify',{}, {body:'{bad json'})).status,400);
+ assert.equal((await call('verify')).status,403);assert.equal(reads,0);
+ verified=true;const ok=await call('verify');assert.equal(ok.status,200);const result=await ok.json();assert.equal(reads,1);assert.equal(result.publicBalance.amount,'1.25');assert.equal(result.publicBalance.contributesToBalance,false);assert.equal(result.paymentsEnabled,false);assert.equal(result.persisted,false);
+ registryOK=false;assert.equal((await call('verify')).status,503);registryOK=true;
+ user={...user,emailVerified:false};assert.equal((await call('verify')).status,403);
+ user={...user,emailVerified:true,email:'other@example.com'};assert.equal((await call('verify')).status,403);
+ active=false;assert.equal((await call('verify')).status,401);assert.equal(reads,1);
+});
