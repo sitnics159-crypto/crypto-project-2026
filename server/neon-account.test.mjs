@@ -605,10 +605,11 @@ test('personal wallet preview reuses owner session and never reads the original 
  let user={id:'subject-owner',email:'owner@example.com',emailVerified:true};
  let active=true;
  const forbidden=async()=>{throw Error('original wallet must not be accessed');};
- const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null),loadSubscription:forbidden,loadFinance:forbidden,walletRegistry:{read:forbidden}});
+ const personalFiatSnapshots=JSON.stringify([{provider:'paypal',currency:'USD',balanceMinor:'0',source:'account_screen',observedAt:'2020-01-01T00:00:00.000Z'}]);
+ const handler=createNeonAccount({origin,googleEnabled:true,identityOnly:true,financeOwnerEmail:'owner@example.com',assets:new Map(),proxy:async()=>Response.json(active?{user,session:{userId:user.id}}:null),loadSubscription:forbidden,loadFinance:forbidden,walletRegistry:{read:forbidden},personalFiatSnapshots});
  const request=(method='GET',query='',headers={})=>handler(new Request(origin+'/api/account/wallet/personal-preview'+query,{method,headers:{origin,...headers}}));
  const ok=await request();assert.equal(ok.status,200);assert.equal(ok.headers.get('cache-control'),'no-store');
- const view=await ok.json();assert.equal(view.walletId,'settlement-wallet-v1');assert.equal(view.paymentsEnabled,false);assert.equal(view.assets.length,4);assert.ok(view.assets.every(item=>item.balanceAtomic===null&&item.recipient===null));
+ const view=await ok.json();assert.equal(view.walletId,'settlement-wallet-v1');assert.equal(view.paymentsEnabled,false);assert.equal(view.assets.length,4);assert.ok(view.assets.every(item=>item.balanceAtomic===null&&item.recipient===null));assert.equal(view.fiatExternalSnapshots[0].balanceMinor,'0');assert.equal(view.fiatExternalSnapshots[0].providerVerified,false);assert.equal(view.fiatExternalSnapshots[1].balanceMinor,null);assert.ok(view.fiatExternalSnapshots.every(x=>!x.contributesToBalance&&!x.contributesToRevenue));
  assert.equal((await request('POST')).status,405);assert.equal((await request('GET','?x=1')).status,404);assert.equal((await request('GET','',{origin:'https://wrong.example'})).status,403);
  user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
  user={...user,email:'owner@example.com',banned:true};assert.equal((await request()).status,403);
