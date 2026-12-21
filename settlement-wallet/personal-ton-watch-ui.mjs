@@ -53,7 +53,8 @@ if(typeof document!=='undefined'){
   const verify=async wallet=>{
    const a=attempt;if(!a||!a.payload||a.verifying)return;
    const proof=keeperProof(wallet,a.payload);
-   if(!proof){if(wallet)finish(a,'Tonkeeper не вернул TON Proof для TON Mainnet. Начните заново.');return;}
+   if(!proof)return;
+   if(Date.now()>=a.expiresAt){finish(a,'Срок запроса истёк. Начните новый запрос.');return; }
    a.verifying=true;hideLinks();cancel.hidden=true;report('Проверяем подпись и адрес на сервере…');
    try{
     const result=await post('verify',proof);
@@ -109,8 +110,8 @@ if(typeof document!=='undefined'){
     a.unsubscribe=ui.connector.onStatusChange(wallet=>{if(attempt===a&&wallet)void verify(wallet);},()=>finish(a,'Tonkeeper отменил или не завершил подключение. Повторите попытку.'));
     report('Подтвердите только TON Proof в расширении Tonkeeper на компьютере.');
     ui.connector.unPauseConnection();
-    ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
-    if(attempt===a)void verify(ui.connector.wallet||ui.wallet);
+    await Promise.resolve(ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload}));
+    if(attempt===a)void verify(ui.connector.wallet);
     if(attempt===a&&!a.verifying){start.disabled=false;report('Запрос передан расширению Tonkeeper. Ожидаем подтверждение TON Proof.');}
    }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Этап: '+stage+'. Повторите попытку.');}
   });
