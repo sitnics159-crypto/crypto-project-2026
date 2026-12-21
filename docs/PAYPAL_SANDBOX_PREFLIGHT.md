@@ -1,4 +1,4 @@
-# Crypto Projects 2027 — PayPal Sandbox preflight (P0)
+# CryptoS Wallet2027 — PayPal Sandbox preflight (P0)
 
 Scope: isolated authentication diagnostic only. Not a wallet balance, payment acceptance, withdrawal, or evidence of production eligibility. No existing wallet/auth routes, Render settings, Neon schema, Stripe config, or blockchain integrations are changed.
 
