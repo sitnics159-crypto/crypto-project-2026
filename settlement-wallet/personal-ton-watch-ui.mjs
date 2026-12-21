@@ -35,6 +35,7 @@ async function post(path,body){
   return await r.json();
  }finally{clearTimeout(timer);}
 }
+function deadline(p,label,ms=8000){let timer;return Promise.race([p,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error(label)),ms);})]).finally(()=>clearTimeout(timer));}
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 if(typeof document!=='undefined'){
  const get=id=>document.getElementById('personal-ton-watch-'+id);
@@ -69,7 +70,7 @@ if(typeof document!=='undefined'){
   cancel.addEventListener('click',()=>{if(attempt&&!attempt.verifying)finish(attempt,'Запрос отменён.');});
   for(const a of [open,fallback])a.addEventListener('click',e=>{if(!attempt||Date.now()>=attempt.expiresAt){e.preventDefault();if(attempt)finish(attempt,'Срок запроса истёк.');}else recover();});
   start.addEventListener('click',async()=>{
-   if(attempt)return;
+   if(attempt){if(attempt.verifying)return;finish(attempt,'Предыдущий запрос отменён.');}
    const a={payload:null,expiresAt:0,verifying:false};attempt=a;start.disabled=true;cancel.hidden=false;
    a.timer=setTimeout(()=>finish(a,'Срок ожидания истёк. Начните новый запрос.'),300000);
    let stage='SDK';
@@ -82,11 +83,11 @@ if(typeof document!=='undefined'){
     if(!ui){
      ui=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/account/wallet/personal/tonconnect-manifest.json',analytics:{enabled:false}});
      ui.setConnectionNetwork('-239');
-     await ui.connectionRestored;
+     await deadline(ui.connectionRestored,'RESTORE_TIMEOUT');
     }
     if(attempt!==a)return;
     stage='восстановление соединения';
-    if(ui.connector.wallet){ui.connector.unPauseConnection();await ui.connector.disconnect();}
+    if(ui.connector.wallet){ui.connector.unPauseConnection();await deadline(ui.connector.disconnect(),'DISCONNECT_TIMEOUT');}
     if(attempt!==a)return;
     stage='расширение Tonkeeper';
     report('Ищем расширение Tonkeeper в Chrome…');
@@ -108,9 +109,9 @@ if(typeof document!=='undefined'){
     a.unsubscribe=ui.connector.onStatusChange(wallet=>{if(attempt===a&&wallet)void verify(wallet);},()=>finish(a,'Tonkeeper отменил или не завершил подключение. Повторите попытку.'));
     report('Подтвердите только TON Proof в расширении Tonkeeper на компьютере.');
     ui.connector.unPauseConnection();
-    await ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
+    ui.connector.connect({jsBridgeKey:key},{tonProof:a.payload});
     if(attempt===a)void verify(ui.connector.wallet||ui.wallet);
-    if(attempt===a&&!a.verifying)report('Запрос передан расширению Tonkeeper. Ожидаем подтверждение TON Proof.');
+    if(attempt===a&&!a.verifying){start.disabled=false;report('Запрос передан расширению Tonkeeper. Ожидаем подтверждение TON Proof.');}
    }catch(e){finish(a,e?.message==='session'?'Войдите в кабинет через Google в Chrome.':'Не удалось подготовить TON Connect. Этап: '+stage+'. Повторите попытку.');}
   });
  }
