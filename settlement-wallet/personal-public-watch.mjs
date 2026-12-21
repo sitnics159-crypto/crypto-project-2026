@@ -47,6 +47,14 @@ export async function inspectUsdtJettonContract(owner,fetcher=fetch){
    const data=await read('https://toncenter.com/api/v3/accountStates?'+new URLSearchParams({address:wallet,include_boc:'false'}));
    if(Array.isArray(data?.accounts)&&data.accounts.length===1&&data.accounts[0].address?.toLowerCase()===wallet&&['active','uninit','nonexist','frozen'].includes(data.accounts[0].status))state=data.accounts[0].status;
   }catch{}
+  // The index may omit undeployed accounts entirely. Verify the exact
+  // derived address via TonAPI rather than interpreting absence as zero.
+  if(state==='unavailable'){
+   try{
+    const data=await read('https://tonapi.io/v2/accounts/'+encodeURIComponent(wallet));
+    if(data?.address?.toLowerCase()===wallet&&['active','uninit','nonexist','frozen'].includes(data.status))state=data.status;
+   }catch{}
+  }
   return {address:wallet,state};
  }catch{return null;}
 }
