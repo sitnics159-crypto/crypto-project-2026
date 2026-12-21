@@ -1,5 +1,6 @@
 // Isolated, non-custodial settlement-wallet metadata. No network I/O,
 // credentials, payment instructions, or access to the original wallet.
+import { readPersonalFiatSnapshots } from './personal-fiat-snapshots.mjs';
 export const SETTLEMENT_WALLET_ID = 'settlement-wallet-v1';
 const assets = Object.freeze([
   Object.freeze({asset:'USD',kind:'fiat',rail:'fiat-usd',decimals:2}),
@@ -14,11 +15,12 @@ export function getSettlementAsset(asset,rail) {
 
 // An unconfigured wallet must never look funded or publish an unverified
 // recipient. A separate verified integration will supply actual balances.
-export function createSettlementPreview() {
+export function createSettlementPreview(rawSnapshots = null) {
   return {
     walletId:SETTLEMENT_WALLET_ID,
     mode:'unconfigured',
     paymentsEnabled:false,
+    fiatExternalSnapshots:readPersonalFiatSnapshots(rawSnapshots),
     // An exchange deposit address is an external reference, never a
     // second copy of the same funds or a self-controlled recipient.
     externalReferences:[{
