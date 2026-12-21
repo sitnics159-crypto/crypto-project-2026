@@ -4,7 +4,8 @@ export const SETTLEMENT_WALLET_ID = 'settlement-wallet-v1';
 const assets = Object.freeze([
   Object.freeze({asset:'USD',kind:'fiat',rail:'fiat-usd',decimals:2}),
   Object.freeze({asset:'USDT',kind:'token',rail:'ton-mainnet',decimals:6}),
-  Object.freeze({asset:'ETH',kind:'native',rail:'ethereum-mainnet',decimals:18})
+  Object.freeze({asset:'ETH',kind:'native',rail:'ethereum-mainnet',decimals:18}),
+  Object.freeze({asset:'BTC',kind:'native',rail:'bitcoin-mainnet',decimals:8})
 ]);
 
 export function getSettlementAsset(asset,rail) {
