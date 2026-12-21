@@ -75,8 +75,7 @@ async function rpcTokenPage(address, fetchRpc, signal, reserve) {
 // Independent, explicitly partial ERC-20 transfer history from Ethereum JSON-RPC.
 // RPC logs are chain data, not an indexed full-history service: coverage is limited
 // to the curated contracts and recent block window and is always labelled incomplete.
-async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
-  const endpoint = new URL('https://ethereum-rpc.publicnode.com');
+async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve, endpoint, windowSize, filter) {
   const contracts = [
     ['UNI','0x1f9840a85d5af5bf1d1762f925bdaddc4201f984',18],
     ['WETH','0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',18],
@@ -96,7 +95,12 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
     if(id>0)await delay(signal, 1050);
     const requestId=++id;
     const response=await fetchRpc(endpoint,{method:'POST',redirect:'error',signal,headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({jsonrpc:'2.0',id:requestId,method,params})});
-    if(!response.ok){void response.body?.cancel().catch(()=>{});throw Error('RPC unavailable');}
+    if(!response.ok){
+      const error=Error('RPC_HTTP_'+response.status);
+      const retry=response.headers.get('retry-after');
+      if(retry && /^\d{1,10}$/.test(retry))error.retryAfter=String(Math.max(1,Number(retry)));
+      void response.body?.cancel().catch(()=>{});throw error;
+    }
     const payload=await readBoundedJson(response);
     if(payload?.error){const code=Number(payload.error.code);throw Error(Number.isInteger(code)?'RPC_ERROR_'+code:'RPC_ERROR');}
     if(payload?.jsonrpc!=='2.0'||payload.id!==requestId)throw Error('Invalid RPC response');
@@ -105,17 +109,17 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
   if(await rpc('eth_chainId',[])!=='0x1')throw Error('Wrong chain');
   const latest=await rpc('eth_blockNumber',[]);
   if(typeof latest!=='string'||!/^0x[0-9a-f]{1,16}$/i.test(latest))throw Error('Invalid block');
-  const latestNumber=BigInt(latest),fromNumber=latestNumber>9000n?latestNumber-9000n:0n;
+  const latestNumber=BigInt(latest),fromNumber=latestNumber>BigInt(windowSize)?latestNumber-BigInt(windowSize):0n;
   const fromBlock='0x'+fromNumber.toString(16),toBlock='0x'+latestNumber.toString(16);
   const items=[],seen=new Set();
-  for(const [symbol,contract,decimals] of contracts){
-    for(const position of [1,2]){
+  const byContract=new Map(contracts.map(([symbol,contract,decimals])=>[contract,{symbol,decimals}]));
+  for(const position of filter==='from'?[1]:filter==='to'?[2]:[1,2]){
       const topics=[transferTopic,null,null];topics[position]=addressTopic;
-      const logs=await rpc('eth_getLogs',[{address:contract,fromBlock,toBlock,topics}]);
+      const logs=await rpc('eth_getLogs',[{address:[...byContract.keys()],fromBlock,toBlock,topics}]);
       if(!Array.isArray(logs)||logs.length>2000)throw Error('Invalid log page');
       for(const log of logs){
         if(!log||typeof log!=='object'||log.removed===true||
-          typeof log.address!=='string'||log.address.toLowerCase()!==contract||
+          typeof log.address!=='string'||!byContract.has(log.address.toLowerCase())||
           !Array.isArray(log.topics)||log.topics.length!==3||
           log.topics[0]?.toLowerCase()!==transferTopic||
           !/^0x[0-9a-f]{64}$/i.test(log.topics[1]??'')||
@@ -125,7 +129,8 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
           !/^0x[0-9a-f]{1,16}$/i.test(log.blockNumber??'')||
           !/^0x[0-9a-f]{1,16}$/i.test(log.logIndex??''))throw Error('Invalid transfer log');
         const from='0x'+log.topics[1].slice(-40),to='0x'+log.topics[2].slice(-40);
-        if(from.toLowerCase()!==address.toLowerCase()&&to.toLowerCase()!==address.toLowerCase())throw Error('Unmatched transfer log');
+        if((position===1?from:to).toLowerCase()!==address.toLowerCase())throw Error('Unmatched transfer log');
+        const contract=log.address.toLowerCase(),{symbol,decimals}=byContract.get(contract);
         const block=BigInt(log.blockNumber);
         if(block<fromNumber||block>latestNumber)throw Error('Out-of-range transfer log');
         const key=log.transactionHash.toLowerCase()+':'+BigInt(log.logIndex).toString();
@@ -139,11 +144,10 @@ async function rpcTokenTransfersPage(address, fetchRpc, signal, reserve) {
           token:{type:'ERC-20',address_hash:contract,symbol,decimals}
         });
       }
-    }
   }
   signal.throwIfAborted();
   items.sort((a,b)=>b.block_number-a.block_number||b.log_index-a.log_index);
-  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:'curated-contracts-recent-9000-blocks',from_block:fromNumber.toString(),block:latestNumber.toString()};
+  return {items,next_page_params:null,incomplete:true,source:'ethereum-rpc',coverage:`curated-contracts-recent-${windowSize}-blocks`,from_block:fromNumber.toString(),block:latestNumber.toString()};
 }
 
 // Latest-state ETH balance fallback for an address when both the Blockscout gateway
@@ -270,7 +274,7 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
             // Respect provider rate limits; never use fallback to bypass 429.
             if (response.status === 429) {
               const retry = response.headers.get('retry-after');
-              return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', {'retry-after': retry && /^\\d{1,10}$/.test(retry) ? String(Math.max(1, Number(retry))) : '1'});
+              return diagnosticFailure('PROVIDER_LIMIT', 429, 'Provider rate limit reached', {'retry-after': retry && /^\d{1,10}$/.test(retry) ? String(Math.max(1, Number(retry))) : '1'});
             }
             if (tokenPage && response.status === 404) throw new Error('Token index unavailable');
             if (response.status === 404) return failure(404, 'Data not found');
@@ -295,12 +299,30 @@ export function createMainnetHandler({ enabled = false, apiKey, fetchUpstream = 
           recentRequests.push(time);return true;
         };
         try {
-          const signal=AbortSignal.any([request.signal,AbortSignal.timeout(transferPage?30000:17000)]);
           const address=input.pathname.split('/')[2];
           if(!/^0x[0-9a-f]{40}$/i.test(address))throw Error('Invalid address');
-          const payload=transferPage
-            ? await rpcTokenTransfersPage(address,fetchRpc,signal,reserve)
-            : await rpcTokenPage(address,fetchRpc,signal,reserve);
+          let payload;
+          if(transferPage){
+            // An RPC sample cannot honor an indexer's pagination cursor or transaction scope.
+            const filter=input.searchParams.get('filter');
+            if(!input.pathname.startsWith('/addresses/') || [...upstream.searchParams.keys()].some(k=>!['apikey','type','filter'].includes(k)))throw Error('Unsupported RPC scope');
+            for(const [endpoint,windowSize] of [['https://ethereum-rpc.publicnode.com',9000],['https://eth.llamarpc.com',1000]]){
+              request.signal.throwIfAborted();
+              const signal=AbortSignal.any([request.signal,AbortSignal.timeout(12000)]);
+              try{
+                payload=await rpcTokenTransfersPage(address,fetchRpc,signal,reserve,new URL(endpoint),windowSize,filter);
+                break;
+              }catch(error){
+                if(error?.message==='Quota unavailable')return diagnosticFailure('NETWORK_LIMIT',429,'Try again shortly',{'retry-after':'1'});
+                if(error?.message==='RPC_HTTP_429')return diagnosticFailure('PROVIDER_LIMIT',429,'Provider rate limit reached',{'retry-after':error.retryAfter??'1'});
+                try{console.warn(JSON.stringify({event:'mainnet_rpc_transfer_attempt_failure',source:windowSize===9000?'primary':'secondary',reason:signal.aborted?'RPC_TIMEOUT':'RPC_REQUEST_FAILED'}));}catch{}
+              }
+            }
+            if(!payload)throw Error('RPC fallback exhausted');
+          }else{
+            const signal=AbortSignal.any([request.signal,AbortSignal.timeout(17000)]);
+            payload=await rpcTokenPage(address,fetchRpc,signal,reserve);
+          }
           return Response.json(payload,{headers:{'cache-control':'no-store'}});
         } catch(error) {
           const raw=error instanceof Error?error.message:'';

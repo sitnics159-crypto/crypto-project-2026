@@ -14,7 +14,7 @@ function refreshTransfers(s){
  const items=s.isAddress?selectedTransfers(s):s.items;
  $('transfers').replaceChildren();renderTransfers(items);
  $('csv').disabled=!s.isAddress||!items.length;
- $('transfer-count').textContent=(language.value==='ru'?'Показано / загружено: ':'Shown / loaded: ')+items.length+' / '+s.items.length+(s.incomplete?(language.value==='ru'?' · Неполная выборка: Ethereum RPC, 4 токена, последние 20 000 блоков':' · Partial sample: Ethereum RPC, 4 tokens, latest 20,000 blocks'):'');
+ $('transfer-count').textContent=(language.value==='ru'?'Показано / загружено: ':'Shown / loaded: ')+items.length+' / '+s.items.length+(s.incomplete?(language.value==='ru'?' · Неполная выборка: Ethereum RPC, 4 токена; ограниченный диапазон блоков':' · Partial sample: Ethereum RPC, 4 tokens; limited block range'):'');
 }
 $('transfer-filter').addEventListener('change',()=>{if(state?.isAddress){clearReport();refreshTransfers(state)}});
 function csvCell(value){let v=String(value??'');if(/^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}
@@ -38,7 +38,7 @@ async function page(s){
  if(state!==s)return;
  if(!Array.isArray(data.items)||data.items.some(t=>!t||typeof t!=='object'||Array.isArray(t)))throw Error('Incomplete transfers');
  const next=cursor(data.next_page_params);
- s.source=data.source==='ethereum-rpc'?'Ethereum JSON-RPC (PublicNode)':'Blockscout';
+ s.source=data.source==='ethereum-rpc'?'Ethereum JSON-RPC':'Blockscout';
  s.incomplete=data.incomplete===true;
  s.coverage=typeof data.coverage==='string'?data.coverage:null;
  if(next&&(next===p||s.seenPages.has(next)))throw Error('Repeated pagination cursor');
