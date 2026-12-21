@@ -24,7 +24,7 @@ function ethSignature(message){
  return '0x'+r.toString(16).padStart(64,'0')+s.toString(16).padStart(64,'0')+v.toString(16);
 }
 test('ETH signature is scope-, session-, recipient- and nonce-bound and one-use',async()=>{
- const f=setup(),c=f.api.issue('a',eth,[]);assert.match(c.message,/Crypto Projects 2027 personal wallet ownership proof ONLY/);
+ const f=setup(),c=f.api.issue('a',eth,[]);assert.match(c.message,/CryptoS Wallet2027 personal wallet ownership proof ONLY/);
  const p={address:eth.address,signature:ethSignature(c.message)};
  assert.equal((await f.api.verify('b','ETH',p,[])).ownershipVerified,false);
  assert.equal((await f.api.verify('a','ETH',{...p,signature:ethSignature(c.message.replace('2027','2026'))},[])).ownershipVerified,false);
