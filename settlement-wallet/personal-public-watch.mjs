@@ -18,6 +18,8 @@ async function btc(address,fetcher){
   return {asset:'BTC',status:'public_indexed',amount:BigInt(str.slice(0,-8)).toString()+(frac?'.'+frac:''),source:'mempool.space confirmed UTXO',observedAt:new Date().toISOString(),contributesToBalance:false};
  }catch{return unavailable('BTC');}
 }
+// Log fixed source and status codes only; no wallet address, balance or provider body.
+const usdtDiagnostic=(source,reason)=>{try{console.info(JSON.stringify({event:'personal_usdt_watch',source,reason}));}catch{}};
 const observation=(asset,amount,source)=>({asset,status:'public_indexed',amount,source,observedAt:new Date().toISOString(),contributesToBalance:false});
 async function watchEth(address,fetcher){
  const a=normalizePublicRecipient('ETH','ethereum-mainnet',address);
@@ -36,6 +38,7 @@ async function watchTon(address,fetcher){
  if(!a)return [unavailable('TON'),unavailable('USDT')];
  const primary=await readPersonalPublicBalance('TON','ton-mainnet',address,{fetcher,watchAbsentJetton:true});
  return Promise.all(primary.map(async item=>{
+  if(item.asset==='USDT')usdtDiagnostic('TON Center',item.status==='public_indexed'?'indexed':item.status==='empty_jetton_index'?'empty_index':'unavailable');
   if(item.status==='public_indexed')return item;
   const missing=unavailable(item.asset);
   try{
@@ -45,14 +48,16 @@ async function watchTon(address,fetcher){
    if(!r.ok){
     if(item.asset==='USDT'&&item.status==='empty_jetton_index'&&[400,404].includes(r.status)){
      const error=await readBoundedJson(r,4096);
-     if(error?.error===`account ${a.identity} has no jetton wallet ${USDT_MASTER}`)return {...observation('USDT','0','TON Center + TonAPI'),status:'public_no_token_wallet'};
+     if(error?.error===`account ${a.identity} has no jetton wallet ${USDT_MASTER}`){usdtDiagnostic('TonAPI','no_wallet_confirmed');return {...observation('USDT','0','TON Center + TonAPI'),status:'public_no_token_wallet'};}
     }
+    if(item.asset==='USDT')usdtDiagnostic('TonAPI','http_'+r.status);
     return missing;
    }
    const body=await readBoundedJson(r,128*1024);
    const amount=item.asset==='TON'?parseTonAccount(body,a.identity):parseToken(body);
+   if(item.asset==='USDT')usdtDiagnostic('TonAPI','indexed');
    return observation(item.asset,amount,'TonAPI');
-  }catch{return missing;}
+  }catch{if(item.asset==='USDT')usdtDiagnostic('TonAPI','transport_or_invalid_response');return missing;}
  }));
 }
 export function createPersonalWatchReader(env,{fetcher=fetch}={}){
