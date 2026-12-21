@@ -31,9 +31,9 @@ CREATE TABLE personal_wallet.fiat_snapshots (
 REVOKE ALL ON ALL TABLES IN SCHEMA personal_wallet FROM PUBLIC;
 -- No runtime grants until the dedicated application role is reviewed.
 -- Snapshots are observations, not a payment ledger or spendable balance.
-CREATE TABLE IF NOT EXISTS personal_wallet.consumed_challenges (challenge_digest text PRIMARY KEY CHECK (challenge_digest ~ '^[0-9a-f]{64} consumed_at timestamptz NOT NULL DEFAULT now());
-REVOKE ALL ON personal_wallet.consumed_challenges FROM PUBLIC;
-COMMIT;
-), consumed_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS personal_wallet.consumed_challenges (
+ challenge_digest text PRIMARY KEY CHECK (challenge_digest ~ '^[0-9a-f]{64}$'),
+ consumed_at timestamptz NOT NULL DEFAULT now()
+);
 REVOKE ALL ON personal_wallet.consumed_challenges FROM PUBLIC;
 COMMIT;
