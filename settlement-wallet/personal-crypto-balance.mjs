@@ -1,13 +1,24 @@
-// One TON ownership proof, two public indexed amounts; never settlement funds.
+// One TON proof reads TON/USDT; an independent ETH proof reads native ETH. Never settlement funds.
 import { normalizePublicRecipient } from './address-candidates.mjs';
 import { USDT_MASTER, formatAtomic } from '../wallet/ton-preview.mjs';
 import { readBoundedJson } from '../server/bounded-json.mjs';
 const unavailable=asset=>({status:'unavailable',amount:null,asset,source:null,contributesToBalance:false});
 const valid=v=>typeof v==='string'&&/^(0|[1-9][0-9]{0,35})$/.test(v);
 export async function readPersonalCryptoBalance(proof,{fetcher=fetch}={}){
- const assets=['TON','USDT'];
+ const assets=proof?.asset==='ETH'?['ETH']:['TON','USDT'];
  const missing=()=>assets.map(unavailable);
- if(proof?.ownershipVerified!==true||proof.scope!=='personal_wallet_ownership_only'||proof.financialActivation!==false||proof.asset!=='TON'||proof.rail!=='ton-mainnet')return missing();
+ if(proof?.ownershipVerified!==true||proof.scope!=='personal_wallet_ownership_only'||proof.financialActivation!==false)return missing();
+ if(proof.asset==='ETH'){
+  try{
+   const a=normalizePublicRecipient('ETH',proof.rail,proof.address);if(!a)return missing();
+   const r=await fetcher('https://eth.blockscout.com/api/v2/addresses/'+a.identity,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});if(!r.ok)return missing();
+   const body=await readBoundedJson(r,128*1024);
+   const v=body?.coin_balance;if(body?.hash?.toLowerCase()!==a.identity||typeof v!=='string'||!/^(0|[1-9][0-9]{0,77})$/.test(v)||BigInt(v)>2n**256n-1n)return missing();
+   const s=v.padStart(19,'0'),fraction=s.slice(-18).replace(/0+$/,'');const amount=BigInt(s.slice(0,-18)).toString()+(fraction?'.'+fraction:'');
+   return [{status:'public_indexed',amount,asset:'ETH',source:'Blockscout Ethereum',observedAt:new Date().toISOString(),contributesToBalance:false}];
+  }catch{return missing();}
+ }
+ if(proof.asset!=='TON'||proof.rail!=='ton-mainnet')return missing();
  const a=normalizePublicRecipient('TON','ton-mainnet',proof.address);if(!a)return missing();
  async function read(asset){
   try{
