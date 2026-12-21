@@ -355,11 +355,11 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         let existing;try{existing=await walletRegistry.readExistingPersonalRecipients(user.id);}catch{return json(503,{error:'registry_unavailable'});}
         if(!Array.isArray(existing))return json(503,{error:'registry_unavailable'});
         if(isPersonalProofIssue){try{return json(200,personalAddressProofs.issue(data.session.id,input,existing));}catch{return json(400,{error:'candidate_rejected'});}}
-        if(Object.keys(input).length!==2||!['ETH','USDT'].includes(input.asset)||!input.proof||typeof input.proof!=='object'||Array.isArray(input.proof))return json(400,{error:'invalid_request'});
+        if(Object.keys(input).length!==2||input.asset!=='TON'||!input.proof||typeof input.proof!=='object'||Array.isArray(input.proof))return json(400,{error:'invalid_request'});
         const result=await personalAddressProofs.verify(data.session.id,input.asset,input.proof,existing);
         if(!result.ownershipVerified)return json(403,result);
-        let balance;try{balance=await personalBalanceReader(result);}catch{balance={status:'unavailable',amount:null,contributesToBalance:false};}
-        return json(200,{...result,publicBalance:balance});
+        let balances;try{balances=await personalBalanceReader(result);}catch{balances=[];}
+        return json(200,{...result,publicBalances:balances});
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
