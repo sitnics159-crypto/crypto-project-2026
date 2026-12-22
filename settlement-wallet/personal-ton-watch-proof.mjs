@@ -35,9 +35,11 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
    if(!valid(sessionId))return reject('invalid_session');
    if(!c)return reject(previous?'challenge_expired':'challenge_missing');
    if(!input||Object.keys(input).length!==3)return reject('invalid_input');
-   if(input.address!==candidate.identity)return reject('configured_address_mismatch');
+   const identity=typeof input.address==='string'&&/^0:[0-9a-fA-F]{64}$/.test(input.address)
+    ?input.address.toLowerCase():normalizePublicRecipient('TON','ton-mainnet',input.address)?.identity;
+   if(identity!==candidate.identity)return reject('configured_address_mismatch');
    if(input.network!=='-239')return reject('network_mismatch');
-   const ok=await verifyOwnerProof(input,{sessionId,challenge:c,now,allowCandidate:true,domain:PERSONAL_WATCH_DOMAIN,resolveTrustedKey,onReject:reason=>diagnostic('verify',reason),consumeChallenge:()=>{
+   const ok=await verifyOwnerProof({...input,address:identity},{sessionId,challenge:c,now,allowCandidate:true,domain:PERSONAL_WATCH_DOMAIN,resolveTrustedKey,onReject:reason=>diagnostic('verify',reason),consumeChallenge:()=>{
     const t=clock();if(pending.get(sessionId)!==c||t<c.issuedAt||t-c.issuedAt>300)return false;
     pending.delete(sessionId);return true;
    }});
