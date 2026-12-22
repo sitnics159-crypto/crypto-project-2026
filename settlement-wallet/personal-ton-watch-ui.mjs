@@ -53,7 +53,10 @@ if(typeof document!=='undefined'){
   const verify=async wallet=>{
    const a=attempt;if(!a||!a.payload||a.verifying)return;
    const proof=keeperProof(wallet,a.payload);
-   if(!proof)return;
+   if(!proof){
+    if(wallet)report('Tonkeeper подключён, но свежая подпись TON Proof не получена. Подтвердите запрос в Tonkeeper или отмените его и повторите подключение.');
+    return;
+   }
    if(Date.now()>=a.expiresAt){finish(a,'Срок запроса истёк. Начните новый запрос.');return; }
    a.verifying=true;hideLinks();cancel.hidden=true;report('Проверяем подпись и адрес на сервере…');
    try{
