@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, createHash } from 'node:crypto';
 import { normalizePublicRecipient } from './address-candidates.mjs';
 import { PERSONAL_WATCH_DOMAIN, verifyOwnerProof } from '../commercial/ton-owner-proof.mjs';
 
@@ -25,8 +25,9 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
    diagnostic('challenge','issued');
    return {payload,expiresAt:now+300,scope:'personal_watch_signature_only'};
   },
+  matchesSavedProof(row){return row?.asset==='TON'&&row.address===candidate.identity&&!!row.verified_at;},
   isVerified(sessionId){prune(clock());return valid(sessionId)&&verified.has(sessionId);},
-  async verify(sessionId,input){
+  async verify(sessionId,input,saveVerifiedProof){
    const fail={ownershipVerified:false,financialActivation:false,persisted:false};
    const reject=reason=>{diagnostic('verify',reason);return fail;};
    const now=clock();
@@ -44,10 +45,13 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
     pending.delete(sessionId);return true;
    }});
    if(!ok)return fail;
+   if(saveVerifiedProof){
+    await saveVerifiedProof({asset:'TON',address:candidate.identity,challengeDigest:createHash('sha256').update(c.payload).digest('hex')});
+   }
    if(verified.size>=64&&!verified.has(sessionId))verified.delete(verified.keys().next().value);
    verified.set(sessionId,clock());
    diagnostic('verify','accepted');
-   return {ownershipVerified:true,financialActivation:false,persisted:false,scope:'personal_watch_signature_only'};
+   return {ownershipVerified:true,financialActivation:false,persisted:!!saveVerifiedProof,scope:'personal_watch_signature_only'};
   }
  };
 }

@@ -364,7 +364,9 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
             try{return json(200,personalTonWatchProof.issue(data.session.id));}catch{return json(503,{error:'challenge_unavailable'});}
           }
-          const result=await personalTonWatchProof.verify(data.session.id,input);
+          let result;
+          try { result=await personalTonWatchProof.verify(data.session.id,input,personalWalletStore ? proof=>personalWalletStore.saveVerifiedProof(user.id,proof) : undefined); }
+          catch { return json(503,{error:'personal_wallet_store_unavailable',persisted:false}); }
           return json(result.ownershipVerified?200:403,result);
         }
         let existing;try{existing=await walletRegistry.readExistingPersonalRecipients(user.id);}catch{return json(503,{error:'registry_unavailable'});}
@@ -383,7 +385,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
-        if (isPersonalWalletPage) { const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:personalTonWatchProof.isVerified(data.session.id)}:null,{hideTon:hidePersonalTon}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")+(personalTonWatchProof?"; script-src 'self' https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":"")}}); }
+        if (isPersonalWalletPage) { let tonVerified=personalTonWatchProof?.isVerified(data.session.id)??false;
+          if(personalTonWatchProof && personalWalletStore){
+            try { const saved=await personalWalletStore.restore(user.id); tonVerified=saved.addresses.some(row=>personalTonWatchProof.matchesSavedProof(row)); }
+            catch { tonVerified=false; }
+          }
+          const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified}:null,{hideTon:hidePersonalTon}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")+(personalTonWatchProof?"; script-src 'self' https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":"")}}); }
         if (personalWalletStore) {
           try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
