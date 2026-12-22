@@ -62,9 +62,9 @@ if(typeof document!=='undefined'){
    try{
     const result=await post('verify',proof);
     if(attempt!==a)return;
-    if(result.ownershipVerified!==true||result.financialActivation!==false||result.persisted!==false||result.scope!=='personal_watch_signature_only')throw Error('rejected');
-    finish(a,'Владение TON подтверждено для текущей сессии. Переводы отключены.');
-    const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent='TON Proof подтверждён для текущей сессии';
+    if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.scope!=='personal_watch_signature_only')throw Error('rejected');
+    finish(a,result.persisted?'Владение TON подтверждено. Подтверждение сохранено. Переводы отключены.':'Владение TON подтверждено для текущей сессии. Переводы отключены.');
+    const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent=result.persisted?'TON Proof · владение подтверждено':'TON Proof подтверждён для текущей сессии';
     start.textContent='Повторить проверку TON';
    }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Переводы отключены.');}
   };
