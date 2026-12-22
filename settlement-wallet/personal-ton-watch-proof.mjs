@@ -46,8 +46,11 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
    }});
    if(!ok)return fail;
    if(saveVerifiedProof){
-    await saveVerifiedProof({asset:'TON',address:candidate.identity,challengeDigest:createHash('sha256').update(c.payload).digest('hex')});
-   }
+    diagnostic('storage','proof_save_started');
+    try { await saveVerifiedProof({asset:'TON',address:candidate.identity,challengeDigest:createHash('sha256').update(c.payload).digest('hex')}); }
+    catch(error){ diagnostic('storage','proof_save_failed'); throw error; }
+    diagnostic('storage','proof_save_committed');
+   } else { diagnostic('storage','storage_unavailable'); }
    if(verified.size>=64&&!verified.has(sessionId))verified.delete(verified.keys().next().value);
    verified.set(sessionId,clock());
    diagnostic('verify','accepted');
