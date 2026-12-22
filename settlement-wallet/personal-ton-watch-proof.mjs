@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { normalizePublicRecipient } from './address-candidates.mjs';
-import { OWNER, PERSONAL_WATCH_DOMAIN, verifyOwnerProof } from '../commercial/ton-owner-proof.mjs';
+import { PERSONAL_WATCH_DOMAIN, verifyOwnerProof } from '../commercial/ton-owner-proof.mjs';
 
 // Read-only proof for the already configured 2027 watch address. It is NOT a
 // new recipient registration, a finance proof, or a persistent wallet binding.
 export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=>Math.floor(Date.now()/1000)}={}){
  const candidate=normalizePublicRecipient('TON','ton-mainnet',address);
- if(!candidate||candidate.identity===OWNER||typeof resolveTrustedKey!=='function')return null;
+ if(!candidate||typeof resolveTrustedKey!=='function')return null;
  const pending=new Map(), verified=new Map();
  // Emit fixed stage/reason codes only; never log addresses, signatures, payloads or session IDs.
  const diagnostic=(stage,reason)=>{try{console.info(JSON.stringify({event:'personal_ton_proof',stage,reason}));}catch{}};
