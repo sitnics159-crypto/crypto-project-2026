@@ -66,7 +66,7 @@ if(typeof document!=='undefined'){
     finish(a,'Владение TON подтверждено для текущей сессии. Переводы отключены.');
     const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent='TON Proof подтверждён для текущей сессии';
     start.textContent='Повторить проверку TON';
-   }catch{finish(a,'Сервер не подтвердил подпись настроенного адреса. Проверьте выбранный TON-кошелёк и повторите попытку.');}
+   }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Переводы отключены.');}
   };
   function recover(){if(attempt&&ui){try{ui.connector.unPauseConnection();void verify(ui.connector.wallet);}catch{}}}
   window.addEventListener('pageshow',recover);window.addEventListener('focus',recover);
