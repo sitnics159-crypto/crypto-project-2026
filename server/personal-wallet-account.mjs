@@ -24,6 +24,8 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     ['/account.js',{body:script,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}}]
   ]);
   let personalWalletStore = null;
+  const storageLog = reason => console.info(JSON.stringify({event:'personal_wallet_storage',reason}));
+  storageLog(env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true' ? 'storage_enabled' : 'storage_disabled');
   // DB credentials belong exclusively to the isolated personal-wallet role.
   // Keep disabled until migration and grants have been reviewed and applied.
   if (env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true') {
@@ -36,10 +38,11 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     db.on('error',()=>{});
     server.once('close',()=>{void db.end();});
     await db.query('SELECT 1 FROM personal_wallet.addresses LIMIT 0');
+    storageLog('database_connected');
     personalWalletStore = createPersonalWalletStore({withTransaction:async work=>{
       const client=await db.connect();
-      try { await client.query('BEGIN'); const result=await work(client); await client.query('COMMIT'); return result; }
-      catch(error){ await client.query('ROLLBACK'); throw error; }
+      try { await client.query('BEGIN'); const result=await work(client); await client.query('COMMIT'); storageLog('transaction_committed'); return result; }
+      catch(error){ storageLog('transaction_failed'); await client.query('ROLLBACK'); throw error; }
       finally { client.release(); }
     }});
   }
