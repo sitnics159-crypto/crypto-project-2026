@@ -73,7 +73,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   }));
   let personalBitcoinProof=null;
   try{personalBitcoinProof=createBitcoinProofChallenges({configuredAddress:env.PERSONAL_WALLET_WATCH_BTC?.trim()});}catch{}
-  const handle = createNeonAccount({personalBitcoinProof,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
+  const handle = createNeonAccount({personalBitcoinProof,standaloneBtcAddress:personalBitcoinProof?env.PERSONAL_WALLET_WATCH_BTC?.trim():null,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
     personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
