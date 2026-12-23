@@ -167,12 +167,12 @@ if(typeof document!=='undefined'){
   const previous=readBtcDiagnostic(storage());
   if(previous)status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
   let cancelled=false;
-  cancel.addEventListener('click',()=>{cancelled=true;current?.abort();});
+  cancel.addEventListener('click',()=>{cancelled=true;const d=readBtcDiagnostic(storage());if(d)saveBtcDiagnostic(storage(),d.stage,'cancelled');current?.abort();});
   start.addEventListener('click',async()=>{
    if(current)return;
    const controller=new AbortController();current=controller;cancelled=false;start.disabled=true;cancel.hidden=false;
-   const timer=setTimeout(()=>controller.abort(),120000);
    let stage='инициализация';
+   const timer=setTimeout(()=>{saveBtcDiagnostic(storage(),stage,'timeout');status.textContent='BTC: timeout. Этап: '+stage;controller.abort();},120000);
    const report=value=>{if(controller.signal.aborted)return;stage=value;saveBtcDiagnostic(storage(),stage,'pending');status.textContent='BTC: '+value;};
    const hideLink=()=>{open.hidden=true;open.removeAttribute('href');};
    hideLink();report(stage);
