@@ -5,18 +5,20 @@ import { readEthereumRpcBalance } from '../server/wallet-public-rpc.mjs';
 import { parseTonAccount, parseToken, USDT_MASTER } from '../wallet/ton-preview.mjs';
 // Server-configured public addresses only. Do not expose addresses in HTML or claim custody.
 const unavailable=asset=>({asset,status:'unavailable',amount:null,contributesToBalance:false});
+const btcDiagnostic=reason=>{try{console.info(JSON.stringify({event:'personal_btc_watch',reason}));}catch{}};
 async function btc(address,fetcher){
  const a=normalizePublicRecipient('BTC','bitcoin-mainnet',address);
- if(!a)return unavailable('BTC');
+ if(!a){btcDiagnostic('invalid_address');return unavailable('BTC');}
  try {
   const r=await fetcher('https://mempool.space/api/address/'+a.address,{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(8000)});
-  if(!r.ok)return unavailable('BTC');
+  if(!r.ok){btcDiagnostic('http_'+r.status);return unavailable('BTC');}
   const body=await readBoundedJson(r,128*1024);
   const f=body?.chain_stats?.funded_txo_sum,s=body?.chain_stats?.spent_txo_sum;
-  if(body?.address!==a.address||!Number.isSafeInteger(f)||!Number.isSafeInteger(s)||f<s||s<0)return unavailable('BTC');
+  if(body?.address!==a.address||!Number.isSafeInteger(f)||!Number.isSafeInteger(s)||f<s||s<0){btcDiagnostic('invalid_response');return unavailable('BTC');}
   const n=BigInt(f)-BigInt(s),str=n.toString().padStart(9,'0'),frac=str.slice(-8).replace(/0+$/,'');
+  btcDiagnostic('indexed');
   return {asset:'BTC',status:'public_indexed',amount:BigInt(str.slice(0,-8)).toString()+(frac?'.'+frac:''),source:'mempool.space confirmed UTXO',observedAt:new Date().toISOString(),contributesToBalance:false};
- }catch{return unavailable('BTC');}
+ }catch{btcDiagnostic('transport_or_invalid_response');return unavailable('BTC');}
 }
 // Log fixed source and status codes only; no wallet address, balance or provider body.
 const usdtDiagnostic=(source,reason)=>{try{console.info(JSON.stringify({event:'personal_usdt_watch',source,reason}));}catch{}};
