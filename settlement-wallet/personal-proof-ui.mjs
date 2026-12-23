@@ -146,23 +146,26 @@ export async function restorePersonalAddresses({fetcher=fetch,lookup=get}={}){
 if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
 
 if(typeof document!=='undefined'){
- const start=get('personal-btc-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status');
- if(start&&qr&&cancel&&status){
+ const start=get('personal-btc-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),open=get('personal-btc-open');
+ if(start&&qr&&cancel&&status&&open){
   let current=null;
   cancel.addEventListener('click',()=>current?.abort());
   start.addEventListener('click',async()=>{
    if(current)return;
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
    const timer=setTimeout(()=>controller.abort(),120000);
-   status.textContent='Подготовка Bitcoin WalletConnect…';
+   let stage='инициализация';
+   const report=value=>{stage=value;status.textContent='BTC: '+value;};
+   const hideLink=()=>{open.hidden=true;open.removeAttribute('href');};
+   hideLink();report(stage);
    try{
     const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
-    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onUri:()=>{if(!controller.signal.aborted){qr.hidden=false;status.textContent='Сканируйте QR в Trust Wallet. Разрешите только подпись сообщения.';}},onPaired:()=>{qr.hidden=true;status.textContent='Подтвердите подпись сообщения BIP-322 в Trust Wallet.';},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
+    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted&&typeof uri==='string'&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){qr.hidden=false;open.href='https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri);open.hidden=false;report('ожидание сессии — QR или ссылка на телефоне');}},onPaired:()=>{qr.hidden=true;hideLink();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)throw Error('cancelled');
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch{status.textContent=controller.signal.aborted?'Подключение отменено или истекло время.':'BTC WalletConnect не согласован. Поддержка подписи не подтверждена.';}
-   finally{clearTimeout(timer);qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
+   }catch{status.textContent=(controller.signal.aborted?'BTC: отменено или тайм-аут. ':'BTC: ошибка. ')+'Этап: '+stage;}
+   finally{clearTimeout(timer);hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
   });
  }
 }
