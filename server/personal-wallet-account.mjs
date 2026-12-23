@@ -1,3 +1,4 @@
+import { createPersonalAddressProofs } from '../settlement-wallet/personal-address-proofs.mjs';
 import { readFile } from 'node:fs/promises';
 import { createPersonalTonWatchProof } from '../settlement-wallet/personal-ton-watch-proof.mjs';
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
@@ -6,7 +7,7 @@ import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
-const paths = new Set(['/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
+const paths = new Set(['/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
 export const personalAccountPath = path => paths.has(path);
 
 export async function installPersonalWalletAccount(env, server, createNeonAccount) {
@@ -56,7 +57,9 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   const personalTonWatchProof = createPersonalTonWatchProof({address:env.PERSONAL_WALLET_WATCH_TON?.trim(),resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true,env})});
   assets.set('/account/wallet/personal/personal-ton-watch-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-ton-watch-ui.mjs',import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   assets.set('/account/wallet/personal/tonconnect-manifest.json',{body:JSON.stringify({url:PERSONAL_ORIGIN,name:'CryptoS Wallet2027',iconUrl:'https://avatars.githubusercontent.com/u/359139780?v=4'}),headers:{...headers,'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*'}});
-  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalTonWatchProof,financeOwnerEmail:email,
+  const configuredEthAddress = env.PERSONAL_WALLET_WATCH_ETH?.trim();
+  const personalAddressProofs = configuredEthAddress && personalWalletStore && assets.has('/account/wallet/walletconnect-bundle.mjs') ? createPersonalAddressProofs({origin:PERSONAL_ORIGIN,configuredEthAddress,resolveTrustedTonKey:async()=>null}) : null;
+  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
     personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
