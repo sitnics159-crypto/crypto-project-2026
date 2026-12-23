@@ -144,3 +144,23 @@ export async function restorePersonalAddresses({fetcher=fetch,lookup=get}={}){
  }
 }
 if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
+
+if(typeof document!=='undefined'){
+ const start=get('personal-btc-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status');
+ if(start&&qr&&cancel&&status){
+  let current=null;
+  cancel.addEventListener('click',()=>current?.abort());
+  start.addEventListener('click',async()=>{
+   if(current)return;
+   const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
+   const timer=setTimeout(()=>controller.abort(),120000);
+   status.textContent='Подготовка Bitcoin WalletConnect…';
+   try{
+    const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
+    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onUri:()=>{if(!controller.signal.aborted){qr.hidden=false;status.textContent='Сканируйте QR в Trust Wallet. Разрешите только подключение.';}}});
+    status.textContent=result.messageSigningAdvertised===true?'Кошелёк разрешил signMessage. BIP-322 и владение ещё не проверены.':'Поддержка подписи не подтверждена.';
+   }catch{status.textContent=controller.signal.aborted?'Подключение отменено или истекло время.':'BTC WalletConnect не согласован. Поддержка подписи не подтверждена.';}
+   finally{clearTimeout(timer);qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
+  });
+ }
+}
