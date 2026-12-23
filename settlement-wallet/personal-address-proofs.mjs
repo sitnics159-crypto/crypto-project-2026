@@ -17,15 +17,23 @@ function validate(input,existingRecipients){
   if(c.duplicateOfExisting!==false)throw Error('duplicate_or_registry_unavailable');
   return c;
 }
-export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math.floor(Date.now()/1000),limit=64,origin=ORIGIN}={}){
+export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math.floor(Date.now()/1000),limit=64,origin=ORIGIN,configuredEthAddress=null}={}){
   if(![ORIGIN,'https://cryptos-wallet2027.onrender.com'].includes(origin))throw Error('invalid_origin');
   if(typeof resolveTrustedTonKey!=='function'||!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_configuration');
+  const configured=configuredEthAddress===null?null:normalizePublicRecipient('ETH','ethereum-mainnet',configuredEthAddress);
+  if(configuredEthAddress!==null&&(!configured||origin===ORIGIN))throw Error('invalid_configured_eth_address');
+  const validateCandidate=(input,existingRecipients)=>{
+    if(!configured)return validate(input,existingRecipients);
+    const candidate=createRecipientCandidate(input,{existingRecipients:[]});
+    if(candidate.asset!=='ETH'||candidate.rail!=='ethereum-mainnet'||candidate.source!=='trust_wallet'||candidate.address!==configured.address)throw Error('configured_address_mismatch');
+    return candidate;
+  };
   const pending=new Map();
   const prune=now=>{for(const [k,c] of pending)if(now<c.issuedAt||now-c.issuedAt>TTL)pending.delete(k);};
   return {
     issue(sessionId,input,existingRecipients){
       if(!validSession(sessionId))throw Error('invalid_session');
-      const candidate=validate(input,existingRecipients);
+      const candidate=validateCandidate(input,existingRecipients);
       const {asset,rail,address}=candidate;
       const now=clock();if(!Number.isSafeInteger(now)||now<0)throw Error('invalid_clock');prune(now);
       const k=keyOf(sessionId,asset);
@@ -43,7 +51,7 @@ export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math
       const now=clock();if(!Number.isSafeInteger(now)||now<0)return fail();prune(now);
       const k=keyOf(sessionId,asset),c=pending.get(k);
       if(!c||!proof||typeof proof!=='object')return fail();
-      try {const {asset,rail,address,source}=c.candidate;validate({asset,rail,address,source},existingRecipients);}catch{return fail();}
+      try {const {asset,rail,address,source}=c.candidate;validateCandidate({asset,rail,address,source},existingRecipients);}catch{return fail();}
       const consume=()=>{
         const t=clock();if(!Number.isSafeInteger(t)||pending.get(k)!==c||t<c.issuedAt||t-c.issuedAt>TTL)return false;
         pending.delete(k);return true;
