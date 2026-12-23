@@ -179,6 +179,22 @@ export function discoverBitcoinTrustWallet(target=window){
  target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api}));
  return {wallets,registered,refresh:()=>target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api})),close:()=>target.removeEventListener('wallet-standard:register-wallet',listener)};
 }
+// Trust Wallet native BitcoinProvider API; server remains the authority for BIP-322.
+export function adaptNativeTrustBitcoin(target){
+ const provider=target?.trustwallet?.bitcoin;
+ if(typeof provider?.requestAccounts!=='function'||typeof provider?.signMessage!=='function')return null;
+ return {name:'Trust Wallet',chains:['bitcoin:mainnet'],features:{
+  'bitcoin:connect':{async connect(){const accounts=await provider.requestAccounts();if(!Array.isArray(accounts))throw Error('unsupported');return {accounts};}},
+  'bitcoin:signMessage':{async signMessage({account,message,protocol}){
+   if(protocol!=='bip322')throw Error('unsupported');
+   const result=await provider.signMessage({address:account.address,message});
+   const signature=result?.signature;
+   // Native API does not expose a protocol selector. Reject non-witness signatures.
+   if(!(signature instanceof Uint8Array)||signature.length<9||signature[0]!==2)throw Error('native_bip322_unavailable');
+   return [{signature}];
+  }}
+ }};
+}
 export async function connectDesktopBitcoin({wallet,address,issueChallenge,verifyProof,signal,onStage=()=>{}}){
  const connect=wallet?.features?.['bitcoin:connect'],sign=wallet?.features?.['bitcoin:signMessage'];
  if(typeof connect?.connect!=='function'||typeof sign?.signMessage!=='function')throw Error('unsupported');
@@ -222,14 +238,14 @@ if(typeof document!=='undefined'){
     discovery.refresh();
     await new Promise(resolve=>setTimeout(resolve,800));
     controller.signal.throwIfAborted();
-    const wallet=[...discovery.wallets][0];
-    if(discovery.wallets.size!==1||!wallet)throw Error('not_detected');
+    const wallet=discovery.wallets.size===1?[...discovery.wallets][0]:discovery.wallets.size===0?adaptNativeTrustBitcoin(window):null;
+    if(!wallet)throw Error('not_detected');
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   });
  }
