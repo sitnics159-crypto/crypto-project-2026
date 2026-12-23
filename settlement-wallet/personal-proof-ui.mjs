@@ -230,3 +230,33 @@ if(typeof document!=='undefined'){
   });
  }
 }
+
+if(typeof document!=='undefined'){
+ const start=get('personal-btc-mobile-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-mobile-cancel'),status=get('personal-btc-mobile-status'),open=get('personal-btc-open');
+ if(start&&qr&&cancel&&status&&open){
+  let current=null;
+  const storage=()=>{try{return window.sessionStorage;}catch{return null;}};
+  const previous=readBtcDiagnostic(storage());
+  if(previous)status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
+  let cancelled=false;
+  cancel.addEventListener('click',()=>{cancelled=true;const d=readBtcDiagnostic(storage());if(d)saveBtcDiagnostic(storage(),d.stage,'cancelled');current?.abort();});
+  start.addEventListener('click',async()=>{
+   if(current)return;
+   const controller=new AbortController();current=controller;cancelled=false;start.disabled=true;cancel.hidden=false;
+   let stage='инициализация';
+   const timer=setTimeout(()=>{saveBtcDiagnostic(storage(),stage,'timeout');status.textContent='BTC: timeout. Этап: '+stage;controller.abort();},120000);
+   const report=value=>{if(controller.signal.aborted)return;stage=value;saveBtcDiagnostic(storage(),stage,'pending');status.textContent='BTC: '+value;};
+   const hideLink=()=>{open.hidden=true;open.removeAttribute('href');};
+   hideLink();report(stage);
+   try{
+    const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
+    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted&&typeof uri==='string'&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){qr.hidden=false;open.href='https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri);open.hidden=false;report('ожидание сессии — QR или ссылка на телефоне');}},onPaired:()=>{qr.hidden=true;hideLink();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
+    if(controller.signal.aborted)throw Error('cancelled');
+    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
+    try{storage()?.removeItem('wallet2027-btc-diagnostic-v1');}catch{}
+    status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
+   }catch{const outcome=controller.signal.aborted?(cancelled?'cancelled':'timeout'):'failed';saveBtcDiagnostic(storage(),stage,outcome);status.textContent='BTC: '+outcome+'. Этап: '+stage;}
+   finally{clearTimeout(timer);hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
+  });
+ }
+}
