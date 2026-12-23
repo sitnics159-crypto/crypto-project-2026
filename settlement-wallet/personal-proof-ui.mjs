@@ -159,13 +159,25 @@ export function saveBtcDiagnostic(storage,stage,outcome){
  try{const d=btcDiagnostic(stage,outcome);if(d)storage.setItem('wallet2027-btc-diagnostic-v1',JSON.stringify(d));}catch{}
 }
 
+export function inspectBitcoinInterfaces(target,registered=[]){
+ const safe=fn=>{try{return !!fn();}catch{return false;}};
+ return {
+ trustEth:safe(()=>typeof target.trustwallet?.ethereum?.request==='function'),
+ trustBitcoin:safe(()=>target.trustwallet?.bitcoin),
+ trustBtc:safe(()=>target.trustwallet?.btc),
+ globalBitcoin:safe(()=>target.bitcoin),
+ standardTrust:safe(()=>registered.some(w=>/trust\s*wallet/i.test(w.name))),
+ standardBitcoin:safe(()=>registered.some(w=>/trust\s*wallet/i.test(w.name)&&w.chains?.includes('bitcoin:mainnet'))),
+ standardSign:safe(()=>registered.some(w=>/trust\s*wallet/i.test(w.name)&&w.chains?.includes('bitcoin:mainnet')&&typeof w.features?.['bitcoin:signMessage']?.signMessage==='function'))
+ };
+}
 export function discoverBitcoinTrustWallet(target=window){
- const wallets=new Set();
- const api={register(wallet){if(wallet?.name==='Trust Wallet'&&wallet.chains?.includes('bitcoin:mainnet'))wallets.add(wallet);}};
+ const wallets=new Set(),registered=new Set();
+ const api={register(wallet){if(!wallet||typeof wallet.name!=='string')return;registered.add(wallet);if(/^trust\s*wallet$/i.test(wallet.name)&&Array.isArray(wallet.chains)&&wallet.chains.includes('bitcoin:mainnet'))wallets.add(wallet);}};
  const listener=e=>{if(typeof e.detail==='function')e.detail(api);};
  target.addEventListener('wallet-standard:register-wallet',listener);
  target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api}));
- return {wallets,close:()=>target.removeEventListener('wallet-standard:register-wallet',listener)};
+ return {wallets,registered,refresh:()=>target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api})),close:()=>target.removeEventListener('wallet-standard:register-wallet',listener)};
 }
 export async function connectDesktopBitcoin({wallet,address,issueChallenge,verifyProof,signal,onStage=()=>{}}){
  const connect=wallet?.features?.['bitcoin:connect'],sign=wallet?.features?.['bitcoin:signMessage'];
@@ -204,13 +216,16 @@ if(typeof document!=='undefined'){
    controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Этап: '+stage;stop();}},{once:true});
    try{
     report(stage);
+    discovery.refresh();
+    await new Promise(resolve=>setTimeout(resolve,800));
+    controller.signal.throwIfAborted();
     const wallet=[...discovery.wallets][0];
     if(discovery.wallets.size!==1||!wallet)throw Error('not_detected');
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{clearTimeout(timer);stop();}
   });
  }
