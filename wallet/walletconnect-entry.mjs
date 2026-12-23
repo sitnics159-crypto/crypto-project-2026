@@ -22,13 +22,13 @@ async function start({canvas,onUri,onPaired,signal,personal=false,connectPersona
 export const startWalletConnect=options=>start({...options,personal:false,connectPersonalOwner:null});
 export const startPersonalWalletConnect=options=>start({...options,personal:true});
 
- // BTC capability probe only: no signing request, transaction or persistence.
+ // BTC ownership message only; no transaction or persistence.
  const btcChain='bip122:000000000019d6689c085ae165831e93';
- export async function startBitcoinPreflight({canvas,onUri=()=>{},signal}){
+ export async function startBitcoinPreflight({canvas,onUri=()=>{},signal,issueChallenge,verifyProof,onPaired=()=>{}}){
   const projectId=document.documentElement.dataset.walletconnectProjectId??'';
   if(!/^[a-f0-9]{32}$/i.test(projectId))throw Error('WalletConnect configuration unavailable');
   signal?.throwIfAborted();
-  const sdk=await UniversalProvider.init({projectId,customStoragePrefix:'cryptos-wallet-2027-btc',telemetryEnabled:false,metadata:{name:'CryptoS Wallet2027 BTC',description:'Bitcoin message signing capability check only',url:location.origin,icons:[]}});
+  const sdk=await UniversalProvider.init({projectId,customStoragePrefix:'cryptos-wallet-2027-btc',telemetryEnabled:false,metadata:{name:'CryptoS Wallet2027 BTC',description:'Bitcoin ownership message signing only',url:location.origin,icons:[]}});
   let active=true;
   const display=async uri=>{
    if(!active||signal?.aborted||typeof uri!=='string'||!/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri))return;
@@ -43,6 +43,20 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
    signal?.throwIfAborted();
    const ns=session?.namespaces?.bip122;
    if(!ns||Object.keys(session.namespaces).length!==1||ns.methods?.length!==1||ns.methods[0]!=='signMessage'||!Array.isArray(ns.accounts)||!ns.accounts.length||!ns.accounts.every(a=>typeof a==='string'&&a.startsWith(btcChain+':')))throw Error('Unexpected wallet permissions');
-   return {messageSigningAdvertised:true,ownershipVerified:false};
+   if(typeof issueChallenge!=='function'||typeof verifyProof!=='function')throw Error('BTC proof API unavailable');
+   if(ns.accounts.length!==1)throw Error('Select one Bitcoin account');
+   const address=ns.accounts[0].slice(btcChain.length+1);
+   if(!/^bc1q[ac-hj-np-z02-9]{38}$/.test(address))throw Error('Unsupported Bitcoin address');
+   onPaired();
+   const challenge=await issueChallenge(address);
+   signal?.throwIfAborted();
+   if(challenge?.address!==address||typeof challenge.message!=='string'||!challenge.message.startsWith('CryptoS Wallet2027 ownership proof ONLY\nNo transaction, approval or transfer\n')||!Number.isFinite(challenge.expiresAt)||challenge.expiresAt<=Date.now())throw Error('Invalid BTC challenge');
+   const message=Array.from(new TextEncoder().encode(challenge.message),b=>b.toString(16).padStart(2,'0')).join('');
+   // TrustConnect SDK BIP122 interceptor specifies hex message and hex signature.
+   const response=await sdk.request({method:'signMessage',params:{address,message,protocol:'bip322'}},btcChain);
+   signal?.throwIfAborted();
+   if(response?.address!==address||typeof response.signature!=='string'||!/^(?:[0-9a-fA-F]{2}){1,120}$/.test(response.signature))throw Error('Invalid BTC signature response');
+   const signature=btoa(String.fromCharCode(...response.signature.match(/../g).map(b=>parseInt(b,16))));
+   return await verifyProof(address,signature);
   }finally{active=false;signal?.removeEventListener('abort',cancel);sdk.removeListener?.('display_uri',display);if(sdk.session)await sdk.disconnect().catch(()=>{});}
  }
