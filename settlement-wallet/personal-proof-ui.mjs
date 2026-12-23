@@ -204,18 +204,19 @@ if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),input=get('personal-proof-address-BTC');
  if(start&&cancel&&status&&input){
   const discovery=discoverBitcoinTrustWallet();
-  let current=null;
+  let current=null, extensionPending=false;
   const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   if(mobile()){start.hidden=true;cancel.hidden=true;status.hidden=true;}
   cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{cancel.hidden=true;start.disabled=false;}});
   start.addEventListener('click',async()=>{
    if(current||mobile())return;
+   if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Trust Wallet. Закройте его в расширении и повторите подключение.';return;}
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
    let stage='обнаружение Trust Wallet Bitcoin';
    const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
    const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=true;};
    const timer=setTimeout(()=>controller.abort(),120000);
-   controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Этап: '+stage;stop();}},{once:true});
+   controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Если запрос открыт в Trust Wallet, закройте его в расширении. Этап: '+stage;stop();}},{once:true});
    try{
     report(stage);
     discovery.refresh();
@@ -223,12 +224,13 @@ if(typeof document!=='undefined'){
     controller.signal.throwIfAborted();
     const wallet=[...discovery.wallets][0];
     if(discovery.wallets.size!==1||!wallet)throw Error('not_detected');
+    extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
    }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
-   finally{clearTimeout(timer);stop();}
+   finally{extensionPending=false;clearTimeout(timer);stop();}
   });
  }
 }
