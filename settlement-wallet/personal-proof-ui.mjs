@@ -145,17 +145,35 @@ export async function restorePersonalAddresses({fetcher=fetch,lookup=get}={}){
 }
 if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
 
+// Only fixed diagnostic labels; never persist addresses, pairing URIs or signatures.
+export function btcDiagnostic(stage,outcome){
+ const stages=['инициализация','инициализация WalletConnect','запрос сессии BIP-122','ожидание сессии — QR или ссылка на телефоне','проверка возможностей BIP-122','сессия согласована','серверный challenge','ожидание подписи BIP-322','серверная проверка подписи'];
+ const outcomes=['pending','failed','timeout','cancelled'];
+ if(!stages.includes(stage)||!outcomes.includes(outcome))return null;
+ return {stage,outcome};
+}
+export function readBtcDiagnostic(storage){
+ try{const d=JSON.parse(storage.getItem('wallet2027-btc-diagnostic-v1'));return btcDiagnostic(d?.stage,d?.outcome);}catch{return null;}
+}
+export function saveBtcDiagnostic(storage,stage,outcome){
+ try{const d=btcDiagnostic(stage,outcome);if(d)storage.setItem('wallet2027-btc-diagnostic-v1',JSON.stringify(d));}catch{}
+}
+
 if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),open=get('personal-btc-open');
  if(start&&qr&&cancel&&status&&open){
   let current=null;
-  cancel.addEventListener('click',()=>current?.abort());
+  const storage=()=>{try{return window.sessionStorage;}catch{return null;}};
+  const previous=readBtcDiagnostic(storage());
+  if(previous)status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
+  let cancelled=false;
+  cancel.addEventListener('click',()=>{cancelled=true;current?.abort();});
   start.addEventListener('click',async()=>{
    if(current)return;
-   const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
+   const controller=new AbortController();current=controller;cancelled=false;start.disabled=true;cancel.hidden=false;
    const timer=setTimeout(()=>controller.abort(),120000);
    let stage='инициализация';
-   const report=value=>{stage=value;status.textContent='BTC: '+value;};
+   const report=value=>{if(controller.signal.aborted)return;stage=value;saveBtcDiagnostic(storage(),stage,'pending');status.textContent='BTC: '+value;};
    const hideLink=()=>{open.hidden=true;open.removeAttribute('href');};
    hideLink();report(stage);
    try{
@@ -163,8 +181,9 @@ if(typeof document!=='undefined'){
     const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted&&typeof uri==='string'&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){qr.hidden=false;open.href='https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri);open.hidden=false;report('ожидание сессии — QR или ссылка на телефоне');}},onPaired:()=>{qr.hidden=true;hideLink();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)throw Error('cancelled');
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
+    try{storage()?.removeItem('wallet2027-btc-diagnostic-v1');}catch{}
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch{status.textContent=(controller.signal.aborted?'BTC: отменено или тайм-аут. ':'BTC: ошибка. ')+'Этап: '+stage;}
+   }catch{const outcome=controller.signal.aborted?(cancelled?'cancelled':'timeout'):'failed';saveBtcDiagnostic(storage(),stage,outcome);status.textContent='BTC: '+outcome+'. Этап: '+stage;}
    finally{clearTimeout(timer);hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
   });
  }
