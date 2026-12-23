@@ -205,12 +205,14 @@ if(typeof document!=='undefined'){
  if(start&&cancel&&status&&input){
   const discovery=discoverBitcoinTrustWallet();
   let current=null;
-  cancel.addEventListener('click',()=>current?.abort());
+  const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  if(mobile()){start.hidden=true;cancel.hidden=true;status.hidden=true;}
+  cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{cancel.hidden=true;start.disabled=false;}});
   start.addEventListener('click',async()=>{
-   if(current)return;
+   if(current||mobile())return;
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
    let stage='обнаружение Trust Wallet Bitcoin';
-   const report=value=>{stage=value;status.textContent='BTC: '+value;};
+   const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
    const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=true;};
    const timer=setTimeout(()=>controller.abort(),120000);
    controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Этап: '+stage;stop();}},{once:true});
