@@ -19,7 +19,7 @@ async function refresh(){
     if(!preview.ok)throw Error();
     wallet.hidden=false;
     status.textContent='Вход подтверждён.';
-    if(!new URLSearchParams(location.search).has('auth'))location.replace(wallet.href);
+    // Keep the authenticated account page open; wallet navigation is explicit.
   }catch{status.textContent='Сервис временно недоступен. Обновите страницу.';}
 }
 signin.addEventListener('click',async()=>{
