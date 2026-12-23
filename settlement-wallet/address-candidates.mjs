@@ -4,6 +4,29 @@ import {ethereumKeccak256} from '../commercial/ethereum-owner-proof.mjs';
 const BASE58='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
 const hash256=bytes=>createHash('sha256').update(bytes).digest();
 
+// BIP-173: native SegWit v0 P2WPKH/P2WSH, Mainnet only.
+function normalizeSegwitV0(address){
+ if(!/^bc1q[023456789acdefghjklmnpqrstuvwxyz]{37,57}$/.test(address)||![42,62].includes(address.length))return null;
+ const alphabet='qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+ const values=[...address.slice(3)].map(c=>alphabet.indexOf(c));
+ if(values.some(v=>v<0)||values[0]!==0)return null;
+ let chk=1;
+ const generators=[0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3];
+ for(const v of [3,3,0,2,3,...values]){
+  const top=chk>>>25;
+  chk=((chk&0x1ffffff)<<5)^v;
+  for(let i=0;i<5;i++)if((top>>>i)&1)chk^=generators[i];
+ }
+ if(chk!==1)return null;
+ let acc=0,bits=0;const program=[];
+ for(const v of values.slice(1,-6)){
+  acc=((acc<<5)|v)&4095;bits+=5;
+  if(bits>=8){bits-=8;program.push((acc>>>bits)&255);}
+ }
+ if(bits>=5||((acc<<(8-bits))&255)!==0||![20,32].includes(program.length))return null;
+ return {address,identity:'segwit-v0:'+Buffer.from(program).toString('hex')};
+}
+
 export function normalizePublicRecipient(asset,rail,address){
  if(typeof address!=='string'||address.length>100)return null;
  if(asset==='ETH'&&rail==='ethereum-mainnet'){
@@ -26,7 +49,8 @@ export function normalizePublicRecipient(asset,rail,address){
   return {address,identity:'0:'+bytes.subarray(2,34).toString('hex')};
  }
  if(asset==='BTC'&&rail==='bitcoin-mainnet'){
-  // Initial support is deliberately limited to legacy P2PKH Mainnet.
+  // Native SegWit v0 and legacy P2PKH Mainnet.
+  if(address.startsWith('bc1'))return normalizeSegwitV0(address);
   if(!/^1[1-9A-HJ-NP-Za-km-z]{25,34}$/.test(address))return null;
   let n=0n;
   for(const ch of address)n=n*58n+BigInt(BASE58.indexOf(ch));
