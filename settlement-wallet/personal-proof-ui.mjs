@@ -17,7 +17,7 @@ export async function requestEthAccount(provider,address){
  if(chain!=='0x1')throw Error('wrong_chain');
  return accounts[0];
 }
-export async function postPersonalProof(path,body,{fetcher=fetch,timeoutMs=45000,signal}={}){
+export async function postPersonalProof(path,body,{fetcher=fetch,timeoutMs=45000,signal,api=API}={}){
  // AbortSignal.timeout is missing from some mobile WebViews. Use AbortController.
  const controller=new AbortController();
  const cancel=()=>controller.abort();
@@ -26,7 +26,7 @@ export async function postPersonalProof(path,body,{fetcher=fetch,timeoutMs=45000
  const timer=setTimeout(cancel,timeoutMs);
  try{
   let r;
-  try{r=await fetcher(API+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify(body),signal:controller.signal});}
+  try{r=await fetcher(api+path,{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'content-type':'application/json','accept':'application/json'},body:JSON.stringify(body),signal:controller.signal});}
   catch{throw Error(signal?.aborted?'wc_cancelled':controller.signal.aborted?'api_timeout':'api_unreachable');}
   if(r.status===401)throw Error('sign_in_required');
   let data;try{data=await r.json();}catch{throw Error('api_invalid_response');}
@@ -157,8 +157,10 @@ if(typeof document!=='undefined'){
    status.textContent='Подготовка Bitcoin WalletConnect…';
    try{
     const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
-    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onUri:()=>{if(!controller.signal.aborted){qr.hidden=false;status.textContent='Сканируйте QR в Trust Wallet. Разрешите только подключение.';}}});
-    status.textContent=result.messageSigningAdvertised===true?'Кошелёк разрешил signMessage. BIP-322 и владение ещё не проверены.':'Поддержка подписи не подтверждена.';
+    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onUri:()=>{if(!controller.signal.aborted){qr.hidden=false;status.textContent='Сканируйте QR в Trust Wallet. Разрешите только подпись сообщения.';}},onPaired:()=>{qr.hidden=true;status.textContent='Подтвердите подпись сообщения BIP-322 в Trust Wallet.';},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
+    if(controller.signal.aborted)throw Error('cancelled');
+    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
+    status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
    }catch{status.textContent=controller.signal.aborted?'Подключение отменено или истекло время.':'BTC WalletConnect не согласован. Поддержка подписи не подтверждена.';}
    finally{clearTimeout(timer);qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
   });
