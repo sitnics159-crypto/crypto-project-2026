@@ -59,6 +59,17 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   assets.set('/account/wallet/personal/tonconnect-manifest.json',{body:JSON.stringify({url:PERSONAL_ORIGIN,name:'CryptoS Wallet2027',iconUrl:'https://avatars.githubusercontent.com/u/359139780?v=4'}),headers:{...headers,'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*'}});
   const configuredEthAddress = env.PERSONAL_WALLET_WATCH_ETH?.trim();
   const personalAddressProofs = configuredEthAddress && personalWalletStore && assets.has('/account/wallet/walletconnect-bundle.mjs') ? createPersonalAddressProofs({origin:PERSONAL_ORIGIN,configuredEthAddress,resolveTrustedTonKey:async()=>null}) : null;
+  console.info(JSON.stringify({
+    event:'personal_eth_qr_configuration',
+    projectIdPresent:wcProjectId.length>0,
+    projectIdFormatValid:/^[a-f0-9]{32}$/i.test(wcProjectId),
+    qrBundleLoaded:assets.has('/account/wallet/walletconnect-bundle.mjs'),
+    proofUiLoaded:assets.has('/account/wallet/personal/personal-proof-ui.mjs'),
+    ethAddressConfigured:!!configuredEthAddress,
+    ethAddressFormatValid:/^0x[a-fA-F0-9]{40}$/.test(configuredEthAddress||''),
+    storageReady:!!personalWalletStore,
+    proofEnabled:!!personalAddressProofs
+  }));
   const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
     personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
