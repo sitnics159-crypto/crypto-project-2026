@@ -1,3 +1,4 @@
+import {createBitcoinProofChallenges} from '../settlement-wallet/bitcoin-proof-challenges.mjs';
 import { createPersonalAddressProofs } from '../settlement-wallet/personal-address-proofs.mjs';
 import { readFile } from 'node:fs/promises';
 import { createPersonalTonWatchProof } from '../settlement-wallet/personal-ton-watch-proof.mjs';
@@ -7,7 +8,7 @@ import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
-const paths = new Set(['/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
+const paths = new Set(['/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
 export const personalAccountPath = path => paths.has(path);
 
 export async function installPersonalWalletAccount(env, server, createNeonAccount) {
@@ -70,7 +71,9 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     storageReady:!!personalWalletStore,
     proofEnabled:!!personalAddressProofs
   }));
-  const handle = createNeonAccount({origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
+  let personalBitcoinProof=null;
+  try{personalBitcoinProof=createBitcoinProofChallenges({configuredAddress:env.PERSONAL_WALLET_WATCH_BTC?.trim()});}catch{}
+  const handle = createNeonAccount({personalBitcoinProof,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
     personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};

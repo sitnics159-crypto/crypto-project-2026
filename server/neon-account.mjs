@@ -80,7 +80,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, personalBitcoinProof = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -161,10 +161,13 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalTonIssue = pathname === '/api/account/wallet/personal-ton-proof/challenge';
     const isPersonalTonVerify = pathname === '/api/account/wallet/personal-ton-proof/verify';
     const isPersonalTonProof = isPersonalTonIssue || isPersonalTonVerify;
-    const isPersonalProof = isPersonalProofIssue || isPersonalProofVerify || isPersonalTonProof;
+    const isPersonalBtcIssue = pathname === '/api/account/wallet/personal-btc-proof/challenge';
+    const isPersonalBtcVerify = pathname === '/api/account/wallet/personal-btc-proof/verify';
+    const isPersonalBtcProof = isPersonalBtcIssue || isPersonalBtcVerify;
+    const isPersonalProof = isPersonalBtcProof || isPersonalProofIssue || isPersonalProofVerify || isPersonalTonProof;
     const personalProofEnabled = !!personalAddressProofs && (typeof walletRegistry?.readExistingPersonalRecipients === 'function' || (identityOnly && !!standaloneEthAddress && !!personalWalletStore));
     const personalWcEnabled = personalProofEnabled && /^[a-f0-9]{32}$/i.test(personalWalletConnectProjectId) && assets.has('/account/wallet/walletconnect-bundle.mjs');
-    if (isPersonalTonProof ? !personalTonWatchProof : isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
+    if (isPersonalBtcProof ? (!identityOnly || !personalBitcoinProof) : isPersonalTonProof ? !personalTonWatchProof : isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
     const personalWalletTracking = isPersonalWalletPage && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
@@ -359,6 +362,15 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(!request.headers.get('content-type')?.startsWith('application/json'))return json(400,{error:'invalid_request'});
         let input;try{input=await readBoundedJson(request,8192);}catch{return json(400,{error:'invalid_request'});}
         if(!input||typeof input!=='object'||Array.isArray(input))return json(400,{error:'invalid_request'});
+        if(isPersonalBtcProof){
+          if(isPersonalBtcIssue){
+            if(Object.keys(input).length!==1 || typeof input.address!=='string')return json(400,{error:'invalid_request'});
+            try{return json(200,personalBitcoinProof.issue(data.session.id,input.address));}catch{return json(400,{error:'challenge_rejected'});}
+          }
+          if(Object.keys(input).length!==2 || typeof input.address!=='string' || typeof input.signature!=='string')return json(400,{error:'invalid_request'});
+          const ownershipVerified=personalBitcoinProof.verify(data.session.id,input.address,input.signature);
+          return json(ownershipVerified?200:403,{asset:'BTC',ownershipVerified,persisted:false,financialActivation:false,paymentsEnabled:false});
+        }
         if(isPersonalTonProof){
           if(isPersonalTonIssue){
             if(Object.keys(input).length!==0)return json(400,{error:'invalid_request'});
