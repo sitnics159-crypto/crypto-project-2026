@@ -17,7 +17,8 @@ function validate(input,existingRecipients){
   if(c.duplicateOfExisting!==false)throw Error('duplicate_or_registry_unavailable');
   return c;
 }
-export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math.floor(Date.now()/1000),limit=64}={}){
+export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math.floor(Date.now()/1000),limit=64,origin=ORIGIN}={}){
+  if(![ORIGIN,'https://cryptos-wallet2027.onrender.com'].includes(origin))throw Error('invalid_origin');
   if(typeof resolveTrustedTonKey!=='function'||!Number.isSafeInteger(limit)||limit<1||limit>256)throw Error('invalid_configuration');
   const pending=new Map();
   const prune=now=>{for(const [k,c] of pending)if(now<c.issuedAt||now-c.issuedAt>TTL)pending.delete(k);};
@@ -32,7 +33,7 @@ export function createPersonalAddressProofs({resolveTrustedTonKey,clock=()=>Math
       // TON verifier accepts a hex payload. Scope marker + 192 bits of entropy.
       const nonce='435032303237544f'+randomBytes(24).toString('hex');
       const identity=normalizePublicRecipient(asset,rail,address).identity;
-      const message=asset==='ETH'?'CryptoS Wallet2027 personal wallet ownership proof ONLY\nNo transaction, approval or transfer\nOrigin: '+ORIGIN+'\nChain ID: 1\nAddress: '+identity+'\nNonce: '+nonce+'\nIssued At: '+now:null;
+      const message=asset==='ETH'?'CryptoS Wallet2027 personal wallet ownership proof ONLY\nNo transaction, approval or transfer\nOrigin: '+origin+'\nChain ID: 1\nAddress: '+identity+'\nNonce: '+nonce+'\nIssued At: '+now:null;
       pending.set(k,{sessionId,candidate,identity,payload:nonce,issuedAt:now,message});
       return {asset,rail,scope:'personal_wallet_ownership_only',expiresAt:now+TTL,...(asset==='ETH'?{message}:{payload:nonce})};
     },
