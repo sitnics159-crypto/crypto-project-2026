@@ -39,10 +39,10 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
   try{
    if(sdk.session)await sdk.disconnect();
    signal?.throwIfAborted();
-   const session=await sdk.connect({namespaces:{bip122:{chains:[btcChain],methods:['signMessage'],events:[]}}});
+   const session=await sdk.connect({optionalNamespaces:{bip122:{chains:[btcChain],methods:['signMessage'],events:[]}}});
    signal?.throwIfAborted();
    const ns=session?.namespaces?.bip122;
-   if(!ns||Object.keys(session.namespaces).length!==1||ns.methods?.length!==1||ns.methods[0]!=='signMessage'||!Array.isArray(ns.accounts)||!ns.accounts.length||!ns.accounts.every(a=>typeof a==='string'&&a.startsWith(btcChain+':')))throw Error('Unexpected wallet permissions');
+   if(!ns||Object.keys(session.namespaces).length!==1||!Array.isArray(ns.methods)||!ns.methods.includes('signMessage')||!Array.isArray(ns.accounts)||!ns.accounts.length||!ns.accounts.every(a=>typeof a==='string'&&a.startsWith(btcChain+':')))throw Error('Unexpected wallet permissions');
    if(typeof issueChallenge!=='function'||typeof verifyProof!=='function')throw Error('BTC proof API unavailable');
    if(ns.accounts.length!==1)throw Error('Select one Bitcoin account');
    const address=ns.accounts[0].slice(btcChain.length+1);
