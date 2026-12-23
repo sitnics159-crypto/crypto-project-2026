@@ -80,7 +80,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -162,7 +162,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalTonVerify = pathname === '/api/account/wallet/personal-ton-proof/verify';
     const isPersonalTonProof = isPersonalTonIssue || isPersonalTonVerify;
     const isPersonalProof = isPersonalProofIssue || isPersonalProofVerify || isPersonalTonProof;
-    const personalProofEnabled = !!personalAddressProofs && typeof walletRegistry?.readExistingPersonalRecipients === 'function';
+    const personalProofEnabled = !!personalAddressProofs && (typeof walletRegistry?.readExistingPersonalRecipients === 'function' || (identityOnly && !!standaloneEthAddress && !!personalWalletStore));
     const personalWcEnabled = personalProofEnabled && /^[a-f0-9]{32}$/i.test(personalWalletConnectProjectId) && assets.has('/account/wallet/walletconnect-bundle.mjs');
     if (isPersonalTonProof ? !personalTonWatchProof : isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
     const personalWalletTracking = isPersonalWalletPage && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
@@ -369,7 +369,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           catch { return json(503,{error:'personal_wallet_store_unavailable',persisted:false}); }
           return json(result.ownershipVerified?200:403,result);
         }
-        let existing;try{existing=await walletRegistry.readExistingPersonalRecipients(user.id);}catch{return json(503,{error:'registry_unavailable'});}
+        let existing;try{existing=identityOnly && standaloneEthAddress ? [] : await walletRegistry.readExistingPersonalRecipients(user.id);}catch{return json(503,{error:'registry_unavailable'});}
         if(!Array.isArray(existing))return json(503,{error:'registry_unavailable'});
         if(isPersonalProofIssue){try{return json(200,personalAddressProofs.issue(data.session.id,input,existing));}catch{return json(400,{error:'candidate_rejected'});}}
         if(Object.keys(input).length!==2||!['ETH','TON'].includes(input.asset)||!input.proof||typeof input.proof!=='object'||Array.isArray(input.proof))return json(400,{error:'invalid_request'});
@@ -390,7 +390,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             try { const saved=await personalWalletStore.restore(user.id); tonPersisted=saved.addresses.some(row=>personalTonWatchProof.matchesSavedProof(row)); tonVerified=tonPersisted; console.info(JSON.stringify({event:'personal_wallet_storage',reason:tonPersisted?'proof_restored':'proof_not_found'})); }
             catch { tonVerified=false; }
           }
-          const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified,persisted:tonPersisted}:null,{hideTon:hidePersonalTon}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+(personalProofEnabled?"; script-src 'self'; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:''):"")+(personalTonWatchProof?"; script-src 'self' https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js; connect-src 'self' https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":"")}}); }
+          const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified,persisted:tonPersisted}:null,{hideTon:hidePersonalTon,standaloneEthAddress}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+((personalProofEnabled||personalTonWatchProof)?"; script-src 'self'"+(personalTonWatchProof?" https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js":"")+"; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:'')+(personalTonWatchProof?" https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":""):"")}}); }
         if (personalWalletStore) {
           try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
