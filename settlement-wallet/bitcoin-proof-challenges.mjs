@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {normalizePublicRecipient} from './address-candidates.mjs';
 import {verifyBitcoinSimpleProof} from './bitcoin-owner-proof.mjs';
 export function createBitcoinProofChallenges({configuredAddress,clock=Date.now}={}){
@@ -18,12 +18,14 @@ export function createBitcoinProofChallenges({configuredAddress,clock=Date.now}=
    pending.set(session,challenge);
    return challenge;
   },
-  verify(session,address,signature){
+  verify(session,address,signature,onVerified){
    if(!validSession(session)||address!==candidate.address)return false;
    const c=pending.get(session);
    if(!c)return false;
    pending.delete(session);
-   return c.expiresAt>clock()&&verifyBitcoinSimpleProof(program,c.message,signature);
+   const verified=c.expiresAt>clock()&&verifyBitcoinSimpleProof(program,c.message,signature);
+   if(verified&&typeof onVerified==='function')onVerified(Object.freeze({asset:'BTC',address:c.address,challengeDigest:createHash('sha256').update(c.message,'utf8').digest('hex')}));
+   return verified;
   }
  });
 }
