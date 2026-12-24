@@ -197,7 +197,7 @@ export function adaptNativeTrustBitcoin(target){
  const provider=target?.trustwallet?.bitcoin;
  if(typeof provider?.requestAccounts!=='function'||typeof provider?.signMessage!=='function')return null;
  return {name:'Trust Wallet',chains:['bitcoin:mainnet'],features:{
-  'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; let accounts=[]; if(typeof provider.getAccounts==='function'){try{accounts=normalize(await provider.getAccounts());}catch{ /* Read-only discovery unavailable; request permission below. */ }} if(!accounts.length)accounts=normalize(await provider.requestAccounts());return {accounts};}},
+  'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; const accounts=normalize(await provider.requestAccounts());return {accounts};}},
   'bitcoin:signMessage':{async signMessage({account,message,protocol}){
    if(protocol!=='bip322')throw Error('unsupported');
    const result=await provider.signMessage({address:account.address,message:message instanceof Uint8Array?message:new TextEncoder().encode(message)});
@@ -262,7 +262,7 @@ if(typeof document!=='undefined'){
     discovery.refresh();
     await new Promise(resolve=>setTimeout(resolve,800));
     controller.signal.throwIfAborted();
-    const wallet=discovery.wallets.size===1?[...discovery.wallets][0]:discovery.wallets.size===0?adaptNativeTrustBitcoin(window):null;
+    const wallet=adaptNativeTrustBitcoin(window)??(discovery.wallets.size===1?[...discovery.wallets][0]:null);
     if(!wallet)throw Error('not_detected');
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
