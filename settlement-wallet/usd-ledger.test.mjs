@@ -78,3 +78,23 @@ test('Invalid USD observation dates are rejected', () => {
     assert.doesNotMatch(html,/250\.00 USD/);
   }
 });
+
+test('Stale USD records are explicitly marked', () => {
+  const html = render([{
+    provider:'paypal', currency:'USD',
+    amount:'175.00',
+    observed_at:new Date(Date.now()-172800000).toISOString()
+  }]);
+  assert.match(html,/Данные устарели/);
+  assert.match(html,/Подтверждённый баланс отсутствует/);
+});
+
+test('Recent USD records remain unverified', () => {
+  const html = render([{
+    provider:'paypal', currency:'USD',
+    amount:'175.00',
+    observed_at:new Date().toISOString()
+  }]);
+  assert.doesNotMatch(html,/Данные устарели/);
+  assert.match(html,/не подтверждено провайдером/);
+});
