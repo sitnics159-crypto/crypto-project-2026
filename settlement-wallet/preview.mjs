@@ -21,7 +21,7 @@ export function createSettlementPreview(rawSnapshots = null, {hideTon = false} =
     walletId:SETTLEMENT_WALLET_ID,
     mode:'unconfigured',
     paymentsEnabled:false,
-    fiatExternalSnapshots:readPersonalFiatSnapshots(rawSnapshots),
+    fiatExternalSnapshots:readPersonalFiatSnapshots(rawSnapshots).filter(item=>!hideTon||item.provider==='paypal'),
     // An exchange deposit address is an external reference, never a
     // second copy of the same funds or a self-controlled recipient.
     externalReferences:[{
@@ -38,3 +38,4 @@ export function createSettlementPreview(rawSnapshots = null, {hideTon = false} =
     }))
   };
 }
+
