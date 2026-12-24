@@ -267,8 +267,8 @@ if(typeof document!=='undefined'){
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)return;
-    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
-    status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
+    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
+    status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
    }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в Trust Wallet',extension_pending:'В Trust Wallet уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Trust Wallet не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   });
@@ -281,7 +281,7 @@ if(typeof document!=='undefined'){
   let current=null;
   const storage=()=>{try{return window.sessionStorage;}catch{return null;}};
   const previous=readBtcDiagnostic(storage());
-  if(previous)status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
+  if(previous&&status.dataset.btcPersisted!=='true')status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
   let cancelled=false;
   cancel.addEventListener('click',()=>{cancelled=true;const d=readBtcDiagnostic(storage());if(d)saveBtcDiagnostic(storage(),d.stage,'cancelled');current?.abort();});
   start.addEventListener('click',async()=>{
@@ -296,9 +296,9 @@ if(typeof document!=='undefined'){
     const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
     const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted&&typeof uri==='string'&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){qr.hidden=false;open.href='https://link.trustwallet.com/wc?uri='+encodeURIComponent(uri);open.hidden=false;report('ожидание сессии — QR или ссылка на телефоне');}},onPaired:()=>{qr.hidden=true;hideLink();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)throw Error('cancelled');
-    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
+    if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
     try{storage()?.removeItem('wallet2027-btc-diagnostic-v1');}catch{}
-    status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
+    status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
    }catch{const outcome=controller.signal.aborted?(cancelled?'cancelled':'timeout'):'failed';saveBtcDiagnostic(storage(),stage,outcome);status.textContent='BTC: '+outcome+'. Этап: '+stage;}
    finally{clearTimeout(timer);hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
   });

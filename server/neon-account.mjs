@@ -368,8 +368,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             try{return json(200,personalBitcoinProof.issue(data.session.id,input.address));}catch{return json(400,{error:'challenge_rejected'});}
           }
           if(Object.keys(input).length!==2 || typeof input.address!=='string' || typeof input.signature!=='string')return json(400,{error:'invalid_request'});
-          const ownershipVerified=personalBitcoinProof.verify(data.session.id,input.address,input.signature);
-          return json(ownershipVerified?200:403,{asset:'BTC',ownershipVerified,persisted:false,financialActivation:false,paymentsEnabled:false});
+          let proof;
+          const ownershipVerified=personalBitcoinProof.verify(data.session.id,input.address,input.signature,value=>{proof=value;});
+          if(!ownershipVerified)return json(403,{asset:'BTC',ownershipVerified:false,persisted:false,financialActivation:false,paymentsEnabled:false});
+          if(!proof||!personalWalletStore)return json(503,{error:'personal_wallet_store_unavailable',persisted:false});
+          try{await personalWalletStore.saveVerifiedProof(user.id,proof);}catch{return json(503,{error:'personal_wallet_store_unavailable',persisted:false});}
+          return json(200,{asset:'BTC',ownershipVerified:true,persisted:true,financialActivation:false,paymentsEnabled:false});
         }
         if(isPersonalTonProof){
           if(isPersonalTonIssue){
@@ -397,12 +401,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
-        if (isPersonalWalletPage) { let tonVerified=personalTonWatchProof?.isVerified(data.session.id)??false; let tonPersisted=false; let ethPersisted=false;
-          if((personalTonWatchProof || standaloneEthAddress) && personalWalletStore){
-            try { const saved=await personalWalletStore.restore(user.id); ethPersisted=identityOnly && /^0x[a-fA-F0-9]{40}$/.test(standaloneEthAddress||'') && saved.addresses.some(row=>row.asset==='ETH' && typeof row.address==='string' && row.address.toLowerCase()===standaloneEthAddress.toLowerCase() && row.verified_at!=null && Number.isFinite(new Date(row.verified_at).getTime())); if(personalTonWatchProof){ tonPersisted=saved.addresses.some(row=>personalTonWatchProof.matchesSavedProof(row)); tonVerified=tonPersisted; } console.info(JSON.stringify({event:'personal_wallet_storage',reason:tonPersisted?'proof_restored':'proof_not_found'})); }
-            catch { tonVerified=false; ethPersisted=false; }
+        if (isPersonalWalletPage) { let tonVerified=personalTonWatchProof?.isVerified(data.session.id)??false; let tonPersisted=false; let ethPersisted=false; let btcPersisted=false;
+          if((personalTonWatchProof || standaloneEthAddress || standaloneBtcAddress) && personalWalletStore){
+            try { const saved=await personalWalletStore.restore(user.id); btcPersisted=identityOnly && /^bc1q[ac-hj-np-z02-9]{38}$/.test(standaloneBtcAddress||'') && saved.addresses.some(row=>row.asset==='BTC' && row.address===standaloneBtcAddress && row.verified_at!=null && Number.isFinite(new Date(row.verified_at).getTime())); ethPersisted=identityOnly && /^0x[a-fA-F0-9]{40}$/.test(standaloneEthAddress||'') && saved.addresses.some(row=>row.asset==='ETH' && typeof row.address==='string' && row.address.toLowerCase()===standaloneEthAddress.toLowerCase() && row.verified_at!=null && Number.isFinite(new Date(row.verified_at).getTime())); if(personalTonWatchProof){ tonPersisted=saved.addresses.some(row=>personalTonWatchProof.matchesSavedProof(row)); tonVerified=tonPersisted; } console.info(JSON.stringify({event:'personal_wallet_storage',reason:tonPersisted?'proof_restored':'proof_not_found'})); }
+            catch { tonVerified=false; ethPersisted=false; btcPersisted=false; }
           }
-          const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified,persisted:tonPersisted}:null,{hideTon:hidePersonalTon,standaloneEthAddress,standaloneBtcAddress:identityOnly?standaloneBtcAddress:null,ethPersisted}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+((personalProofEnabled||personalTonWatchProof)?"; script-src 'self'"+(personalTonWatchProof?" https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js":"")+"; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:'')+(personalTonWatchProof?" https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":""):"")}}); }
+          const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified,persisted:tonPersisted}:null,{hideTon:hidePersonalTon,standaloneEthAddress,standaloneBtcAddress:identityOnly?standaloneBtcAddress:null,ethPersisted,btcPersisted}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+((personalProofEnabled||personalTonWatchProof)?"; script-src 'self'"+(personalTonWatchProof?" https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js":"")+"; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:'')+(personalTonWatchProof?" https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":""):"")}}); }
         if (personalWalletStore) {
           try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
