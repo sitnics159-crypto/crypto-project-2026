@@ -243,17 +243,18 @@ if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),input=get('personal-proof-address-BTC');
  if(start&&cancel&&status&&input){
   const discovery=discoverBitcoinTrustWallet();
-  let current=null, extensionPending=false;
+  let current=null, extensionPending=false, recoveryPending=false;
   const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   if(mobile()){start.hidden=true;cancel.hidden=true;status.hidden=true;}
-  cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{cancel.hidden=true;start.disabled=false;}});
+  cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{recoveryPending=false;cancel.hidden=true;start.disabled=false;status.textContent='BTC: локальное ожидание отменено. Если запрос остался в Trust Wallet, закройте его в расширении Chrome перед повтором.';}});
   start.addEventListener('click',async()=>{
    if(current||mobile())return;
+   recoveryPending=false;
    if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Trust Wallet. Закройте его в расширении и повторите подключение.';return;}
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
    let stage='обнаружение Trust Wallet Bitcoin';
    const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
-   const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=true;};
+   const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
    controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Если запрос открыт в Trust Wallet, закройте его в расширении. Этап: '+stage;stop();}},{once:true});
    try{
@@ -268,7 +269,7 @@ if(typeof document!=='undefined'){
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в Trust Wallet',extension_pending:'В Trust Wallet уже открыт запрос подключения',extension_unauthorized:'Trust Wallet не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в Trust Wallet',extension_pending:'В Trust Wallet уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Trust Wallet не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   });
  }
