@@ -1,3 +1,4 @@
+import {signTrustConnectBtcProof} from '../wallet/trustconnect-btc-proof.mjs';
 const API='/api/account/wallet/personal-proof/';
 const get=id=>document.getElementById(id);
 const providerOk=p=>p&&typeof p.request==='function';
@@ -205,16 +206,19 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  const account=result?.accounts?.find(a=>a.address===address);
  if(!account)throw Error('address_mismatch');
  onStage('серверный challenge');
- const challenge=await issueChallenge(address);
- signal.throwIfAborted();
- if(challenge?.address!==address||typeof challenge.message!=='string'||!challenge.message.startsWith('CryptoS Wallet2027 ownership proof ONLY\nNo transaction, approval or transfer\n')||!Number.isFinite(challenge.expiresAt)||challenge.expiresAt<=Date.now())throw Error('challenge_invalid');
- onStage('ожидание подписи BIP-322');
- const signed=await sign.signMessage({account,message:new TextEncoder().encode(challenge.message),protocol:'bip322'});
- signal.throwIfAborted();
- const bytes=signed?.[0]?.signature;
- if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>120)throw Error('signature_invalid');
- onStage('серверная проверка подписи');
- return verifyProof(address,btoa(String.fromCharCode(...bytes)));
+ return signTrustConnectBtcProof({
+ address,
+ issueChallenge:async address=>{const challenge=await issueChallenge(address);signal.throwIfAborted();return challenge;},
+ sign:async ({message,protocol})=>{
+  onStage('ожидание подписи BIP-322');
+  const signed=await sign.signMessage({account,message:new TextEncoder().encode(message),protocol});
+  signal.throwIfAborted();
+  const bytes=signed?.[0]?.signature;
+  if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>120)throw Error('signature_invalid');
+  return {signature:btoa(String.fromCharCode(...bytes))};
+ },
+ verifyProof:({address,signature})=>{signal.throwIfAborted();onStage('серверная проверка подписи');return verifyProof(address,signature);}
+ });
 }
 if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),input=get('personal-proof-address-BTC');
