@@ -998,7 +998,7 @@
     },
     {
       "path": "node_modules/es-toolkit",
-      "version": "1.39.3",
+      "version": "1.53.1",
       "license": "MIT",
       "dev": false,
       "optional": false
