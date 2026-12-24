@@ -624,7 +624,16 @@ test('personal wallet HTML is protected by existing owner authentication',async(
  const request=(query='')=>handler(new Request(origin+'/account/wallet/personal/'+query,{headers:{origin}}));
  assert.equal((await request('?utm_source=chatgpt.com')).status,200);
  for(const query of ['?x=1','?utm_source=a&utm_source=b','?utm_source=%3Cscript%3E','?utm_source=a&x=1']) assert.equal((await request(query)).status,404);
- assert.equal((await handler(new Request(origin+'/api/account/wallet/personal-preview?utm_source=chatgpt.com',{headers:{origin}}))).status,404);
+ const preview = (query='?utm_source=chatgpt.com') => handler(new Request(origin+'/api/account/wallet/personal-preview'+query,{headers:{origin}}));
+ assert.equal((await preview()).status,200);
+ for(const query of ['?x=1','?utm_source=a&utm_source=b','?utm_source=%3Cscript%3E','?utm_source=a&x=1']) assert.equal((await preview(query)).status,404);
+ const originalUser=user;
+ user={...user,email:'other@example.com'};
+ assert.equal((await preview()).status,403);
+ user=originalUser;
+ active=false;
+ assert.equal((await preview()).status,401);
+ active=true;
  const ok=await request();assert.equal(ok.status,200);assert.match(ok.headers.get('content-type'),/text\/html/);assert.equal(ok.headers.get('cache-control'),'no-store');assert.match(ok.headers.get('content-security-policy'),/frame-ancestors 'none'/);const body=await ok.text();assert.match(body,/Личный кошелёк/);assert.match(body,/<h1>CryptoS Wallet2027<\/h1>/);assert.match(body,/<title>CryptoS Wallet2027<\/title>/);assert.match(body,/Не подключено/);assert.match(body,/Bybit/);assert.match(body,/PayPal Personal → maib Visa \/ Mastercard/);assert.match(body,/Баланс PayPal не импортируется/);assert.match(body,/Bitcoin Mainnet · резерв/);assert.match(body,/href="https:\/\/www\.paypal\.com\/myaccount\/money\/"/);assert.doesNotMatch(body,/<script|owner@example\.com|<form|<input/);
  user={...user,email:'other@example.com'};assert.equal((await request()).status,403);
  active=false;assert.equal((await request()).status,303);assert.equal((await request('?utm_source=chatgpt.com')).status,303);
@@ -755,3 +764,4 @@ test('mobile link restricts wallet origin, Mainnet and proof-only request',()=>{
  assert.equal(keeperProof({account:{chain:'-3',address:'0:'+'ab'.repeat(32)},connectItems:{tonProof:{proof:{payload}}}},payload),null);
  assert.equal(keeperProof({account:{chain:'-239',address:'0:'+'ab'.repeat(32)},connectItems:{tonProof:{proof:{payload}}}},payload).proof.payload,payload);
 });
+

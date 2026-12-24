@@ -169,7 +169,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const personalProofEnabled = !!personalAddressProofs && (typeof walletRegistry?.readExistingPersonalRecipients === 'function' || (identityOnly && !!standaloneEthAddress && !!personalWalletStore));
     const personalWcEnabled = personalProofEnabled && /^[a-f0-9]{32}$/i.test(personalWalletConnectProjectId) && assets.has('/account/wallet/walletconnect-bundle.mjs');
     if (isPersonalBtcProof ? (!identityOnly || !personalBitcoinProof) : isPersonalTonProof ? !personalTonWatchProof : isPersonalProof && !personalProofEnabled) return json(404,{error:'not_found'});
-    const personalWalletTracking = isPersonalWalletPage && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
+    const personalWalletTracking = isPersonalWalletPreview && validWalletTracking && [...callback.searchParams.keys()].every(key => key === 'utm_source');
     const isTonIssue = pathname === '/api/account/ton/challenge';
     const isTonVerify = pathname === '/api/account/ton/verify';
     const isTonHandoff = pathname === '/api/account/ton/handoff';
@@ -738,4 +738,5 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     })
   };
 }
+
 
