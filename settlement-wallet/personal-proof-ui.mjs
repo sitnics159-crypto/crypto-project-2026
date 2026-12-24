@@ -186,7 +186,7 @@ export function inspectBitcoinInterfaces(target,registered=[]){
 }
 export function discoverBitcoinTrustWallet(target=window){
  const wallets=new Set(),registered=new Set();
- const api={register(wallet){if(!wallet||typeof wallet.name!=='string')return;registered.add(wallet);if(/^trust\s*wallet$/i.test(wallet.name)&&Array.isArray(wallet.chains)&&wallet.chains.includes('bitcoin:mainnet'))wallets.add(wallet);}};
+ const api={register(wallet){if(!wallet||typeof wallet.name!=='string')return;registered.add(wallet);if(/^trust(?:\s*wallet)?$/i.test(wallet.name)&&Array.isArray(wallet.chains)&&wallet.chains.includes('bitcoin:mainnet'))wallets.add(wallet);}};
  const listener=e=>{if(typeof e.detail==='function')e.detail(api);};
  target.addEventListener('wallet-standard:register-wallet',listener);
  target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api}));
