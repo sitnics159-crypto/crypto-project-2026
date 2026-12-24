@@ -368,8 +368,12 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
             try{return json(200,personalBitcoinProof.issue(data.session.id,input.address));}catch{return json(400,{error:'challenge_rejected'});}
           }
           if(Object.keys(input).length!==2 || typeof input.address!=='string' || typeof input.signature!=='string')return json(400,{error:'invalid_request'});
-          const ownershipVerified=personalBitcoinProof.verify(data.session.id,input.address,input.signature);
-          return json(ownershipVerified?200:403,{asset:'BTC',ownershipVerified,persisted:false,financialActivation:false,paymentsEnabled:false});
+          let proof;
+          const ownershipVerified=personalBitcoinProof.verify(data.session.id,input.address,input.signature,value=>{proof=value;});
+          if(!ownershipVerified)return json(403,{asset:'BTC',ownershipVerified:false,persisted:false,financialActivation:false,paymentsEnabled:false});
+          if(!proof||!personalWalletStore)return json(503,{error:'personal_wallet_store_unavailable',persisted:false});
+          try{await personalWalletStore.saveVerifiedProof(user.id,proof);}catch{return json(503,{error:'personal_wallet_store_unavailable',persisted:false});}
+          return json(200,{asset:'BTC',ownershipVerified:true,persisted:true,financialActivation:false,paymentsEnabled:false});
         }
         if(isPersonalTonProof){
           if(isPersonalTonIssue){
