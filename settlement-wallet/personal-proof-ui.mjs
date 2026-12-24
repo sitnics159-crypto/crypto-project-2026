@@ -200,7 +200,7 @@ export function adaptNativeTrustBitcoin(target){
   'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; let accounts=[]; if(typeof provider.getAccounts==='function'){try{accounts=normalize(await provider.getAccounts());}catch{ /* Read-only discovery unavailable; request permission below. */ }} if(!accounts.length)accounts=normalize(await provider.requestAccounts());return {accounts};}},
   'bitcoin:signMessage':{async signMessage({account,message,protocol}){
    if(protocol!=='bip322')throw Error('unsupported');
-   const result=await provider.signMessage({address:account.address,message});
+   const result=await provider.signMessage({address:account.address,message:message instanceof Uint8Array?message:new TextEncoder().encode(message)});
    const signature=result?.signature;
    // Native API does not expose a protocol selector. Reject non-witness signatures.
    if(!(signature instanceof Uint8Array)||signature.length<9||signature[0]!==2)throw Error('native_bip322_unavailable');
@@ -230,7 +230,7 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  issueChallenge:async address=>{const challenge=await issueChallenge(address);signal.throwIfAborted();return challenge;},
  sign:async ({message,protocol})=>{
   onStage('ожидание подписи BIP-322');
-  const signed=await sign.signMessage({account,message:new TextEncoder().encode(message),protocol});
+  const signed=await sign.signMessage({account,message:message instanceof Uint8Array?message:new TextEncoder().encode(message),protocol});
   signal.throwIfAborted();
   const bytes=signed?.[0]?.signature;
   if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>120)throw Error('signature_invalid');
