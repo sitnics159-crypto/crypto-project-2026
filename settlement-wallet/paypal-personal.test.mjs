@@ -17,7 +17,7 @@ test('personal page shows pending USD and preserves saved TON proof', () => {
   const html = renderPersonalWalletPage(null, false, '', [], {verified:true,persisted:true}, {hideTon:true});
   assert.match(html, /PayPal Personal/);
   assert.match(html, /Ожидает разрешения API/);
-  assert.match(html, /Последняя синхронизация: —/);
+  assert.match(html, /Последняя синхронизация с провайдером: —/);
   assert.match(html, /id="personal-amount-USD">—/);
   assert.match(html, /Владение TON подтверждено. Подтверждение сохранено/);
 });
