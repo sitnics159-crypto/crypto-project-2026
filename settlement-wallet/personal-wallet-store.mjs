@@ -22,7 +22,7 @@ export function createPersonalWalletStore({withTransaction}) {
     // Call exclusively after successful server-side cryptographic verification.
     async saveVerifiedProof(ownerId, {asset,address:raw,challengeDigest}) {
       const id=owner(ownerId), addr=address(raw);
-      if (!['ETH','TON'].includes(asset) || typeof challengeDigest !== 'string' || !/^[0-9a-f]{64}$/.test(challengeDigest)) throw new TypeError('invalid verified proof');
+      if (!['ETH','TON','BTC'].includes(asset) || typeof challengeDigest !== 'string' || !/^[0-9a-f]{64}$/.test(challengeDigest)) throw new TypeError('invalid verified proof');
       return withTransaction(async db => {
         await db.query('SELECT pg_advisory_xact_lock(hashtext($1))',[id]);
         await db.query('INSERT INTO personal_wallet.consumed_challenges(challenge_digest) VALUES ($1)',[challengeDigest]);
