@@ -41,7 +41,7 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
    if(sdk.session)await sdk.disconnect();
    signal?.throwIfAborted();
    onStage('запрос сессии BIP-122');
-   const session=await sdk.connect({optionalNamespaces:{bip122:{chains:[btcChain],methods:['signMessage'],events:[]}}});
+   const session=await sdk.connect({namespaces:{bip122:{chains:[btcChain],methods:['signMessage'],events:[]}}});
    signal?.throwIfAborted();
    onStage('проверка возможностей BIP-122');
    const ns=session?.namespaces?.bip122;
