@@ -38,3 +38,43 @@ test('Foreign currency and sandbox providers are excluded', () => {
   ]);
   assert.doesNotMatch(html, /999\.99|888\.88/);
 });
+
+test('Invalid USD amounts are rejected', () => {
+  for (const amount of ['-100.00','1e5','12.345','NaN','Infinity']) {
+    const html = render([{
+      provider:'paypal', currency:'USD',
+      amount, observed_at:new Date().toISOString()
+    }]);
+    assert.doesNotMatch(html, /Запись реестра:/);
+  }
+});
+
+test('Future USD observations are rejected', () => {
+  const html = render([{
+    provider:'paypal', currency:'USD',
+    amount:'250.00',
+    observed_at:new Date(Date.now()+86400000).toISOString()
+  }]);
+  assert.doesNotMatch(html, /250\.00 USD/);
+});
+
+test('Duplicate USD records never multiply balance', () => {
+  const row = {
+    provider:'paypal', currency:'USD',
+    amount:'175.00',
+    observed_at:new Date().toISOString()
+  };
+  const html = render([row,row]);
+  assert.equal((html.match(/175\.00 USD/g)||[]).length,1);
+  assert.match(html,/Подтверждённый баланс отсутствует/);
+});
+
+test('Invalid USD observation dates are rejected', () => {
+  for (const observed_at of [null,undefined,0,'','invalid','2026-01-01']) {
+    const html = render([{
+      provider:'paypal', currency:'USD',
+      amount:'250.00', observed_at
+    }]);
+    assert.doesNotMatch(html,/250\.00 USD/);
+  }
+});
