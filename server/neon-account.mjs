@@ -1,3 +1,4 @@
+import { createUsdProviderRegistry } from '../settlement-wallet/usd-provider-registry.mjs';
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
 import { isEmbeddedMobileAuth, accountEntryURL } from '../account/browser-auth.mjs';
@@ -408,7 +409,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           }
           const watch = personalWatchReader ? await personalWatchReader().catch(()=>[]) : []; return new Response(renderPersonalWalletPage(personalFiatSnapshots,personalProofEnabled,personalWcEnabled?personalWalletConnectProjectId:'',watch,personalTonWatchProof?{verified:tonVerified,persisted:tonPersisted}:null,{hideTon:hidePersonalTon,standaloneEthAddress,standaloneBtcAddress:identityOnly?standaloneBtcAddress:null,ethPersisted,btcPersisted,fiatLedgerRows}),{headers:{...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"+((personalProofEnabled||personalTonWatchProof)?"; script-src 'self'"+(personalTonWatchProof?" https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js":"")+"; connect-src 'self'"+(personalWcEnabled?WALLETCONNECT_CONNECT_SOURCES:'')+(personalTonWatchProof?" https://bridge.tonapi.io https://config.ton.org https://raw.githubusercontent.com":""):"")}}); }
         if (personalWalletStore) {
-          try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}),savedWallet:await personalWalletStore.restore(user.id)}); }
+          try { return json(200,{...createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}),usdProviders:createUsdProviderRegistry().getStatus(),savedWallet:await personalWalletStore.restore(user.id)}); }
           catch { return json(503,{error:'personal_wallet_store_unavailable'}); }
         }
         return json(200,createSettlementPreview(personalFiatSnapshots,{hideTon:hidePersonalTon}));
@@ -737,3 +738,4 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     })
   };
 }
+
