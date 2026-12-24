@@ -213,7 +213,14 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  if(typeof connect?.connect!=='function'||typeof sign?.signMessage!=='function')throw Error('unsupported');
  signal.throwIfAborted();
  onStage('подключение расширения');
- const result=await connect.connect({purposes:['payment']});
+ let result;
+ try { result=await connect.connect({purposes:['payment']}); }
+ catch(error) {
+  if(error?.code===4001||error?.code==='4001')throw Error('extension_rejected');
+  if(error?.code===-32002||error?.code==='-32002')throw Error('extension_pending');
+  if(error?.code===4100||error?.code==='4100')throw Error('extension_unauthorized');
+  throw Error('extension_connect_failed');
+ }
  signal.throwIfAborted();
  const account=result?.accounts?.find(a=>a.address===address);
  if(!account)throw Error('address_mismatch');
@@ -261,7 +268,7 @@ if(typeof document!=='undefined'){
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено для этой проверки. Не сохранено. Переводы отключены.';
-   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Trust Wallet не обнаружен. '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Trust Wallet вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в Trust Wallet',extension_pending:'В Trust Wallet уже открыт запрос подключения',extension_unauthorized:'Trust Wallet не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   });
  }
