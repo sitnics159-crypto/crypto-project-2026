@@ -197,7 +197,7 @@ export function adaptNativeTrustBitcoin(target){
  const provider=target?.trustwallet?.bitcoin;
  if(typeof provider?.requestAccounts!=='function'||typeof provider?.signMessage!=='function')return null;
  return {name:'Trust Wallet',chains:['bitcoin:mainnet'],features:{
-  'bitcoin:connect':{async connect(){const accounts=await provider.requestAccounts();if(!Array.isArray(accounts))throw Error('unsupported');return {accounts};}},
+  'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; let accounts=[]; if(typeof provider.getAccounts==='function'){try{accounts=normalize(await provider.getAccounts());}catch{ /* Read-only discovery unavailable; request permission below. */ }} if(!accounts.length)accounts=normalize(await provider.requestAccounts());return {accounts};}},
   'bitcoin:signMessage':{async signMessage({account,message,protocol}){
    if(protocol!=='bip322')throw Error('unsupported');
    const result=await provider.signMessage({address:account.address,message});
@@ -217,12 +217,12 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  try { result=await connect.connect({purposes:['payment']}); }
  catch(error) {
   if(error?.code===4001||error?.code==='4001')throw Error('extension_rejected');
-  if(error?.code===-32002||error?.code==='-32002')throw Error('extension_pending');
+  if(Number(error?.code??error?.data?.originalError?.code)===-32002)throw Error('extension_pending');
   if(error?.code===4100||error?.code==='4100')throw Error('extension_unauthorized');
   throw Error('extension_connect_failed');
  }
  signal.throwIfAborted();
- const account=result?.accounts?.find(a=>a.address===address);
+ const account=result?.accounts?.map(a=>typeof a==='string'?{address:a}:a).find(a=>a?.address===address);
  if(!account)throw Error('address_mismatch');
  onStage('серверный challenge');
  return signTrustConnectBtcProof({
