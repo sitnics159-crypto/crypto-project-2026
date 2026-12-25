@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import {installUsdWalletConnection} from './usd-wallet-connection.mjs';
-const url='postgresql://usd_wallet_app:fixture@ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech/neondb?sslmode=disable';
+const url='postgresql://usd_wallet_app_v2:fixture@ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech/neondb?sslmode=disable';
 function fixture(overrides={},fail=false){
  const server=new EventEmitter();
  const state={closed:0,created:0};
@@ -15,7 +15,7 @@ function fixture(overrides={},fail=false){
 }
 test('missing or invalid configuration never opens a pool',async()=>{
  const f=fixture();
- for(const connectionString of [undefined,'invalid',url.replace(':fixture',''),url.replace('usd_wallet_app','neondb_owner'),url.replace('neon.tech','example.org')])assert.equal(await installUsdWalletConnection({...f,connectionString}),null);
+ for(const connectionString of [undefined,'invalid',url.replace(':fixture',''),url.replace('usd_wallet_app_v2','neondb_owner'),url.replace('neon.tech','example.org')])assert.equal(await installUsdWalletConnection({...f,connectionString}),null);
  assert.equal(f.state.created,0);
 });
 test('enforces verified TLS and closes on server shutdown',async()=>{
