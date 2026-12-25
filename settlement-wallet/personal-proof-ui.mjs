@@ -250,13 +250,13 @@ if(typeof document!=='undefined'){
   start.addEventListener('click',async()=>{
    if(current||mobile())return;
    recoveryPending=false;
-   if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Keeper. Закройте его в расширении и повторите подключение.';return;}
+   if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Bitcoin-расширении. Закройте его в расширении и повторите подключение.';return;}
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
    let stage='обнаружение Keeper Bitcoin';
    const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
    const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
-   controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Если запрос открыт в Keeper, закройте его в расширении. Этап: '+stage;stop();}},{once:true});
+   controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Если запрос открыт в Bitcoin-расширении, закройте его в расширении. Этап: '+stage;stop();}},{once:true});
    try{
     report(stage);
     discovery.refresh();
@@ -269,7 +269,7 @@ if(typeof document!=='undefined'){
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
-   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Keeper не обнаружен. requestAccounts='+typeof window.trustwallet?.bitcoin?.requestAccounts+'; signMessage='+typeof window.trustwallet?.bitcoin?.signMessage+'; keeperBitcoin='+typeof window.tonkeeper?.bitcoin+'; '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Keeper вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в Keeper',extension_pending:'В Keeper уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Keeper не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Keeper не обнаружен. requestAccounts='+typeof window.trustwallet?.bitcoin?.requestAccounts+'; signMessage='+typeof window.trustwallet?.bitcoin?.signMessage+'; keeperBitcoin='+typeof window.tonkeeper?.bitcoin+'; '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   });
  }
