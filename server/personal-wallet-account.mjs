@@ -44,10 +44,10 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
         url.hostname !== 'ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech' || url.pathname !== '/neondb' || !url.password) throw Error('Invalid personal wallet database');
     for (const key of ['sslmode','sslcert','sslkey','sslrootcert','ssl','uselibpqcompat']) url.searchParams.delete(key);
     const {Pool} = await import('pg');
-    const db = new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
+    const db = new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:2,connectionTimeoutMillis:15000,query_timeout:5000,statement_timeout:5000});
     db.on('error',()=>{});
     server.once('close',()=>{void db.end();});
-    await db.query('SELECT 1 FROM personal_wallet.addresses LIMIT 0');
+    try { await db.query('SELECT 1 FROM personal_wallet.addresses LIMIT 0'); } catch (error) { storageLog('database_connection_failed:' + (typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : 'UNKNOWN')); throw error; }
     storageLog('database_connected');
     personalWalletStore = createPersonalWalletStore({withTransaction:async work=>{
       const client=await db.connect();
