@@ -3,11 +3,11 @@ export async function installUsdWalletConnection({Pool,server,connectionString})
   let pool;
   try {
     const url = new URL(connectionString);
-    if (!['postgres:','postgresql:'].includes(url.protocol) || url.username !== 'usd_wallet_app' || !url.password || url.hostname !== 'ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech' || url.pathname !== '/neondb') return null;
+    if (!['postgres:','postgresql:'].includes(url.protocol) || url.username !== 'usd_wallet_app_v2' || !url.password || url.hostname !== 'ep-ancient-fog-bg5vp81z-pooler.c-9.eu-central-1.aws.neon.tech' || url.pathname !== '/neondb') return null;
     url.search = '';
     pool = new Pool({connectionString:url.href,ssl:{rejectUnauthorized:true},max:1,connectionTimeoutMillis:5000,query_timeout:5000,statement_timeout:5000});
     pool.on('error',()=>{});
-    const {rows} = await pool.query(`SELECT current_user = 'usd_wallet_app' AS identity_ok,
+    const {rows} = await pool.query(`SELECT current_user = 'usd_wallet_app_v2' AS identity_ok,
       has_schema_privilege(current_user,'usd_wallet','USAGE') AS schema_ok,
       NOT has_schema_privilege(current_user,'usd_wallet','CREATE') AS schema_safe,
       (SELECT count(*)=5 AND bool_and(
