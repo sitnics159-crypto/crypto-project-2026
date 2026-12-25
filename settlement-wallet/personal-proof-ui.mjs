@@ -197,7 +197,7 @@ export function adaptNativeTrustBitcoin(target){
  const provider=target?.trustwallet?.bitcoin;
  if(typeof provider?.requestAccounts!=='function'||typeof provider?.signMessage!=='function')return null;
  return {name:'Trust Wallet',chains:['bitcoin:mainnet'],features:{
-  'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; const accounts=normalize(await provider.requestAccounts());return {accounts};}},
+  'bitcoin:connect':{async connect(){const normalize=items=>Array.isArray(items)?items.map(item=>typeof item==='string'?{address:item}:item).filter(item=>typeof item?.address==='string'):[]; const accounts=normalize(await (typeof provider.connect==="function"?provider.connect():provider.requestAccounts()));return {accounts};}},
   'bitcoin:signMessage':{async signMessage({account,message,protocol}){
    if(protocol!=='bip322')throw Error('unsupported');
    const result=await provider.signMessage({address:account.address,message:message instanceof Uint8Array?message:new TextEncoder().encode(message)});
