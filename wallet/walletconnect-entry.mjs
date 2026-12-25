@@ -33,7 +33,7 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
   let active=true;
   const display=async uri=>{
    if(!active||signal?.aborted||typeof uri!=='string'||!/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri))return;
-   try{const temp=document.createElement('canvas');await QRCode.toCanvas(temp,uri,{width:320,margin:4,errorCorrectionLevel:'M'});if(!active||signal?.aborted)return;canvas.width=temp.width;canvas.height=temp.height;canvas.getContext('2d').drawImage(temp,0,0);onUri(uri);onStage('QR готов — подтвердите сессию в Trust Wallet');}catch{if(active&&!signal?.aborted)onStage('ошибка формирования QR — повторите подключение');}
+   try{const temp=document.createElement('canvas');await QRCode.toCanvas(temp,uri,{width:320,margin:4,errorCorrectionLevel:'M'});if(!active||signal?.aborted)return;canvas.width=temp.width;canvas.height=temp.height;canvas.getContext('2d').drawImage(temp,0,0);onUri(uri);onStage('QR готов — откройте совместимый BTC-кошелёк');}catch{if(active&&!signal?.aborted)onStage('ошибка формирования QR — повторите подключение');}
   };
   const cancel=()=>{active=false;sdk.abortPairingAttempt?.();if(sdk.session)void sdk.disconnect().catch(()=>{});};
   signal?.addEventListener('abort',cancel,{once:true});sdk.on('display_uri',display);

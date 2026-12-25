@@ -8,7 +8,7 @@ import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
-const paths = new Set(['/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
+const paths = new Set(['/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/keeper-btc-discovery.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
 export const personalAccountPath = path => paths.has(path);
 
 export async function installPersonalWalletAccount(env, server, createNeonAccount) {
@@ -31,6 +31,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
     assets.set('/account/wallet/walletconnect-bundle.mjs',{body:bundle,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
     assets.set('/account/wallet/personal/personal-proof-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-proof-ui.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+    assets.set('/account/wallet/personal/keeper-btc-discovery.mjs',{body:await readFile(new URL('../wallet/keeper-btc-discovery.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   }
   let personalWalletStore = null;
   const storageLog = reason => console.info(JSON.stringify({event:'personal_wallet_storage',reason}));
