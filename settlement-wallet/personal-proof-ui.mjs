@@ -262,7 +262,7 @@ if(typeof document!=='undefined'){
     discovery.refresh();
     await new Promise(resolve=>setTimeout(resolve,800));
     controller.signal.throwIfAborted();
-    const keeperModule=await import("/account/wallet/personal/keeper-btc-discovery.mjs");const keeper=keeperModule.discoverKeeperBitcoin(window);let wallet;try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:keeper.wallets.size===0?adaptNativeTrustBitcoin(window):null;}finally{keeper.close();}
+    const keeperModule=await import("/account/wallet/personal/keeper-btc-discovery.mjs");const keeper=keeperModule.discoverKeeperBitcoin(window);let wallet;try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:null;}finally{keeper.close();}
     if(!wallet)throw Error('not_detected');
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
