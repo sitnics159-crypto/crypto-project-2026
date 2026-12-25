@@ -247,12 +247,12 @@ if(typeof document!=='undefined'){
   const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
   if(mobile()){start.hidden=true;cancel.hidden=true;status.hidden=true;}
   cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{recoveryPending=false;cancel.hidden=true;start.disabled=false;status.textContent='BTC: локальное ожидание отменено. Если запрос остался в Keeper, закройте его в расширении Chrome перед повтором.';}});
-  start.addEventListener('click',async()=>{
+    const connectSelected=async(useTrust)=>{
    if(current||mobile())return;
    recoveryPending=false;
    if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Bitcoin-расширении. Закройте его в расширении и повторите подключение.';return;}
    const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
-   let stage='обнаружение Keeper Bitcoin';
+      let stage=useTrust?'Trust Wallet Bitcoin':'Keeper Bitcoin';
    const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
    const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
@@ -262,7 +262,7 @@ if(typeof document!=='undefined'){
     discovery.refresh();
     await new Promise(resolve=>setTimeout(resolve,800));
     controller.signal.throwIfAborted();
-    const keeperModule=await import("/account/wallet/personal/keeper-btc-discovery.mjs");const keeper=keeperModule.discoverKeeperBitcoin(window);let wallet;try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:null;}finally{keeper.close();}
+        let wallet;if(useTrust){wallet=adaptNativeTrustBitcoin(window);}else{const keeperModule=await import("/account/wallet/personal/keeper-btc-discovery.mjs");const keeper=keeperModule.discoverKeeperBitcoin(window);try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:null;}finally{keeper.close();}}
     if(!wallet)throw Error('not_detected');
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
@@ -271,7 +271,7 @@ if(typeof document!=='undefined'){
     status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
    }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Keeper не обнаружен. requestAccounts='+typeof window.trustwallet?.bitcoin?.requestAccounts+'; signMessage='+typeof window.trustwallet?.bitcoin?.signMessage+'; keeperBitcoin='+typeof window.tonkeeper?.bitcoin+'; '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
-  });
+    };start.addEventListener('click',()=>connectSelected(false));const trustButton=document.createElement('button');trustButton.type='button';trustButton.textContent='Trust Wallet Chrome BTC';trustButton.hidden=mobile();start.after(trustButton);trustButton.addEventListener('click',()=>connectSelected(true));
  }
 }
 
