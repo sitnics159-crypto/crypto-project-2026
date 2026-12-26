@@ -9,6 +9,56 @@ export function isKeeperBitcoinWallet(wallet) {
     );
 }
 
+// Proposed Keeper Chrome direct API from tonkeeper/tonkeeper-web PR #746.
+// Provider branding is only a routing hint. The authenticated server still
+// verifies the configured address and one-time BIP-322 challenge.
+export function adaptKeeperDirectBitcoin(target) {
+    const provider = target?.tonkeeper?.bitcoin;
+    if (provider?.isTonkeeper !== true ||
+        typeof provider.connect !== 'function' ||
+        typeof provider.signMessage !== 'function') return null;
+
+    return {
+        name: 'Keeper',
+        chains: ['bitcoin:mainnet'],
+        features: {
+            'bitcoin:connect': {
+                async connect() {
+                    const result = await provider.connect();
+                    if (typeof result?.address !== 'string' ||
+                        !/^bc1q[ac-hj-np-z02-9]{38}$/.test(result.address)) {
+                        throw Error('invalid_address');
+                    }
+                    return { accounts: [{ address: result.address }] };
+                }
+            },
+            'bitcoin:signMessage': {
+                async signMessage({ account, message, protocol }) {
+                    if (protocol !== 'bip322' ||
+                        typeof account?.address !== 'string' ||
+                        !/^bc1q[ac-hj-np-z02-9]{38}$/.test(account.address) ||
+                        !(message instanceof Uint8Array) ||
+                        message.length < 1 || message.length > 4096) {
+                        throw Error('unsupported');
+                    }
+                    const hex = Array.from(message, b => b.toString(16).padStart(2, '0')).join('');
+                    const result = await provider.signMessage({
+                        address: account.address, message: hex, protocol: 'bip322'
+                    });
+                    if (result?.address !== account.address ||
+                        typeof result.signature !== 'string' ||
+                        !/^(?:[0-9a-fA-F]{2}){1,120}$/.test(result.signature)) {
+                        throw Error('signature_invalid');
+                    }
+                    const signature = Uint8Array.from(result.signature.match(/../g), b => parseInt(b, 16));
+                    if (signature[0] !== 2) throw Error('signature_invalid');
+                    return [{ signature }];
+                }
+            }
+        }
+    };
+}
+
 export function discoverKeeperBitcoin(target = window) {
     const wallets = new Set();
     const api = {
@@ -39,6 +89,9 @@ export function discoverKeeperBitcoin(target = window) {
 
     return {
         wallets,
+        // Resolve at click time, including a late-injected direct Keeper.
+        select: () => adaptKeeperDirectBitcoin(target) ??
+            (wallets.size === 1 ? [...wallets][0] : null),
         refresh,
         close: () => target.removeEventListener(
             'wallet-standard:register-wallet', listener
