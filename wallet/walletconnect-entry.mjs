@@ -1,6 +1,7 @@
 import UniversalProvider from '@walletconnect/universal-provider';
 import QRCode from 'qrcode';
 import {connectExternalOwner} from './walletconnect-owner.mjs';
+import {KEEPER_BTC_CHAIN as btcChain,keeperBitcoinSessionAddress} from './keeper-btc-discovery.mjs';
 async function start({canvas,onUri,onPaired,signal,personal=false,connectPersonalOwner=null}){
  const projectId=document.documentElement.dataset.walletconnectProjectId??'';
  let active=true;
@@ -23,8 +24,7 @@ export const startWalletConnect=options=>start({...options,personal:false,connec
 export const startPersonalWalletConnect=options=>start({...options,personal:true});
 
  // BTC ownership message only; no transaction or persistence.
- const btcChain='bip122:000000000019d6689c085ae165831e93';
- export async function startBitcoinPreflight({canvas,onUri=()=>{},signal,issueChallenge,verifyProof,onPaired=()=>{},onStage=()=>{}}){
+ export async function startBitcoinPreflight({canvas,onUri=()=>{},signal,issueChallenge,verifyProof,onPaired=()=>{},onQrReady=()=>{},onStage=()=>{}}){
   const projectId=document.documentElement.dataset.walletconnectProjectId??'';
   if(!/^[a-f0-9]{32}$/i.test(projectId))throw Error('WalletConnect configuration unavailable');
   signal?.throwIfAborted();
@@ -33,7 +33,9 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
   let active=true;
   const display=async uri=>{
    if(!active||signal?.aborted||typeof uri!=='string'||!/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri))return;
-   try{const temp=document.createElement('canvas');await QRCode.toCanvas(temp,uri,{width:320,margin:4,errorCorrectionLevel:'M'});if(!active||signal?.aborted)return;canvas.width=temp.width;canvas.height=temp.height;canvas.getContext('2d').drawImage(temp,0,0);onUri(uri);onStage('QR готов — откройте совместимый BTC-кошелёк');}catch{if(active&&!signal?.aborted)onStage('ошибка формирования QR — повторите подключение');}
+   // Publish the native link immediately; QR rendering is independent.
+   onUri(uri);
+   try{const temp=document.createElement('canvas');await QRCode.toCanvas(temp,uri,{width:320,margin:4,errorCorrectionLevel:'M'});if(!active||signal?.aborted)return;canvas.width=temp.width;canvas.height=temp.height;canvas.getContext('2d').drawImage(temp,0,0);onQrReady();onStage('QR готов — откройте Keeper');}catch{if(active&&!signal?.aborted)onStage('ошибка формирования QR — используйте Android-ссылку или повторите подключение');}
   };
   const cancel=()=>{active=false;sdk.abortPairingAttempt?.();if(sdk.session)void sdk.disconnect().catch(()=>{});};
   signal?.addEventListener('abort',cancel,{once:true});sdk.on('display_uri',display);
@@ -44,13 +46,9 @@ export const startPersonalWalletConnect=options=>start({...options,personal:true
    const session=await sdk.connect({namespaces:{bip122:{chains:[btcChain],methods:['signMessage'],events:[]}}});
    signal?.throwIfAborted();
    onStage('проверка возможностей BIP-122');
-   const ns=session?.namespaces?.bip122;
-   if(!ns||Object.keys(session.namespaces).length!==1||!Array.isArray(ns.methods)||!ns.methods.includes('signMessage')||!Array.isArray(ns.accounts)||!ns.accounts.length||!ns.accounts.every(a=>typeof a==='string'&&a.startsWith(btcChain+':')))throw Error('Unexpected wallet permissions');
+   const address=keeperBitcoinSessionAddress(session);
    if(typeof issueChallenge!=='function'||typeof verifyProof!=='function')throw Error('BTC proof API unavailable');
-   if(ns.accounts.length!==1)throw Error('Select one Bitcoin account');
-   const address=ns.accounts[0].slice(btcChain.length+1);
-   if(!/^bc1q[ac-hj-np-z02-9]{38}$/.test(address))throw Error('Unsupported Bitcoin address');
-   onPaired();
+   active=false;onPaired();
    onStage('серверный challenge');
    const challenge=await issueChallenge(address);
    signal?.throwIfAborted();

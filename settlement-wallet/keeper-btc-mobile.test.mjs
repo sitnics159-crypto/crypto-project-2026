@@ -1,0 +1,23 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {renderPersonalWalletPage} from './page.mjs';
+test('Wallet2027 renders a usable Keeper launch link and preserves QR and existing ETH/USDT/USD UI',()=>{
+ const html=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:true},{hideTon:true,standaloneEthAddress:'0x'+'1'.repeat(40),standaloneBtcAddress:'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',ethPersisted:true});
+ assert.match(html,/id="personal-btc-keeper-launch" href="https:\/\/app\.keeperwallet\.com\/wallet"/);
+ assert.match(html,/id="personal-btc-open" hidden rel="noopener noreferrer"/);
+ for(const id of ['personal-btc-mobile-start','personal-btc-qr','personal-btc-mobile-cancel','personal-btc-start','personal-ton-watch-start','personal-proof-start-ETH','personal-wc-start','personal-amount-USD'])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.match(html,/Trust Wallet через WalletConnect/);
+ assert.match(html,/PayPal Personal/);
+ assert.doesNotMatch(html,/Trust Wallet Chrome BTC/);
+});
+test('QR and Android link are separate and no Trust BTC button is bound',async()=>{
+ const ui=await readFile(new URL('./personal-proof-ui.mjs',import.meta.url),'utf8');
+ const entry=await readFile(new URL('../wallet/walletconnect-entry.mjs',import.meta.url),'utf8');
+ assert.match(ui,/onUri:uri=>[^\n]+setKeeperBtcPairingLink\(open,uri/);
+ assert.match(ui,/onQrReady:\(\)=>\{if\(!controller\.signal\.aborted\)qr\.hidden=false/);
+ assert.doesNotMatch(ui,/Trust Wallet Chrome BTC|if\(mobile\(\)\)\{start\.hidden=true/);
+ assert.ok(entry.indexOf('onUri(uri);')<entry.indexOf('onQrReady();'));
+ assert.match(entry,/methods:\['signMessage'\],events:\[\]/);
+ assert.match(entry,/protocol:'bip322'/);
+});

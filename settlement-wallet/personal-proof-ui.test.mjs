@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage,connectPersonalEthereum} from './personal-proof-ui.mjs';
+import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage,connectPersonalEthereum,keeperLaunchHref,keeperAndroidPairingHref,setKeeperBtcPairingLink,btcMobileFailure} from './personal-proof-ui.mjs';
 const address='0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
 const other='0x1111111111111111111111111111111111111111';
 const provider=(accounts=[address],chain='0x1')=>({request:async({method})=>method==='eth_requestAccounts'?accounts:chain});
@@ -41,3 +41,28 @@ test('diagnostic messages never expose arbitrary wallet errors and identify reje
  let calls=0;const post=async()=>{calls++;};await assert.rejects(connectPersonalEthereum({provider:provider([other]),address,post}),/wallet_mismatch/);
  const c=new AbortController();c.abort();await assert.rejects(connectPersonalEthereum({provider:provider(),address,post,signal:c.signal}),/wc_cancelled/);assert.equal(calls,0);
  });
+
+test('Keeper Android launch and WalletConnect pairing use the official package and never put a pairing URI in an HTTPS fallback',()=>{
+ const fixture='wc:'+'a'.repeat(64)+'@2?relay-protocol=irn&symKey='+'b'.repeat(64);
+ const android='Mozilla/5.0 (Linux; Android 12)';
+ assert.equal(keeperLaunchHref('Windows'),'https://app.keeperwallet.com/wallet');
+ assert.match(keeperLaunchHref(android),/^intent:\/\/wallet#Intent;scheme=keeper;package=com\.ton_keeper;S\.browser_fallback_url=/);
+ const href=keeperAndroidPairingHref(fixture,android);
+ assert.equal(href,'intent:'+fixture.slice(3)+'#Intent;scheme=wc;package=com.ton_keeper;end');
+ assert.doesNotMatch(href,/browser_fallback_url|https:/);
+ assert.equal(keeperAndroidPairingHref(fixture,'Windows'),null);
+ for(const invalid of ['https://bad.example', 'wc:invalid', 'wc:'+'a'.repeat(64)+'@2?x=a#Intent;package=other;end',fixture+'\n'])assert.equal(keeperAndroidPairingHref(invalid,android),null);
+});
+test('Keeper pairing anchor gets href immediately and clears it on cancellation or pairing',()=>{
+ const attrs=new Map();const anchor={hidden:true,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+ const uri='wc:'+'a'.repeat(64)+'@2?relay-protocol=irn&symKey='+'b'.repeat(64);
+ assert.equal(setKeeperBtcPairingLink(anchor,uri,'Android'),true);
+ assert.equal(anchor.hidden,false);assert.equal(attrs.get('href'),keeperAndroidPairingHref(uri,'Android'));
+ assert.equal(setKeeperBtcPairingLink(anchor,null,'Android'),false);
+ assert.equal(anchor.hidden,true);assert.equal(attrs.has('href'),false);
+});
+test('unsupported external signing and unknown errors never report successful BTC proof or echo private error contents',()=>{
+ assert.match(btcMobileFailure({code:5101},'fixture'),/не согласовал.*BIP-322/);
+ assert.match(btcMobileFailure(Error('Invalid BTC signature response'),'fixture'),/не подтверждена/);
+ assert.doesNotMatch(btcMobileFailure(Error('wc:secret'),'инициализация'),/wc:secret/);
+});
