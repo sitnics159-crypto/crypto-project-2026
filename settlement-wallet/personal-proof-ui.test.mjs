@@ -45,7 +45,7 @@ test('diagnostic messages never expose arbitrary wallet errors and identify reje
 test('Keeper Android launch and WalletConnect pairing use the official package and never put a pairing URI in an HTTPS fallback',()=>{
  const fixture='wc:'+'a'.repeat(64)+'@2?relay-protocol=irn&symKey='+'b'.repeat(64);
  const android='Mozilla/5.0 (Linux; Android 12)';
- assert.equal(keeperLaunchHref('Windows'),'https://app.keeperwallet.com/wallet');
+ assert.equal(keeperLaunchHref('Windows'),'https://github.com/tonkeeper/tonkeeper-web/pull/746');
  assert.match(keeperLaunchHref(android),/^intent:\/\/wallet#Intent;scheme=keeper;package=com\.ton_keeper;S\.browser_fallback_url=/);
  const href=keeperAndroidPairingHref(fixture,android);
  assert.equal(href,'intent:'+fixture.slice(3)+'#Intent;scheme=wc;package=com.ton_keeper;end');

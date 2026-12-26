@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {adaptKeeperDirectBitcoin} from '../wallet/keeper-btc-discovery.mjs';
-import {connectDesktopBitcoin} from './personal-proof-ui.mjs';
+import {adaptUniSatBitcoin,connectDesktopBitcoin} from './personal-proof-ui.mjs';
 import {createBitcoinProofChallenges} from './bitcoin-proof-challenges.mjs';
 import {address,witness} from './keeper-btc-test-fixture.mjs';
 
@@ -38,5 +38,22 @@ test('rejecting connection or signing, wrong account and cancellation never call
   await assert.rejects(connectDesktopBitcoin({wallet:adaptKeeperDirectBitcoin({tonkeeper:{bitcoin:provider}}),address,signal:abort.signal,
    issueChallenge:a=>{issues++;return s.issue('session',a);},verifyProof:()=>{verifies++;}}));
   assert.equal(verifies,0);assert.equal(signs,scenario==='sign'?1:0);assert.equal(issues,scenario==='sign'?1:0);
+ }
+});
+
+test('UniSat explicitly uses BIP-322 simple and real server verifier binds challenge to address/session',async()=>{
+ const s=createBitcoinProofChallenges({configuredAddress:address});let challenge,signature,signs=0;
+ const unisat={requestAccounts:async()=>[address],getAccounts:async()=>[address],getChain:async()=>({enum:'BITCOIN_MAINNET',network:'livenet'}),async signMessage(message,type){signs++;assert.equal(message,challenge.message);assert.equal(type,'bip322-simple');return witness(message).toString('base64');}};
+ const result=await connectDesktopBitcoin({wallet:adaptUniSatBitcoin({unisat}),address,signal:new AbortController().signal,issueChallenge:a=>{challenge=s.issue('session',a);return challenge;},verifyProof:(a,sig)=>{signature=sig;assert.equal(s.verify('other',a,sig),false);return s.verify('session',a,sig);}});
+ assert.equal(result,true);assert.equal(signs,1);assert.equal(s.verify('session',address,signature),false);
+});
+test('UniSat rejects wrong chain/account, account switch, malformed signature and missing provider',async()=>{
+ assert.equal(adaptUniSatBitcoin({}),null);
+ for(const mode of ['wrong-chain','wrong-account','switch','malformed']){
+  const other=address.slice(0,-1)+'q';let current=mode==='wrong-account'?other:address;let verified=0,signs=0;
+  const unisat={requestAccounts:async()=>[current],getAccounts:async()=>[current],getChain:async()=>({enum:mode==='wrong-chain'?'FRACTAL_BITCOIN_MAINNET':'BITCOIN_MAINNET',network:'livenet'}),async signMessage(message){signs++;if(mode==='switch')current=other;return mode==='malformed'?'invalid':witness(message).toString('base64');}};
+  const s=createBitcoinProofChallenges({configuredAddress:address});
+  await assert.rejects(connectDesktopBitcoin({wallet:adaptUniSatBitcoin({unisat}),address,signal:new AbortController().signal,issueChallenge:a=>s.issue('session',a),verifyProof:()=>verified++}));
+  assert.equal(verified,0);assert.equal(signs,mode==='switch'||mode==='malformed'?1:0);
  }
 });
