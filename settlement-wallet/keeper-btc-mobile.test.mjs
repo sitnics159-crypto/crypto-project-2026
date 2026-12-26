@@ -21,3 +21,19 @@ test('QR and Android link are separate and no Trust BTC button is bound',async()
  assert.match(entry,/methods:\['signMessage'\],events:\[\]/);
  assert.match(entry,/protocol:'bip322'/);
 });
+
+test('confirmed BTC page shows the same persisted state with all proof buttons disabled',()=>{
+ const opts={hideTon:true,standaloneEthAddress:'0x'+'1'.repeat(40),standaloneBtcAddress:'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',ethPersisted:true};
+ const html=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:true},{...opts,btcPersisted:true});
+ const pending=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:true},opts);
+ for(const id of ['personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start']){
+  assert.match(html,new RegExp('id="'+id+'" disabled'));
+  assert.match(pending,new RegExp('id="'+id+'">'));
+ }
+ for(const id of ['personal-btc-mobile-status','personal-btc-status']){
+  assert.match(html,new RegExp('id="'+id+'" role="status" data-btc-persisted="true">Владение BTC подтверждено'));
+  assert.match(pending,new RegExp('id="'+id+'" role="status" data-btc-persisted="false">Владение не подтверждено'));
+ }
+ assert.match(html,/id="personal-state-BTC">BTC Proof · владение подтверждено/);
+ assert.match(html,/Повторная подпись на другом устройстве не требуется/);
+});
