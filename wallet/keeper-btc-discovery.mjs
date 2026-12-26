@@ -45,3 +45,24 @@ export function discoverKeeperBitcoin(target = window) {
         )
     };
 }
+export const KEEPER_BTC_CHAIN = 'bip122:000000000019d6689c085ae165831e93';
+
+// WalletConnect peer metadata is a UX routing hint, NOT cryptographic identity.
+// Only the configured-address server challenge can establish ownership.
+export function keeperBitcoinSessionAddress(session) {
+    const ns = session?.namespaces?.bip122;
+    if (!ns || Object.keys(session.namespaces).length !== 1 ||
+        !Array.isArray(ns.methods) || ns.methods.length !== 1 || ns.methods[0] !== 'signMessage' ||
+        !Array.isArray(ns.accounts) || ns.accounts.length !== 1 ||
+        typeof ns.accounts[0] !== 'string' || !ns.accounts[0].startsWith(KEEPER_BTC_CHAIN + ':') ||
+        (ns.events !== undefined && (!Array.isArray(ns.events) || ns.events.length !== 0))) {
+        throw Error('Unexpected wallet permissions');
+    }
+    if (typeof session.peer?.metadata?.name !== 'string' ||
+        !/^(keeper|tonkeeper)(?:\s|$)/i.test(session.peer.metadata.name)) {
+        throw Error('Keeper wallet required');
+    }
+    const address = ns.accounts[0].slice(KEEPER_BTC_CHAIN.length + 1);
+    if (!/^bc1q[ac-hj-np-z02-9]{38}$/.test(address)) throw Error('Unsupported Bitcoin address');
+    return address;
+}

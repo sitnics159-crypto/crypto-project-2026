@@ -160,7 +160,7 @@ if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
 
 // Only fixed diagnostic labels; never persist addresses, pairing URIs or signatures.
 export function btcDiagnostic(stage,outcome){
- const stages=['инициализация','инициализация WalletConnect','запрос сессии BIP-122','ожидание сессии — QR или ссылка на телефоне','проверка возможностей BIP-122','сессия согласована','серверный challenge','ожидание подписи BIP-322','серверная проверка подписи'];
+ const stages=['инициализация','инициализация WalletConnect','запрос сессии BIP-122','ожидание сессии — QR или ссылка на телефоне','QR готов — откройте Keeper','ошибка формирования QR — используйте Android-ссылку или повторите подключение','проверка возможностей BIP-122','сессия согласована','серверный challenge','ожидание подписи BIP-322','серверная проверка подписи'];
  const outcomes=['pending','failed','timeout','cancelled'];
  if(!stages.includes(stage)||!outcomes.includes(outcome))return null;
  return {stage,outcome};
@@ -239,39 +239,67 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  verifyProof:({address,signature})=>{signal.throwIfAborted();onStage('серверная проверка подписи');return verifyProof(address,signature);}
  });
 }
+// Android's installed Keeper package handles wc: and keeper: (wallet/main).
+// Keep pairing secrets out of HTTPS fallback URLs, storage and logs.
+const KEEPER_HOME='https://app.keeperwallet.com/wallet';
+export function keeperLaunchHref(userAgent=''){
+ if(!/Android/i.test(userAgent))return KEEPER_HOME;
+ return 'intent://wallet#Intent;scheme=keeper;package=com.ton_keeper;S.browser_fallback_url='+encodeURIComponent(KEEPER_HOME)+';end';
+}
+export function keeperAndroidPairingHref(uri,userAgent=''){
+ if(!/Android/i.test(userAgent)||typeof uri!=='string'||!/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri))return null;
+ // Direct user-click intent, restricted to Keeper; no web fallback carries the pairing.
+ return 'intent:'+uri.slice(3)+'#Intent;scheme=wc;package=com.ton_keeper;end';
+}
+export function setKeeperBtcPairingLink(anchor,uri,userAgent){
+ const href=keeperAndroidPairingHref(uri,userAgent);
+ if(!href){anchor.hidden=true;anchor.removeAttribute('href');return false;}
+ anchor.setAttribute('href',href);anchor.hidden=false;return true;
+}
+export function btcMobileFailure(error,stage){
+ const code=Number(error?.code??error?.data?.originalError?.code);
+ if([5100,5101,5102,5103,4200,-32601].includes(code)||['Unexpected wallet permissions','Keeper wallet required'].includes(error?.message))return 'Keeper не согласовал Bitcoin Mainnet / BIP-322. Владение не подтверждено.';
+ if(code===4001||code===5000||code===5001||code===5002||code===5003)return 'Запрос отклонён в кошельке. Владение не подтверждено.';
+ if(error?.message==='sign_in_required')return 'Сессия Google истекла. Войдите в личный кабинет снова.';
+ if(error?.message==='Unsupported Bitcoin address'||error?.message==='address_mismatch')return 'BTC-адрес кошелька не совпадает с настроенным адресом или не поддерживается.';
+ if(error?.message==='Invalid BTC signature response'||error?.message==='BTC proof failed')return 'Действительная подпись BIP-322 не подтверждена и не сохранена.';
+ return 'BTC: failed. Этап: '+stage+'. Владение не подтверждено.';
+}
+
 if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),input=get('personal-proof-address-BTC');
  if(start&&cancel&&status&&input){
-  const discovery=discoverBitcoinTrustWallet();
   let current=null, extensionPending=false, recoveryPending=false;
-  const mobile=()=>/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-  if(mobile()){start.hidden=true;cancel.hidden=true;status.hidden=true;}
+  const qrStart=get('personal-btc-mobile-start');
+  const launch=get('personal-btc-keeper-launch');
+  if(launch)launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));
   cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{recoveryPending=false;cancel.hidden=true;start.disabled=false;status.textContent='BTC: локальное ожидание отменено. Если запрос остался в Keeper, закройте его в расширении Chrome перед повтором.';}});
-    const connectSelected=async(useTrust)=>{
-   if(current||mobile())return;
+  const connectSelected=async()=>{
+   if(current||qrStart?.disabled)return;
    recoveryPending=false;
    if(extensionPending){status.textContent='BTC: предыдущий запрос ещё открыт в Bitcoin-расширении. Закройте его в расширении и повторите подключение.';return;}
-   const controller=new AbortController();current=controller;start.disabled=true;cancel.hidden=false;
-      let stage=useTrust?'Trust Wallet Bitcoin':'Keeper Bitcoin';
+   const controller=new AbortController();current=controller;start.disabled=true;if(qrStart)qrStart.disabled=true;cancel.hidden=false;
+   let stage='Keeper Bitcoin';
    const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;status.textContent='BTC: '+value;};
-   const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;cancel.hidden=!recoveryPending;};
+   const stop=()=>{if(current!==controller)return;current=null;start.disabled=false;if(qrStart)qrStart.disabled=false;cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
    controller.signal.addEventListener('abort',()=>{if(current===controller){status.textContent='BTC: ожидание отменено. Если запрос открыт в Bitcoin-расширении, закройте его в расширении. Этап: '+stage;stop();}},{once:true});
    try{
     report(stage);
-    discovery.refresh();
-    await new Promise(resolve=>setTimeout(resolve,800));
+    const keeperModule=await import('/account/wallet/personal/keeper-btc-discovery.mjs');
     controller.signal.throwIfAborted();
-        let wallet;if(useTrust){wallet=adaptNativeTrustBitcoin(window);}else{const keeperModule=await import("/account/wallet/personal/keeper-btc-discovery.mjs");const keeper=keeperModule.discoverKeeperBitcoin(window);try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:null;}finally{keeper.close();}}
+    const keeper=keeperModule.discoverKeeperBitcoin(window);
+    let wallet;
+    try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=keeper.wallets.size===1?[...keeper.wallets][0]:null;}finally{keeper.close();}
     if(!wallet)throw Error('not_detected');
     extensionPending=true;
     const result=await connectDesktopBitcoin({wallet,address:input.value,signal:controller.signal,onStage:report,issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
-   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Bitcoin-провайдер Keeper не обнаружен. requestAccounts='+typeof window.trustwallet?.bitcoin?.requestAccounts+'; signMessage='+typeof window.trustwallet?.bitcoin?.signMessage+'; keeperBitcoin='+typeof window.tonkeeper?.bitcoin+'; '+Object.entries(inspectBitcoinInterfaces(window,[...discovery.registered])).map(([key,value])=>key+'='+ (value?'да':'нет')).join('; '),native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Откройте Keeper или используйте QR / Android. Подтверждение не выполнено.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
-    };start.addEventListener('click',()=>connectSelected(false));const trustButton=document.createElement('button');trustButton.type='button';trustButton.textContent='Trust Wallet Chrome BTC';trustButton.hidden=mobile();start.after(trustButton);trustButton.addEventListener('click',()=>connectSelected(true));
+  };start.addEventListener('click',connectSelected);
  }
 }
 
@@ -279,28 +307,32 @@ if(typeof document!=='undefined'){
  const start=get('personal-btc-mobile-start'),qr=get('personal-btc-qr'),cancel=get('personal-btc-mobile-cancel'),status=get('personal-btc-mobile-status'),open=get('personal-btc-open');
  if(start&&qr&&cancel&&status&&open){
   let current=null;
+  const keeperStart=get('personal-btc-start');
   const storage=()=>{try{return window.sessionStorage;}catch{return null;}};
+  const launch=get('personal-btc-keeper-launch');if(launch)launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));
   const previous=readBtcDiagnostic(storage());
   if(previous&&status.dataset.btcPersisted!=='true')status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
   let cancelled=false;
   cancel.addEventListener('click',()=>{cancelled=true;const d=readBtcDiagnostic(storage());if(d)saveBtcDiagnostic(storage(),d.stage,'cancelled');current?.abort();});
   start.addEventListener('click',async()=>{
-   if(current)return;
-   const controller=new AbortController();current=controller;cancelled=false;start.disabled=true;cancel.hidden=false;
+   if(current||keeperStart?.disabled)return;
+   const controller=new AbortController();current=controller;cancelled=false;start.disabled=true;if(keeperStart)keeperStart.disabled=true;cancel.hidden=false;
    let stage='инициализация';
+   const hideLink=()=>setKeeperBtcPairingLink(open,null,navigator.userAgent);
+   const wipePairing=()=>{hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);};
    const timer=setTimeout(()=>{saveBtcDiagnostic(storage(),stage,'timeout');status.textContent='BTC: timeout. Этап: '+stage;controller.abort();},120000);
+   controller.signal.addEventListener('abort',wipePairing,{once:true});
    const report=value=>{if(controller.signal.aborted)return;stage=value;saveBtcDiagnostic(storage(),stage,'pending');status.textContent='BTC: '+value;};
-   const hideLink=()=>{open.hidden=true;open.removeAttribute('href');};
-   hideLink();report(stage);
+   wipePairing();report(stage);
    try{
     const {startBitcoinPreflight}=await import('/account/wallet/walletconnect-bundle.mjs');
-    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted&&typeof uri==='string'&&/^wc:[a-f0-9]{64}@2\?[^\s#]+$/i.test(uri)){qr.hidden=false;hideLink();report('ожидание подключения BTC через QR');}},onPaired:()=>{qr.hidden=true;hideLink();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
+    const result=await startBitcoinPreflight({canvas:qr,signal:controller.signal,onStage:report,onUri:uri=>{if(!controller.signal.aborted){setKeeperBtcPairingLink(open,uri,navigator.userAgent);report('ожидание сессии — QR или ссылка на телефоне');}},onQrReady:()=>{if(!controller.signal.aborted)qr.hidden=false;},onPaired:()=>{wipePairing();report('сессия согласована');},issueChallenge:address=>postPersonalProof('challenge',{address},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'}),verifyProof:(address,signature)=>postPersonalProof('verify',{address,signature},{signal:controller.signal,api:'/api/account/wallet/personal-btc-proof/'})});
     if(controller.signal.aborted)throw Error('cancelled');
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('BTC proof failed');
     try{storage()?.removeItem('wallet2027-btc-diagnostic-v1');}catch{}
     status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
-   }catch{const outcome=controller.signal.aborted?(cancelled?'cancelled':'timeout'):'failed';saveBtcDiagnostic(storage(),stage,outcome);status.textContent='BTC: '+outcome+'. Этап: '+stage;}
-   finally{clearTimeout(timer);hideLink();qr.hidden=true;qr.getContext('2d')?.clearRect(0,0,qr.width,qr.height);cancel.hidden=true;start.disabled=false;current=null;}
+   }catch(error){const outcome=controller.signal.aborted?(cancelled?'cancelled':'timeout'):'failed';saveBtcDiagnostic(storage(),stage,outcome);status.textContent=controller.signal.aborted?'BTC: '+outcome+'. Этап: '+stage:btcMobileFailure(error,stage);}
+   finally{clearTimeout(timer);wipePairing();cancel.hidden=true;start.disabled=false;if(keeperStart)keeperStart.disabled=false;current=null;}
   });
  }
 }

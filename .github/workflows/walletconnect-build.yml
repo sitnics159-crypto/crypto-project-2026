@@ -25,3 +25,5 @@ jobs:
       - run: node --check wallet/walletconnect-owner.mjs
       - run: node --check wallet/preview-ui.mjs
       - run: node --check server/neon-account.mjs
+      - name: Keeper BTC and unchanged personal proof regression tests
+        run: node --test settlement-wallet/keeper-btc-mobile.test.mjs settlement-wallet/personal-proof-ui.test.mjs settlement-wallet/btc-diagnostic.test.mjs settlement-wallet/btc-authorization.test.mjs settlement-wallet/bitcoin-owner-proof.test.mjs settlement-wallet/bitcoin-positive-vectors.test.mjs settlement-wallet/bitcoin-proof-challenges.test.mjs settlement-wallet/personal-usd-preview.test.mjs wallet/keeper-btc-discovery.test.mjs
