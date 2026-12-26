@@ -241,7 +241,7 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
 }
 // Android's installed Keeper package handles wc: and keeper: (wallet/main).
 // Keep pairing secrets out of HTTPS fallback URLs, storage and logs.
-const KEEPER_HOME='https://app.keeperwallet.com/wallet';
+const KEEPER_HOME='https://github.com/tonkeeper/tonkeeper-web/pull/746';
 export function keeperLaunchHref(userAgent=''){
  if(!/Android/i.test(userAgent))return KEEPER_HOME;
  return 'intent://wallet#Intent;scheme=keeper;package=com.ton_keeper;S.browser_fallback_url='+encodeURIComponent(KEEPER_HOME)+';end';
@@ -272,7 +272,7 @@ if(typeof document!=='undefined'){
   let current=null, extensionPending=false, recoveryPending=false;
   const qrStart=get('personal-btc-mobile-start');
   const launch=get('personal-btc-keeper-launch');
-  if(launch)launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));
+  if(launch){launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));launch.textContent=/Android/i.test(navigator.userAgent)?'Открыть Keeper на Android':'Статус поддержки BTC в Keeper (GitHub)';}
   cancel.addEventListener('click',()=>{const active=current;if(active)active.abort();else{recoveryPending=false;cancel.hidden=true;start.disabled=false;status.textContent='BTC: локальное ожидание отменено. Если запрос остался в Keeper, закройте его в расширении Chrome перед повтором.';}});
   const connectSelected=async()=>{
    if(current||qrStart?.disabled)return;
@@ -297,7 +297,7 @@ if(typeof document!=='undefined'){
     if(controller.signal.aborted)return;
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     status.textContent='BTC Proof: владение подтверждено. Подтверждение сохранено. Переводы отключены.';
-   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Откройте Keeper или используйте QR / Android. Подтверждение не выполнено.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)status.textContent='BTC: '+({not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Нужна совместимая официальная сборка Keeper Chrome. Повторное подключение без обновления не поможет. Владение не подтверждено.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; владение не подтверждено',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage);}
    finally{extensionPending=false;clearTimeout(timer);stop();}
   };start.addEventListener('click',connectSelected);
  }
@@ -309,7 +309,7 @@ if(typeof document!=='undefined'){
   let current=null;
   const keeperStart=get('personal-btc-start');
   const storage=()=>{try{return window.sessionStorage;}catch{return null;}};
-  const launch=get('personal-btc-keeper-launch');if(launch)launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));
+  const launch=get('personal-btc-keeper-launch');if(launch){launch.setAttribute('href',keeperLaunchHref(navigator.userAgent));launch.textContent=/Android/i.test(navigator.userAgent)?'Открыть Keeper на Android':'Статус поддержки BTC в Keeper (GitHub)';}
   const previous=readBtcDiagnostic(storage());
   if(previous&&status.dataset.btcPersisted!=='true')status.textContent='BTC: предыдущая попытка — '+previous.outcome+'. Этап: '+previous.stage+'. Владение не подтверждено.';
   let cancelled=false;
