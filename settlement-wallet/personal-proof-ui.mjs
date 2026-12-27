@@ -591,3 +591,68 @@ if(typeof document!=='undefined'){
  }
 }
 
+
+const BTC_PAIR_API='/api/account/wallet/personal-btc-proof/';
+if(typeof document!=='undefined'){
+ const start=get('btc-pair-start'), code=get('btc-pair-owner-code'), info=get('btc-pair-owner-status'), check=get('btc-pair-check'), label=get('btc-pair-owner-label'), address=get('personal-proof-address-BTC');
+ if(start&&code&&info&&check&&label&&address){
+  let expires=0,busy=false,timer=null;
+  const clear=()=>{clearInterval(timer);timer=null;expires=0;code.value='';code.hidden=true;label.hidden=true;check.hidden=true;start.disabled=false;};
+  const poll=async()=>{
+   if(busy||!expires)return;
+   if(Date.now()>=expires){clear();info.textContent='Код истёк. Создайте новый.';return;}
+   busy=true;
+   try{
+    const result=await postPersonalProof('pair-finish',{code:code.value},{api:BTC_PAIR_API,timeoutMs:10000});
+    if(result.status==='pending')return;
+    clear();
+    if(result.status==='verified'&&showPersistedBtcProof(document,result)){info.textContent='Подпись с телефона проверена и сохранена в Neon. BTC синхронизирован.';}
+    else info.textContent='Подпись не подтверждена. Создайте новый код.';
+   }catch{info.textContent='Не удалось получить результат. Повторите проверку, пока код действует.';}
+   finally{busy=false;}
+  };
+  start.addEventListener('click',async()=>{
+   if(busy)return;clear();start.disabled=true;busy=true;info.textContent='Создаём запрос только на подпись BTC…';
+   try{
+    const result=await postPersonalProof('pair-start',{address:address.value},{api:BTC_PAIR_API,timeoutMs:15000});
+    if(!/^[a-f0-9]{24}$/.test(result.code||'')||!Number.isFinite(result.expiresAt)||result.expiresAt<=Date.now())throw Error('pair_unavailable');
+    expires=result.expiresAt;code.value=result.code;code.hidden=false;label.hidden=false;check.hidden=false;
+    info.textContent='На телефоне в MetaMask откройте «Сопряжение BTC с компьютером» и введите код. Подтвердите только сообщение. Оставьте эту страницу открытой.';
+    timer=setInterval(()=>{if(document.visibilityState!=='hidden')void poll();},8000);
+   }catch{clear();info.textContent='Не удалось создать код. Проверьте вход владельца через Google на ПК.';}
+   finally{busy=false;}
+  });
+  check.addEventListener('click',()=>void poll());
+  window.addEventListener('pagehide',clear);
+ }
+ const mobileCode=get('btc-pair-code'),sign=get('btc-pair-sign'),mobileStatus=get('btc-pair-mobile-status');
+ if(mobileCode&&sign&&mobileStatus){
+  const discovery=discoverMetaMaskBitcoin(window);
+  window.addEventListener('pagehide',()=>discovery.close());
+  sign.addEventListener('click',async()=>{
+   if(sign.disabled)return;
+   const code=mobileCode.value.trim().toLowerCase();
+   if(!/^[a-f0-9]{24}$/.test(code)){mobileStatus.textContent='Введите одноразовый код с компьютера.';return;}
+   sign.disabled=true;mobileCode.disabled=true;
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),120000);
+   let sdk=null;
+   try{
+    mobileStatus.textContent='Получаем запрос подписи…';
+    const challenge=await postPersonalProof('pair-exchange',{code},{api:BTC_PAIR_API,signal:ctrl.signal});
+    let wallet=await waitForMetaMaskBitcoin(discovery,ctrl.signal);
+    if(!wallet){
+     if(discovery.count()>1)throw Error('metamask_ambiguous');
+     const {openMetaMaskBitcoin}=await import('/account/wallet/personal/metamask-btc-bundle.mjs');
+     sdk=await openMetaMaskBitcoin({signal:ctrl.signal});if(sdk)wallet=adaptMetaMaskBitcoin(sdk.wallet,{rawMessage:true});
+    }
+    if(!wallet)throw Error('metamask_not_detected');
+    const result=await connectDesktopBitcoin({wallet,address:challenge.address,signal:ctrl.signal,onStage:stage=>{mobileStatus.textContent='BTC: '+stage;},issueChallenge:async()=>challenge,verifyProof:async(_address,signature)=>postPersonalProof('pair-exchange',{code,signature},{api:BTC_PAIR_API,signal:ctrl.signal})});
+    if(result?.received!==true||result.ownershipVerified!==true||result.persisted!==false||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('signature_invalid');
+    mobileCode.value='';mobileStatus.textContent='Подпись телефона криптографически проверена. Компьютер должен получить её и сохранить в Neon. Переводов нет.';
+   }catch(error){
+    const messages={metamask_not_detected:'MetaMask Bitcoin API не обнаружен. Откройте эту страницу внутри приложения MetaMask.',metamask_api_unavailable:'MetaMask Mobile не предоставил Bitcoin API. Подпись не получена.',address_mismatch:'Bitcoin-адрес на телефоне отличается от адреса ПК.',signature_invalid:'Сервер не подтвердил подпись.',pair_unavailable:'Код истёк или уже использован. Создайте новый код на ПК.'};
+    mobileStatus.textContent=messages[error?.message]||'Подпись не получена. Проверьте MetaMask и создайте новый код на ПК.';
+   }finally{clearTimeout(timer);if(sdk)await sdk.close().catch(()=>{});sign.disabled=false;mobileCode.disabled=false;}
+  });
+ }
+}
