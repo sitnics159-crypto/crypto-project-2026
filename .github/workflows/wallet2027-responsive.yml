@@ -1,0 +1,24 @@
+name: Wallet2027 responsive resilience
+on:
+  pull_request:
+    paths:
+      - 'settlement-wallet/**'
+      - 'server/neon-account.mjs'
+      - 'wallet/**'
+      - '.github/workflows/wallet2027-responsive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  responsive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node settlement-wallet/wallet2027-responsive-browser-check.mjs
