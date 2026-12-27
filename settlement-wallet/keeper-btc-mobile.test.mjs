@@ -38,3 +38,18 @@ test('confirmed BTC page preserves proof status and enables optional repeat veri
  assert.match(html,/id="personal-state-BTC">BTC Proof · владение подтверждено/);
  assert.match(html,/Повторная подпись на другом устройстве не требуется/);
 });
+
+
+test('direct BTC stays available without ETH or WalletConnect configuration',()=>{
+ const html=renderPersonalWalletPage(null,false,'',[],null,{hideTon:true,btcProofEnabled:true,standaloneBtcAddress:'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4'});
+ for(const id of ['personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start'])assert.match(html,new RegExp('id="'+id+'"'));
+ assert.doesNotMatch(html,/id="personal-btc-mobile-start"/);
+ assert.match(html,/QR \/ Android временно недоступен/);
+ assert.equal((html.match(/src="\/account\/wallet\/personal\/personal-proof-ui.mjs"/g)||[]).length,1);
+});
+test('storage outage is not reported as loss of ownership',()=>{
+ const html=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:false,persisted:false},{hideTon:true,standaloneEthAddress:'0x'+'1'.repeat(40),standaloneBtcAddress:'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',proofStorageUnavailable:true});
+ for(const asset of ['BTC','ETH','USDT'])assert.match(html,new RegExp('id="personal-state-'+asset+'">Статус подтверждения временно недоступен'));
+ assert.match(html,/Ошибка чтения не означает потерю владения/);
+ assert.doesNotMatch(html,/data-btc-persisted="true"/);
+});
