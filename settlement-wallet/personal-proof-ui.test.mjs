@@ -206,3 +206,36 @@ test('MetaMask SDK nested errors distinguish pending, rejected and timeout witho
  assert.equal(btcProviderError({name:'TransportTimeoutError'},'sign').message,'extension_timeout');
  assert.equal(btcProviderError({message:'private fixture'},'sign').message,'extension_sign_failed');
 });
+
+test('MetaMask mobile route uses only a fixed official dapp deeplink; desktop is unchanged',async()=>{
+ const {metaMaskMobileLaunchHref}=await import('./personal-proof-ui.mjs');
+ const {metaMaskMobileHint}=await import('../wallet/metamask-btc-entry.mjs');
+ const android='Mozilla/5.0 (Linux; Android 15) Chrome/135';
+ assert.equal(metaMaskMobileLaunchHref(android),'https://link.metamask.io/dapp/cryptos-wallet2027.onrender.com/account/wallet/personal/');
+ assert.equal(metaMaskMobileLaunchHref(android+' MetaMaskMobile'),null);
+ assert.equal(metaMaskMobileLaunchHref('Windows Chrome'),null);
+ assert.equal(metaMaskMobileHint({navigator:{userAgent:android+' MetaMaskMobile'}}),true);
+ assert.equal(metaMaskMobileHint({navigator:{userAgent:android},ethereum:{isMetaMask:true}}),true);
+ assert.equal(metaMaskMobileHint({navigator:{userAgent:android},ethereum:{isMetaMask:false}}),false);
+ assert.equal(metaMaskMobileHint({navigator:{userAgent:'Windows Chrome'},ethereum:{isMetaMask:true}}),false);
+});
+
+test('mobile bridge requires a real session response before exposing Bitcoin adapter (simulated transport)',async()=>{
+ const {openMetaMaskBitcoin}=await import('../wallet/metamask-btc-entry.mjs');
+ const previousWindow=globalThis.window,previousLocation=globalThis.location;
+ const target=new EventTarget();target.navigator={userAgent:'Android MetaMaskMobile'};
+ const origin='https://cryptos-wallet2027.onrender.com';
+ const requests=[];
+ target.addEventListener('eip6963:requestProvider',()=>target.dispatchEvent(new CustomEvent('eip6963:announceProvider',{detail:{info:{rdns:'io.metamask'}}})));
+ target.postMessage=(msg,destination)=>{
+  requests.push(msg.data.data.method);
+  assert.equal(destination,origin);
+  target.dispatchEvent(new MessageEvent('message',{origin,data:{target:'metamask-inpage',data:{name:msg.data.name,data:{jsonrpc:'2.0',id:msg.data.data.id,result:{sessionScopes:{}}}}}}));
+ };
+ globalThis.window=target;globalThis.location={origin};
+ try{
+  const adapter=await openMetaMaskBitcoin({signal:new AbortController().signal});
+  assert.equal(adapter.wallet.name,'MetaMask');assert.ok(requests.length>=1);assert.ok(requests.every(method=>method==='wallet_getSession'));
+  await adapter.close();
+ }finally{if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;if(previousLocation===undefined)delete globalThis.location;else globalThis.location=previousLocation;}
+});
