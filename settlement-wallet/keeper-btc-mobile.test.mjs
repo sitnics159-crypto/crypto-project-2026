@@ -22,12 +22,12 @@ test('QR and Android link are separate and no Trust BTC button is bound',async()
  assert.match(entry,/protocol:'bip322'/);
 });
 
-test('confirmed BTC page shows the same persisted state with all proof buttons disabled',()=>{
+test('confirmed BTC page shows the same persisted state with all proof buttons enabled',()=>{
  const opts={hideTon:true,standaloneEthAddress:'0x'+'1'.repeat(40),standaloneBtcAddress:'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4',ethPersisted:true};
  const html=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:true},{...opts,btcPersisted:true});
  const pending=renderPersonalWalletPage(null,true,'a'.repeat(32),[],{verified:true},opts);
  for(const id of ['personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start']){
-  assert.match(html,new RegExp('id="'+id+'" disabled'));
+  assert.match(html,new RegExp('id="'+id+'">'));
   assert.match(pending,new RegExp('id="'+id+'">'));
  }
  for(const id of ['personal-btc-mobile-status','personal-btc-status']){
