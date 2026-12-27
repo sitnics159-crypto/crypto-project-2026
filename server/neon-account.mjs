@@ -81,7 +81,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -159,9 +159,14 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalWalletPreview = isPersonalWalletPage || pathname === '/api/account/wallet/personal-preview';
     const isFiatIssue = pathname === '/api/account/wallet/fiat-owner/challenge';
     const isFiatVerify = pathname === '/api/account/wallet/fiat-owner/verify';
-    const isFiatOwner = isFiatIssue || isFiatVerify;
+    const isFiatLinkIssue =
+            pathname === '/api/account/wallet/fiat-link/challenge';
+        const isFiatLinkVerify =
+            pathname === '/api/account/wallet/fiat-link/verify';
+        const isFiatLink = isFiatLinkIssue || isFiatLinkVerify;
+        const isFiatOwner = isFiatIssue || isFiatVerify || isFiatLink;
 
-    if (isFiatOwner && (!identityOnly || !personalFiatOwnerService)) {
+    if (isFiatOwner && (!identityOnly || !personalFiatOwnerService || (isFiatLink && !personalFiatLinkService))) {
         return json(404, {error:'not_found'});
     }
 
@@ -405,12 +410,44 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
 
         if (!input || typeof input !== 'object' ||
             Array.isArray(input) ||
-            !['enroll','verify'].includes(input.mode)) {
+            (!isFiatLink && !['enroll','verify'].includes(input.mode))) {
             return json(400, {error:'invalid_request'});
         }
 
         try {
-            if (isFiatIssue) {
+            if (isFiatLink) {
+            const ctx = {
+                ownerId: user.id,
+                sessionId: data.session.id
+            };
+
+            if (isFiatLinkIssue) {
+                if (Object.keys(input).length !== 0)
+                    return json(400, {error:'invalid_request'});
+
+                return json(200, {
+                    ...personalFiatLinkService.issue(ctx),
+                    ownerId: user.id
+                });
+            }
+
+            if (Object.keys(input).length !== 2 ||
+                !/^[A-Za-z0-9_-]{43}$/.test(input.challenge || '') ||
+                !/^[A-Za-z0-9_-]{86}$/.test(input.signature || ''))
+                return json(400, {error:'invalid_request'});
+
+            const consent = await personalFiatLinkService.confirm({
+                ...ctx,
+                challenge: input.challenge,
+                signature: input.signature
+            });
+
+            return consent
+                ? json(200, consent)
+                : json(403, {error:'signature_rejected'});
+        }
+
+        if (isFiatIssue) {
                 if (Object.keys(input).length !== 1) {
                     return json(400, {error:'invalid_request'});
                 }
