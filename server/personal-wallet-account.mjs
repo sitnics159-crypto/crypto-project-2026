@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createPersonalTonWatchProof } from '../settlement-wallet/personal-ton-watch-proof.mjs';
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
 import { createPersonalWatchReader } from '../settlement-wallet/personal-public-watch.mjs';
+import { createUsdLinkNeonService } from '../settlement-wallet/fiat-usd-link-neon.mjs';
 import { createFiatOwnerService } from '../settlement-wallet/fiat-usd-neon-store.mjs';
 import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
 
@@ -12,6 +13,8 @@ const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.a
 const paths = new Set(['/account/wallet/personal/btc-pair/','/api/account/wallet/personal-btc-proof/pair-start','/api/account/wallet/personal-btc-proof/pair-exchange','/api/account/wallet/personal-btc-proof/pair-finish','/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/keeper-btc-discovery.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/metamask-btc-bundle.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
 paths.add('/api/account/wallet/fiat-owner/challenge');
 paths.add('/api/account/wallet/fiat-owner/verify');
+paths.add('/api/account/wallet/fiat-link/challenge');
+paths.add('/api/account/wallet/fiat-link/verify');
 
 const fiatScripts = [
   'fiat-usd-proof-ui.mjs',
@@ -57,6 +60,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   }
   let personalWalletStore = null;
   let personalFiatOwnerService = null;
+let personalFiatLinkService = null;
   const storageLog = reason => console.info(JSON.stringify({event:'personal_wallet_storage',reason}));
   storageLog(env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true' ? 'storage_enabled' : 'storage_disabled');
   // DB credentials belong exclusively to the isolated personal-wallet role.
@@ -96,6 +100,17 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
         });
 
         console.info('Fiat owner proof enabled');
+
+        if (env.PERSONAL_FIAT_LINK_INTENT_ENABLED === 'true') {
+            try {
+                personalFiatLinkService = createUsdLinkNeonService({
+                    withTransaction,
+                    connectionId: env.PERSONAL_FIAT_LINK_CONNECTION_ID
+                });
+            } catch {
+                console.warn('Fiat link intent unavailable');
+            }
+        }
       } catch {
         console.warn('Fiat owner proof storage unavailable');
       }
@@ -139,7 +154,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   let personalBitcoinProof=null,personalBtcPairing=null;
   try{const configuredAddress=env.PERSONAL_WALLET_WATCH_BTC?.trim();personalBitcoinProof=createBitcoinProofChallenges({configuredAddress});personalBtcPairing=createBitcoinDevicePairing({configuredAddress});}catch{}
   const handle = createNeonAccount({personalBitcoinProof,personalBtcPairing,standaloneBtcAddress:personalBitcoinProof?env.PERSONAL_WALLET_WATCH_BTC?.trim():null,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
-    personalWalletStore,personalFiatOwnerService,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
+    personalWalletStore,personalFiatOwnerService,personalFiatLinkService,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
 }
