@@ -403,6 +403,7 @@ export function reportBtcAttempt(root,id,message){
 // Only the server-rendered persisted markers or the successful server verify
 // response may switch the UI to verified. Browser/provider errors cannot
 // overwrite an already-persisted proof.
+const btcProofRevision=new WeakMap();
 export function showPersistedBtcProof(root,verifiedResponse){
  const desktop=root.getElementById('personal-btc-status');
  const mobile=root.getElementById('personal-btc-mobile-status');
@@ -410,6 +411,7 @@ export function showPersistedBtcProof(root,verifiedResponse){
  const restored=desktop.dataset.btcPersisted==='true'&&mobile.dataset.btcPersisted==='true';
  const confirmed=verifiedResponse?.asset==='BTC'&&verifiedResponse.ownershipVerified===true&&verifiedResponse.persisted===true&&verifiedResponse.financialActivation===false&&verifiedResponse.paymentsEnabled===false;
  if(!restored&&!confirmed)return false;
+ if(confirmed)btcProofRevision.set(root,(btcProofRevision.get(root)||0)+1);
  for(const status of [desktop,mobile]){
   status.dataset.btcPersisted='true';
   status.textContent='Владение BTC подтверждено. Подтверждение сохранено. Переводы отключены.';
@@ -424,6 +426,65 @@ export function showPersistedBtcProof(root,verifiedResponse){
  return true;
 }
 if(typeof document!=='undefined')showPersistedBtcProof(document);
+
+ // Read-only synchronization of an already authenticated owner's record.
+ // Never ask any wallet to sign, connect, import keys or approve a payment.
+ export async function readSyncedBtcProof(address,{fetcher=fetch,signal}={}){
+  if(!/^bc1q[ac-hj-np-z02-9]{38}$/.test(address||''))throw Error('invalid_address');
+  const response=await fetcher('/api/account/wallet/personal-preview',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'},signal});
+  if(response.status===401||response.status===403)throw Error('sign_in_required');
+  if(!response.ok)throw Error('sync_unavailable');
+  const data=await response.json();
+  if(!Array.isArray(data?.savedWallet?.addresses))throw Error('sync_unavailable');
+  const row=data.savedWallet.addresses.find(x=>x?.asset==='BTC'&&x.address===address&&x.verified_at!=null&&typeof x.verified_at==='string'&&Number.isFinite(Date.parse(x.verified_at)));
+  return row?{asset:'BTC',ownershipVerified:true,persisted:true,financialActivation:false,paymentsEnabled:false,verifiedAt:new Date(row.verified_at).toISOString()}:null;
+ }
+ export async function syncSavedBtcProof(root,{fetcher=fetch,signal}={}){
+  const input=root.getElementById('personal-proof-address-BTC');
+  const info=root.getElementById('personal-btc-sync-status');
+  if(!input||!info)return false;
+  const revision=btcProofRevision.get(root)||0;
+  try{
+   const proof=await readSyncedBtcProof(input.value,{fetcher,signal});
+   if(signal?.aborted || revision!==(btcProofRevision.get(root)||0))return false;
+   if(!proof){
+    for(const id of ['personal-btc-status','personal-btc-mobile-status']){
+     const item=root.getElementById(id);if(item){item.dataset.btcPersisted='false';item.textContent='Владение BTC не подтверждено общей записью. Переводы отключены.';}
+    }
+    const summary=root.getElementById('personal-state-BTC');if(summary)summary.textContent='BTC · владение не подтверждено';
+    const note=root.getElementById('personal-btc-proof-note');if(note)note.textContent='Для настроенного BTC-адреса нет сохранённого подтверждения.';
+    for(const [id,label] of Object.entries(btcControls)){const button=root.getElementById(id);if(button)button.textContent='Подключить BTC через '+label;}
+    info.textContent='Синхронизация завершена: в Neon нет подтверждения этого BTC-адреса.';return false;
+   }
+   if(!showPersistedBtcProof(root,proof))throw Error('sync_unavailable');
+   info.textContent='BTC синхронизирован через Neon · ПК и телефон · подпись сохранена '+new Date(proof.verifiedAt).toLocaleString('ru-RU',{timeZone:'Europe/Chisinau'})+' (Кишинёв). Повторная подпись не требуется.';
+   return true;
+  }catch(error){
+   if(!signal?.aborted)info.textContent=error?.message==='sign_in_required'?'Для синхронизации войдите через тот же аккаунт Google в обычном браузере.':'Синхронизация временно недоступна. Показан последний известный статус.';
+   return false;
+  }
+ }
+ if(typeof document!=='undefined'){
+  const button=get('personal-btc-sync'),info=get('personal-btc-sync-status');
+  if(button&&info){
+   let running=null;
+   const refresh=async(force=false)=>{
+    if(running||(!force&&document.visibilityState==='hidden'))return;
+    const ctrl=new AbortController();running=ctrl;button.disabled=true;
+    const timer=setTimeout(()=>ctrl.abort(),12000);
+    try{await syncSavedBtcProof(document,{signal:ctrl.signal});if(ctrl.signal.aborted)info.textContent='Синхронизация временно недоступна. Показан последний известный статус.';}
+    finally{clearTimeout(timer);running=null;button.disabled=false;}
+   };
+   button.addEventListener('click',()=>refresh(true));
+   document.addEventListener('visibilitychange',()=>refresh());
+   window.addEventListener('focus',()=>refresh());
+   window.addEventListener('pageshow',()=>refresh());
+   // Only query while visible, and never overlap in-flight requests.
+   setInterval(()=>refresh(),45000);
+   void refresh();
+  }
+ }
+
 
 if(typeof document!=='undefined'){
  const start=get('personal-btc-start'),cancel=get('personal-btc-cancel'),status=get('personal-btc-status'),input=get('personal-proof-address-BTC');
