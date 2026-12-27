@@ -162,3 +162,26 @@ test('MetaMask discovery retains early registration and waits for late injection
   await assert.rejects(pending,{name:'AbortError'});
  }finally{d.close();}
 });
+
+test('official MetaMask Bitcoin SDK adapter sends exact bytes via signing-only RPC',async()=>{
+ const {getBitcoinWalletStandard}=await import('@metamask/bitcoin-wallet-standard');
+ const {adaptMetaMaskBitcoin}=await import('./personal-proof-ui.mjs');
+ const btc='bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+ const scope='bip122:000000000019d6689c085ae165831e93';
+ const witness='AkcwRAIgZRfIY3p7/DoVTty6YZbWS71bc5Vct9p9Fia83eRmw2QCICK/ENGfwLtptFluMGs2KsqoNSk89pO7F29zJLUx9a/sASECx/EgAxlkQpQ9hYjgGu6EBCPMVPwVIVJqO4XCsMvViHI=';
+ const calls=[];
+ const client={
+  getSession:async()=>({sessionScopes:{[scope]:{accounts:[scope+':'+btc]}}}),
+  createSession:async()=>{throw Error('unexpected authorization')},
+  onNotification:()=>()=>{},
+  invokeMethod:async req=>{calls.push(req);return {signature:witness};}
+ };
+ const wallet=adaptMetaMaskBitcoin(getBitcoinWalletStandard({client}),{rawMessage:true});
+ const {accounts}=await wallet.features['bitcoin:connect'].connect();
+ assert.equal(accounts[0].address,btc);
+ const msg=new TextEncoder().encode('Hello World');
+ const signed=await wallet.features['bitcoin:signMessage'].signMessage({account:accounts[0],message:msg,protocol:'bip322'});
+ assert.deepEqual(Buffer.from(signed[0].signature),Buffer.from(witness,'base64'));
+ assert.deepEqual(calls,[{scope,request:{method:'signMessage',params:{message:'Hello World',account:{address:btc}}}}]);
+ await assert.rejects(wallet.features['bitcoin:signMessage'].signMessage({account:{address:btc},message:msg,protocol:'bip322'}),/unsupported/);
+});
