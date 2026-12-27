@@ -42,7 +42,7 @@ if(typeof document!=='undefined'){
  const start=get('start'),cancel=get('cancel'),open=get('open'),fallback=get('fallback'),status=get('status');
  if(start&&cancel&&open&&fallback&&status){
   let ui=null,attempt=null;
-  const report=message=>{status.textContent=message;};
+  const report=message=>{status.textContent=status.dataset.proofPersisted==='true'?'Владение TON подтверждено. Подтверждение сохранено. Переводы отключены. Повторная проверка: '+message:message;};
   const hideLinks=()=>{for(const a of [open,fallback]){a.hidden=true;a.removeAttribute('href');}};
   const finish=(a,message)=>{
    if(attempt!==a)return;
@@ -64,6 +64,7 @@ if(typeof document!=='undefined'){
     if(attempt!==a)return;
     if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.scope!=='personal_watch_signature_only')throw Error('rejected');
     finish(a,result.persisted?'Владение TON подтверждено. Подтверждение сохранено. Переводы отключены.':'Владение TON подтверждено для текущей сессии. Переводы отключены.');
+    if(result.persisted){status.dataset.proofPersisted='true';status.textContent='Владение TON подтверждено. Подтверждение сохранено. Переводы отключены.';}
     const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent=result.persisted?'TON Proof · владение подтверждено':'TON Proof подтверждён для текущей сессии';
     start.textContent='Повторить проверку TON';
    }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Переводы отключены.');}
@@ -109,3 +110,4 @@ if(typeof document!=='undefined'){
   });
  }
 }
+

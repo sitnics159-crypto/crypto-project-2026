@@ -120,3 +120,24 @@ test('persisted BTC controls can be clicked, lock only in flight and recover on 
   assert.equal(elem('personal-state-BTC').textContent,'BTC Proof · владение подтверждено');
  }finally{if(prevDoc===undefined)delete globalThis.document;else globalThis.document=prevDoc;if(prevWin===undefined)delete globalThis.window;else globalThis.window=prevWin;}
 });
+
+
+test('failed ETH repeat preserves persisted proof and public balance on desktop and mobile',async()=>{
+ const original={document:globalThis.document,window:globalThis.window};
+ for(const mobile of [false,true]){
+  const ids=['personal-proof-address-ETH','personal-proof-start-ETH','personal-proof-status-ETH','personal-amount-ETH','personal-state-ETH'];
+  const elements=new Map(ids.map(id=>[id,{dataset:{proofPersisted:'true'},textContent:'',disabled:false,value:'',handlers:{},addEventListener(name,fn){this.handlers[name]=fn;}}]));
+  const get=id=>elements.get(id);
+  get(ids[0]).value=address;get(ids[3]).textContent='0';get(ids[4]).textContent='ETH Proof · владение подтверждено';
+  globalThis.document={getElementById:get};globalThis.window=new EventTarget();
+  try{
+   await import('./personal-proof-ui.mjs?ethRetry'+mobile);
+   await get(ids[1]).handlers.click();
+   assert.equal(get(ids[1]).disabled,false);
+   assert.equal(get(ids[3]).textContent,'0');
+   assert.match(get(ids[4]).textContent,/владение подтверждено/);
+   assert.match(get(ids[2]).textContent,/сохранено.*Повторная проверка/);
+   assert.match(get(ids[2]).textContent,/Trust Wallet/);
+  }finally{for(const [k,v] of Object.entries(original)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
+ }
+});
