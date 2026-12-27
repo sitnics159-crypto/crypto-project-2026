@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage,connectPersonalEthereum,keeperLaunchHref,keeperAndroidPairingHref,setKeeperBtcPairingLink,btcMobileFailure,showPersistedBtcProof,reportBtcAttempt} from './personal-proof-ui.mjs';
+import {selectPersonalEthProvider,requestEthAccount,postPersonalProof,proofFailureMessage,connectPersonalEthereum,keeperLaunchHref,keeperAndroidPairingHref,setKeeperBtcPairingLink,btcMobileFailure,showPersistedBtcProof,setBtcControlsBusy,reportBtcAttempt} from './personal-proof-ui.mjs';
 const address='0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf';
 const other='0x1111111111111111111111111111111111111111';
 const provider=(accounts=[address],chain='0x1')=>({request:async({method})=>method==='eth_requestAccounts'?accounts:chain});
@@ -67,8 +67,8 @@ test('unsupported external signing and unknown errors never report successful BT
  assert.doesNotMatch(btcMobileFailure(Error('wc:secret'),'инициализация'),/wc:secret/);
 });
 
-test('saved BTC proof updates both statuses and summary, allows repeat connection without erasing previous proof',()=>{
- const ids=['personal-btc-status','personal-btc-mobile-status','personal-state-BTC','personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start','personal-btc-cancel','personal-btc-mobile-cancel'];
+test('saved BTC proof remains visible during optional repeat verification',()=>{
+ const ids=['personal-btc-status','personal-btc-mobile-status','personal-state-BTC','personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start','personal-btc-cancel','personal-btc-mobile-cancel','personal-btc-attempt','personal-btc-mobile-attempt','personal-btc-proof-note'];
  const elements=new Map(ids.map(id=>[id,{dataset:{btcPersisted:'false'},textContent:'',disabled:false,hidden:false}]));
  const root={getElementById:id=>elements.get(id)};
  assert.equal(showPersistedBtcProof(root),false);
@@ -77,25 +77,27 @@ test('saved BTC proof updates both statuses and summary, allows repeat connectio
  assert.equal(showPersistedBtcProof(root,{asset:'BTC',ownershipVerified:true,persisted:true,financialActivation:false,paymentsEnabled:false}),true);
  for(const id of ids.slice(0,2)){assert.equal(elements.get(id).dataset.btcPersisted,'true');assert.match(elements.get(id).textContent,/Владение BTC подтверждено/);}
  assert.equal(elements.get('personal-state-BTC').textContent,'BTC Proof · владение подтверждено');
- for(const id of ids.slice(3,7))assert.equal(elements.get(id).disabled,false);
- // Restoring or refreshing proof does not change the in-flight control lock.
- elements.get('personal-btc-metamask-start').disabled=true;
- assert.equal(showPersistedBtcProof(root),true);
- assert.equal(elements.get('personal-btc-metamask-start').disabled,true);
- elements.get('personal-btc-metamask-start').disabled=false;
- reportBtcAttempt(elements.get('personal-btc-status'),'BTC: запрос отменён. Владение не подтверждено.');
- assert.match(elements.get('personal-btc-status').textContent,/Владение BTC подтверждено.*Повторная проверка:.*Новая подпись не подтверждена/);
- assert.equal(elements.get('personal-btc-status').dataset.btcPersisted,'true');
- assert.equal(elements.get('personal-state-BTC').textContent,'BTC Proof · владение подтверждено');
- assert.match(elements.get('personal-btc-mobile-status').textContent,/Владение BTC подтверждено/);
- elements.get('personal-btc-status').textContent='stale provider error';
- assert.equal(showPersistedBtcProof(root),true);
+ for(const id of ids.slice(3,7)){
+  assert.equal(elements.get(id).disabled,false);
+  assert.match(elements.get(id).textContent,/Повторить BTC Proof через/);
+ }
+ setBtcControlsBusy(root,true);
+ for(const id of ids.slice(3,7))assert.equal(elements.get(id).disabled,true);
+ reportBtcAttempt(root,'personal-btc-attempt','Новая подпись не подтверждена.');
  assert.match(elements.get('personal-btc-status').textContent,/Владение BTC подтверждено/);
+ assert.equal(elements.get('personal-btc-attempt').hidden,false);
+ assert.equal(showPersistedBtcProof(root),true);
+ for(const id of ids.slice(3,7))assert.equal(elements.get(id).disabled,true);
+ setBtcControlsBusy(root,false);
+ for(const id of ids.slice(3,7))assert.equal(elements.get(id).disabled,false);
+ assert.match(elements.get('personal-btc-mobile-status').textContent,/Владение BTC подтверждено/);
+ reportBtcAttempt(root,'personal-btc-attempt','');
+ assert.equal(elements.get('personal-btc-attempt').hidden,true);
 });
 
 // Exercise actual registered click handlers (no wallet extension, no user keys).
 test('persisted BTC controls can be clicked, lock only in flight and recover on cancellation or missing provider',async()=>{
- const ids=['personal-btc-status','personal-btc-mobile-status','personal-state-BTC','personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start','personal-btc-cancel','personal-btc-mobile-cancel','personal-proof-address-BTC','personal-btc-qr','personal-btc-open'];
+ const ids=['personal-btc-status','personal-btc-mobile-status','personal-state-BTC','personal-btc-mobile-start','personal-btc-start','personal-btc-unisat-start','personal-btc-metamask-start','personal-btc-cancel','personal-btc-mobile-cancel','personal-proof-address-BTC','personal-btc-qr','personal-btc-open','personal-btc-attempt','personal-btc-mobile-attempt'];
  const elements=new Map(ids.map(id=>[id,{dataset:{btcPersisted:'true'},textContent:'',disabled:false,hidden:true,value:'',handlers:{},addEventListener(name,fn){this.handlers[name]=fn;},removeAttribute(){},setAttribute(){},getContext(){return {clearRect(){}};}}]));
  const elem=id=>elements.get(id),click=id=>elem(id).handlers.click();
  const controls=ids.slice(3,7);const prevDoc=globalThis.document,prevWin=globalThis.window;
@@ -108,9 +110,11 @@ test('persisted BTC controls can be clicked, lock only in flight and recover on 
   assert.equal(elem('personal-btc-cancel').hidden,false);
   click('personal-btc-cancel');await pending;
   for(const id of controls)assert.equal(elem(id).disabled,false);
-  assert.match(elem('personal-btc-status').textContent,/Владение BTC подтверждено.*отменено/);
+  assert.match(elem('personal-btc-attempt').textContent,/отменено/);
+  assert.match(elem('personal-btc-status').textContent,/Владение BTC подтверждено/);
   await click('personal-btc-unisat-start');
-  assert.match(elem('personal-btc-status').textContent,/Владение BTC подтверждено.*UniSat.*не обнаружено/);
+  assert.match(elem('personal-btc-attempt').textContent,/UniSat.*не обнаружен/);
+  assert.match(elem('personal-btc-status').textContent,/Владение BTC подтверждено/);
   for(const id of controls)assert.equal(elem(id).disabled,false);
   assert.match(elem('personal-btc-mobile-status').textContent,/Владение BTC подтверждено/);
   assert.equal(elem('personal-state-BTC').textContent,'BTC Proof · владение подтверждено');
