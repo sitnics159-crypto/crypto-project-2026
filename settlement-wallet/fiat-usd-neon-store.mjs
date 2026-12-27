@@ -15,6 +15,14 @@ export function createFiatOwnerService({ withTransaction }) {
     }
 
     return Object.freeze({
+        async restore(ownerId) {
+            const result = await withTransaction(db => db.query(
+                `SELECT 1 FROM personal_wallet.fiat_usd_owner_keys
+                 WHERE owner_id = $1 AND verified_at IS NOT NULL`,
+                [ownerId]
+            ));
+            return result.rows.length === 1;
+        },
         issue(ownerId, sessionId, mode) {
             const record = challenges.issue(
                 scope(ownerId, sessionId, mode)

@@ -66,6 +66,7 @@ async function confirm(mode) {
             throw new Error('Signature rejected');
         }
 
+        register.dataset.registered = 'true';
         status.textContent =
             'Подпись владельца подтверждена. ' +
             'Финансовый аккаунт USD не подтверждён.';
@@ -73,7 +74,7 @@ async function confirm(mode) {
         status.textContent =
             'Подпись не подтверждена: ' + error.message;
     } finally {
-        register.disabled = false;
+        register.disabled = register.dataset.registered === 'true';
         verify.disabled = false;
     }
 }
@@ -126,7 +127,9 @@ if (consentButton && consentStatus) {
                 throw Error('Подпись отклонена');
 
             consentStatus.textContent =
-                'Согласие подписано. Финансовый аккаунт USD не подтверждён.';
+                result.persisted === true
+                    ? 'Согласие подписано и сохранено в Neon. Финансовый аккаунт USD не подтверждён.'
+                    : 'Согласие подписано. Постоянное хранение отключено. Финансовый аккаунт USD не подтверждён.';
         } catch {
             consentStatus.textContent = 'Согласие не подтверждено.';
         } finally {

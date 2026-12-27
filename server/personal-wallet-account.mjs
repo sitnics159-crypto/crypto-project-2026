@@ -103,7 +103,12 @@ let personalFiatLinkService = null;
 
         if (env.PERSONAL_FIAT_LINK_INTENT_ENABLED === 'true') {
             try {
+                const persistenceEnabled = env.PERSONAL_FIAT_LINK_PERSISTENCE_ENABLED === 'true';
+                if (persistenceEnabled) await db.query(
+                    'SELECT challenge, signature, owner_id, connection_id, signed_at FROM personal_wallet.fiat_usd_link_consents LIMIT 0'
+                );
                 personalFiatLinkService = createUsdLinkNeonService({
+                    persistenceEnabled,
                     withTransaction,
                     connectionId: env.PERSONAL_FIAT_LINK_CONNECTION_ID
                 });
