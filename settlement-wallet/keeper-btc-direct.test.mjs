@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {adaptKeeperDirectBitcoin} from '../wallet/keeper-btc-discovery.mjs';
-import {adaptUniSatBitcoin,adaptMetaMaskBitcoin,discoverMetaMaskBitcoin,connectDesktopBitcoin} from './personal-proof-ui.mjs';
+import {adaptUniSatBitcoin,adaptMetaMaskBitcoin,discoverMetaMaskBitcoin,waitForMetaMaskBitcoin,metaMaskBitcoinLaunchHref,connectDesktopBitcoin} from './personal-proof-ui.mjs';
 import {createBitcoinProofChallenges} from './bitcoin-proof-challenges.mjs';
 import {address,witness} from './keeper-btc-test-fixture.mjs';
 
@@ -101,4 +101,24 @@ test('MetaMask discovery excludes Keeper and Trust and rejects ambiguous registr
  const d=discoverMetaMaskBitcoin(t);assert.equal(d.select()?.name,'MetaMask');
  t.dispatchEvent(new CustomEvent('wallet-standard:register-wallet',{detail:api=>api.register(metaWallet([account],async()=>[]))}));
  assert.equal(d.select(),null);d.close();
+});
+
+test('MetaMask early registration, unregister, late discovery and mobile cancellation',async()=>{
+ const target=new EventTarget(),wallet=metaWallet([{address}],async()=>[]);
+ const discovery=discoverMetaMaskBitcoin(target);
+ let unregister;
+ target.dispatchEvent(new CustomEvent('wallet-standard:register-wallet',{detail:api=>{unregister=api.register(wallet);}}));
+ assert.equal(discovery.count(),1);assert.equal(typeof unregister,'function');unregister();assert.equal(discovery.count(),0);
+ let announcements=0;
+ target.addEventListener('wallet-standard:app-ready',event=>{if(++announcements===2)event.detail.register(wallet);});
+ const controller=new AbortController();
+ assert.equal((await waitForMetaMaskBitcoin(discovery,controller.signal,{intervalMs:5})).name,'MetaMask');
+ discovery.close();assert.equal(discovery.count(),0);
+ const pending=discoverMetaMaskBitcoin(new EventTarget());
+ const cancelled=new AbortController();const result=waitForMetaMaskBitcoin(pending,cancelled.signal,{intervalMs:1000});
+ cancelled.abort();await assert.rejects(result,/wc_cancelled/);pending.close();
+});
+test('Android MetaMask opens only the canonical wallet page; desktop remains on site',()=>{
+ assert.equal(metaMaskBitcoinLaunchHref('Android 12'),'https://link.metamask.io/dapp/cryptos-wallet2027.onrender.com/account/wallet/personal/');
+ assert.equal(metaMaskBitcoinLaunchHref('Windows 11'),null);
 });
