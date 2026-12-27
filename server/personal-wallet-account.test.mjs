@@ -5,6 +5,8 @@ import { createSepoliaHttpServer } from './sepolia-http.mjs';
 
 test('standalone account allowlist excludes commercial finance and other wallets',()=>{
   assert.equal(personalAccountPath('/account/wallet/personal/tonconnect-manifest.json'),true);
+  assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs'),true);
+  assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs/extra'),false);
   assert.equal(personalAccountPath('/account/wallet/personal/personal-ton-watch-ui.mjs'),true);
   assert.equal(personalAccountPath('/api/account/wallet/personal-ton-proof/challenge'),true);
   assert.equal(personalAccountPath('/api/account/wallet/personal-ton-proof/verify'),true);
@@ -26,6 +28,7 @@ test('standalone HTTP service redirects root and blocks old routes',async t=>{
   assert.equal((await fetch(url+'/account')).status,200);
   assert.equal((await fetch(url+'/account/wallet/personal/')).status,200);
   assert.equal((await fetch(url+'/account/wallet/personal/tonconnect-manifest.json')).status,200);
+  assert.equal((await fetch(url+'/account/wallet/personal/metamask-btc-bundle.mjs')).status,200);
   assert.equal((await fetch(url+'/api/account/wallet/personal-ton-proof/challenge',{method:'POST',headers:{origin:PERSONAL_ORIGIN,'content-type':'application/json'},body:'{}'})).status,200);
 });
 

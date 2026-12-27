@@ -8,7 +8,7 @@ import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
-const paths = new Set(['/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/keeper-btc-discovery.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
+const paths = new Set(['/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/keeper-btc-discovery.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/metamask-btc-bundle.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
 export const personalAccountPath = path => paths.has(path);
 
 export async function installPersonalWalletAccount(env, server, createNeonAccount) {
@@ -25,6 +25,12 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     ['/account',{body:html,headers:{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}}],
     ['/account.js',{body:script,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}}]
   ]);
+  // The MetaMask proof bundle is independent of optional WalletConnect.
+  // Only this exact public script is served; no payment routes or secrets.
+  try {
+    const metaBtc = await readFile(new URL('../dist/metamask-btc-bundle.mjs', import.meta.url));
+    assets.set('/account/wallet/personal/metamask-btc-bundle.mjs',{body:metaBtc,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+  } catch { console.warn('MetaMask BTC bundle unavailable'); }
   // Reuse the existing WalletConnect build, without enabling payment routes.
   const wcProjectId = (env.WALLETCONNECT_PROJECT_ID || '').trim();
   if (/^[a-f0-9]{32}$/i.test(wcProjectId)) {
