@@ -305,19 +305,34 @@ export function adaptMetaMaskBitcoin(wallet,{rawMessage=false}={}){
   }}
  }};
 }
+// A provider promise can outlive its popup or fail to settle after cancel.
+// Never forward a late result to the proof endpoint after abort.
+export function awaitBtcProviderOperation(operation,signal){
+ signal.throwIfAborted();
+ return new Promise((resolve,reject)=>{
+  const abort=()=>reject(signal.reason);
+  signal.addEventListener('abort',abort,{once:true});
+  Promise.resolve().then(()=>{signal.throwIfAborted();return operation();}).then(resolve,reject)
+   .finally(()=>signal.removeEventListener('abort',abort));
+ });
+}
+export function btcProviderError(error,phase){
+ const code=Number(error?.code??error?.cause?.code??error?.data?.originalError?.code);
+ if(code===4001)return Error(phase==='sign'?'extension_sign_rejected':'extension_rejected');
+ if(code===-32002)return Error('extension_pending');
+ if(code===4100)return Error('extension_unauthorized');
+ if(error?.name==='TransportTimeoutError')return Error('extension_timeout');
+ if(['signature_invalid','address_mismatch','unsupported','native_bip322_unavailable'].includes(error?.message))return Error(error.message);
+ return Error(phase==='sign'?'extension_sign_failed':'extension_connect_failed');
+}
 export async function connectDesktopBitcoin({wallet,address,issueChallenge,verifyProof,signal,onStage=()=>{}}){
  const connect=wallet?.features?.['bitcoin:connect'],sign=wallet?.features?.['bitcoin:signMessage'];
  if(typeof connect?.connect!=='function'||typeof sign?.signMessage!=='function')throw Error('unsupported');
  signal.throwIfAborted();
  onStage('подключение расширения');
  let result;
- try { result=await connect.connect({purposes:['payment']}); }
- catch(error) {
-  if(error?.code===4001||error?.code==='4001')throw Error('extension_rejected');
-  if(Number(error?.code??error?.data?.originalError?.code)===-32002)throw Error('extension_pending');
-  if(error?.code===4100||error?.code==='4100')throw Error('extension_unauthorized');
-  throw Error('extension_connect_failed');
- }
+ try { result=await awaitBtcProviderOperation(()=>connect.connect({purposes:['payment']}),signal); }
+ catch(error) {signal.throwIfAborted();throw btcProviderError(error,'connect');}
  signal.throwIfAborted();
  const account=result?.accounts?.map(a=>typeof a==='string'?{address:a}:a).find(a=>a?.address===address);
  if(!account)throw Error('address_mismatch');
@@ -327,7 +342,9 @@ export async function connectDesktopBitcoin({wallet,address,issueChallenge,verif
  issueChallenge:async address=>{const challenge=await issueChallenge(address);signal.throwIfAborted();return challenge;},
  sign:async ({message,protocol})=>{
   onStage('ожидание подписи BIP-322');
-  const signed=await sign.signMessage({account,message:message instanceof Uint8Array?message:new TextEncoder().encode(message),protocol});
+  let signed;
+  try{signed=await awaitBtcProviderOperation(()=>sign.signMessage({account,message:message instanceof Uint8Array?message:new TextEncoder().encode(message),protocol}),signal);}
+  catch(error){signal.throwIfAborted();throw btcProviderError(error,'sign');}
   signal.throwIfAborted();
   const bytes=signed?.[0]?.signature;
   if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.length>120)throw Error('signature_invalid');
@@ -420,7 +437,7 @@ if(typeof document!=='undefined'){
    if(extensionPending){attempt('BTC: предыдущий запрос ещё открыт в Bitcoin-расширении. Закройте его в расширении и повторите подключение.');return;}
    const controller=new AbortController();current=controller;setBtcControlsBusy(document,true);cancel.hidden=false;
    let stage=provider==='metamask'?'MetaMask Bitcoin':provider==='unisat'?'UniSat Bitcoin':'Keeper Bitcoin';
-   const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;attempt('BTC: '+value);};
+   const report=value=>{if(current!==controller||controller.signal.aborted)return;stage=value;attempt('BTC: '+value+(provider==='metamask'&&value==='ожидание подписи BIP-322'?'. Нажмите значок MetaMask в панели Chrome, если окно исчезло. Подпишите только сообщение.':''));};
    const stop=()=>{if(current!==controller)return;current=null;setBtcControlsBusy(document,false);cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
    controller.signal.addEventListener('abort',()=>{if(current===controller){attempt('BTC: ожидание отменено. Если запрос открыт в Bitcoin-расширении, закройте его в расширении. Этап: '+stage);stop();}},{once:true});
@@ -461,7 +478,7 @@ if(typeof document!=='undefined'){
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     showPersistedBtcProof(document,result);
     attempt('Новая подпись BTC проверена и сохранена.');
-   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)attempt('BTC: '+({metamask_not_detected:'MetaMask не обнаружен. На ПК откройте Chrome с расширением; на Android откройте сайт во встроенном браузере MetaMask. Новая подпись не получена.',metamask_ambiguous:'Обнаружено несколько MetaMask Bitcoin провайдеров. Отключите лишние расширения.',metamask_sdk_unavailable:'Модуль официального MetaMask Bitcoin API недоступен. Новая подпись не получена.',metamask_api_unavailable:'MetaMask обнаружен, но его Multichain API не ответил. Новая подпись не получена.',unisat_not_detected:'UniSat с поддержкой BIP-322 не обнаружен. Используйте официальный кошелёк в совместимом браузере или Chrome на ПК.',not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Нужна совместимая официальная сборка Keeper Chrome. Повторное подключение без обновления не поможет. Новая подпись не подтверждена.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; новая подпись не подтверждена',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage));}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)attempt('BTC: '+({metamask_not_detected:'MetaMask не обнаружен. На ПК откройте Chrome с расширением; на Android откройте сайт во встроенном браузере MetaMask. Новая подпись не получена.',metamask_ambiguous:'Обнаружено несколько MetaMask Bitcoin провайдеров. Отключите лишние расширения.',metamask_sdk_unavailable:'Модуль официального MetaMask Bitcoin API недоступен. Новая подпись не получена.',metamask_api_unavailable:'MetaMask обнаружен, но его Multichain API не ответил. Новая подпись не получена.',unisat_not_detected:'UniSat с поддержкой BIP-322 не обнаружен. Используйте официальный кошелёк в совместимом браузере или Chrome на ПК.',not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Нужна совместимая официальная сборка Keeper Chrome. Повторное подключение без обновления не поможет. Новая подпись не подтверждена.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; новая подпись не подтверждена',extension_rejected:'Запрос подключения отклонён в расширении',extension_sign_rejected:'Подпись сообщения отклонена в расширении. Новая подпись не получена.',extension_timeout:'Расширение не ответило вовремя. Закройте старый запрос в MetaMask и повторите проверку.',extension_sign_failed:'Расширение не вернуло действительную подпись сообщения. Закройте старый запрос и повторите проверку.',signature_invalid:'Подпись не соответствует формату BIP-322 simple. Новая подпись не подтверждена.',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage));}
    finally{if(metaSdk)await metaSdk.close().catch(()=>{});extensionPending=false;clearTimeout(timer);stop();}
   };start.addEventListener('click',()=>connectSelected('keeper'));uniStart?.addEventListener('click',()=>connectSelected('unisat'));metaStart?.addEventListener('click',()=>connectSelected('metamask'));
  }
