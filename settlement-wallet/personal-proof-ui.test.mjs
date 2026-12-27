@@ -185,3 +185,24 @@ test('official MetaMask Bitcoin SDK adapter sends exact bytes via signing-only R
  assert.deepEqual(calls,[{scope,request:{method:'signMessage',params:{message:'Hello World',account:{address:btc}}}}]);
  await assert.rejects(wallet.features['bitcoin:signMessage'].signMessage({account:{address:btc},message:msg,protocol:'bip322'}),/unsupported/);
 });
+
+test('BTC cancellation releases a stalled sign call; late signature never reaches verifier',async()=>{
+ const {connectDesktopBitcoin}=await import('./personal-proof-ui.mjs');
+ const btc='bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+ const controller=new AbortController();
+ let finish,entered;const started=new Promise(resolve=>{entered=resolve;});
+ let verified=0;
+ const wallet={features:{'bitcoin:connect':{connect:async()=>({accounts:[{address:btc}]})},'bitcoin:signMessage':{signMessage:()=>{entered();return new Promise(resolve=>{finish=resolve;});}}}};
+ const pending=connectDesktopBitcoin({wallet,address:btc,signal:controller.signal,issueChallenge:async()=>({address:btc,message:'CryptoS Wallet2027 ownership proof ONLY\nNo transaction, approval or transfer\nfixture',expiresAt:Date.now()+30000}),verifyProof:async()=>{verified++;}});
+ await started;controller.abort();
+ await assert.rejects(pending,{name:'AbortError'});
+ finish([{signature:new Uint8Array([2,1])}]);await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(verified,0);
+});
+test('MetaMask SDK nested errors distinguish pending, rejected and timeout without disclosing details',async()=>{
+ const {btcProviderError}=await import('./personal-proof-ui.mjs');
+ assert.equal(btcProviderError({cause:{code:4001,message:'private fixture'}},'sign').message,'extension_sign_rejected');
+ assert.equal(btcProviderError({cause:{code:-32002}},'sign').message,'extension_pending');
+ assert.equal(btcProviderError({name:'TransportTimeoutError'},'sign').message,'extension_timeout');
+ assert.equal(btcProviderError({message:'private fixture'},'sign').message,'extension_sign_failed');
+});
