@@ -52,3 +52,14 @@ test('unconfigured watch does not call any provider',async()=>{
  assert.deepEqual(result,[]);
 });
 
+
+import { isEmbeddedMobileAuth, androidChromeIntent } from '../account/browser-auth.mjs';
+test('Android MetaMask login opens a fixed external Chrome route, ordinary Chrome permits Google',()=>{
+ const chrome='Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/135.0.0.0 Mobile Safari/537.36';
+ assert.equal(isEmbeddedMobileAuth(chrome),false);
+ assert.equal(isEmbeddedMobileAuth(chrome+' MetaMaskMobile'),true);
+ assert.equal(isEmbeddedMobileAuth('Mozilla/5.0 (Linux; Android 15; wv) AppleWebKit/537.36 Chrome/135 Mobile Safari/537.36'),true);
+ const intent=androidChromeIntent(PERSONAL_ORIGIN,false,chrome+' MetaMaskMobile');
+ assert.equal(intent,'intent://cryptos-wallet2027.onrender.com/account#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Fcryptos-wallet2027.onrender.com%2Faccount;end');
+ assert.equal(androidChromeIntent(PERSONAL_ORIGIN,false,'Windows Chrome'),null);
+});
