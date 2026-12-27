@@ -1,7 +1,7 @@
 import { createFiatChallengeStore } from './fiat-usd-challenge-store.mjs';
 import { verifyWalletSignature } from './fiat-usd-proof.mjs';
 
-export function createUsdLinkIntentService({ loadOwnerKey }) {
+export function createUsdLinkIntentService({ loadOwnerKey, persistConsent = null }) {
     const store = createFiatChallengeStore();
 
     function scope(ownerId, sessionId, connectionId) {
@@ -49,7 +49,13 @@ export function createUsdLinkIntentService({ loadOwnerKey }) {
 
             if (record.expiresAt <= Date.now()) return null;
 
+            const persisted = persistConsent ? await persistConsent({
+                ownerId, connectionId, publicKey, challenge, signature
+            }) : false;
+            if (persistConsent && persisted !== true) throw new Error('Consent storage unavailable');
+
             return Object.freeze({
+                persisted,
                 currency: 'USD',
                 permission: 'read-only',
                 ownerConsentVerified: true,
