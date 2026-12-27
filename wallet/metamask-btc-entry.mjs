@@ -1,5 +1,11 @@
 import { getBitcoinWalletStandard } from '@metamask/bitcoin-wallet-standard';
-import { getDefaultTransport, getMultichainClient, isMetamaskInstalled } from '@metamask/multichain-api-client';
+import { getDefaultTransport, getWindowPostMessageTransport, getMultichainClient, isMetamaskInstalled } from '@metamask/multichain-api-client';
+
+// Mobile identity is a routing hint only; the API must actually answer.
+export function metaMaskMobileHint(target=window) {
+  const ua=target.navigator?.userAgent||'';
+  return /MetaMaskMobile/i.test(ua) || (/Android|iPhone|iPad/i.test(ua) && target.ethereum?.isMetaMask===true);
+}
 
 // Detect the extension/in-app provider, then verify that its multichain
 // transport answers before exposing the official Wallet Standard adapter.
@@ -10,8 +16,12 @@ export async function openMetaMaskBitcoin({signal}) {
   signal.throwIfAborted();
   // Some MetaMask in-app browsers announce only an injected EVM provider.
   // This is a routing hint, never proof of wallet identity or ownership.
-  if (!installed && window.ethereum?.isMetaMask !== true) return null;
-  const transport = getDefaultTransport({defaultTimeout: 110000, warmupTimeout: 2500});
+  const mobile = metaMaskMobileHint(window);
+  if (!installed && window.ethereum?.isMetaMask !== true && !mobile) return null;
+  const options={defaultTimeout: 110000, warmupTimeout: 2500};
+  // Chrome runtime may exist as a stub in Android WebView. Use the
+  // official in-page bridge there; preserve desktop transport selection.
+  const transport = mobile ? getWindowPostMessageTransport(options) : getDefaultTransport(options);
   const close = () => transport.disconnect();
   try {
     await transport.connect();
