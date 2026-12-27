@@ -78,19 +78,22 @@ if(typeof document!=='undefined')for(const asset of ['ETH','TON']){
  if(!input||!button||!status)continue;
  const isEth=asset==='ETH',assets=isEth?['ETH']:['TON','USDT'];
  const wc=isEth?get('personal-wc-start'):null;
- const report=text=>{status.textContent=text;};
+ const saved=()=>status.dataset.proofPersisted==='true';
+ const report=text=>{status.textContent=saved()?'Владение подтверждено и сохранено. Переводы отключены. Повторная проверка: '+text:text;};
  const lock=busy=>{button.disabled=busy;input.disabled=busy;if(wc)wc.disabled=busy;};
- function clear(){for(const a of assets){get('personal-amount-'+a).textContent='—';get('personal-state-'+a).textContent='Не подтверждено';}}
+ function clear(){if(saved())return;for(const a of assets){get('personal-amount-'+a).textContent='—';get('personal-state-'+a).textContent='Не подтверждено';}}
  function present(result){
   for(const a of assets){
    const b=Array.isArray(result.publicBalances)?result.publicBalances.find(item=>item.asset===a):null;
    if(b?.status==='public_indexed'&&b.contributesToBalance===false&&typeof b.amount==='string'&&/^[0-9]+(?:\.[0-9]+)?$/.test(b.amount)){
      get('personal-amount-'+a).textContent=b.amount;get('personal-state-'+a).textContent='Публичный баланс · '+(isEth?'Blockscout':'TON Center');
-   }else get('personal-state-'+a).textContent='Баланс недоступен';
+   }else if(!saved())get('personal-state-'+a).textContent='Баланс недоступен';
+   if(result.persisted===true||saved())get('personal-state-'+a).textContent=asset+' Proof · владение подтверждено';
   }
+  if(result.persisted===true){status.dataset.proofPersisted='true';status.textContent='Владение подтверждено и сохранено. Переводы отключены.';return;}
   report(result.persisted===true?'Владение подтверждено и сохранено. Переводы отключены.':'Владение подтверждено для текущей проверки. Не сохранено в реестре, переводы отключены.');
  }
- input.addEventListener('input',()=>{clear();report('Подтвердите новый адрес.');});
+ input.addEventListener('input',()=>{status.dataset.proofPersisted='false';clear();report('Подтвердите новый адрес.');});
  button.addEventListener('click',async()=>{
   if(button.disabled)return;lock(true);clear();let phase='prepare';
   try{
@@ -153,7 +156,8 @@ export async function restorePersonalAddresses({fetcher=fetch,lookup=get}={}){
   const input=lookup('personal-proof-address-'+row.asset),status=lookup('personal-proof-status-'+row.asset);
   if(!input||!status||input.value||input.disabled)continue;
   input.value=row.address;
-  status.textContent=row.verified_at?'Владение подтверждено и сохранено. Переводы отключены.':'Адрес сохранён. Владение не подтверждено.';
+  status.dataset.proofPersisted=String(row.verified_at!=null&&Number.isFinite(new Date(row.verified_at).getTime()));
+  status.textContent=status.dataset.proofPersisted==='true'?'Владение подтверждено и сохранено. Переводы отключены.':'Адрес сохранён. Владение не подтверждено.';
  }
 }
 if(typeof document!=='undefined')restorePersonalAddresses().catch(()=>{});
@@ -465,3 +469,4 @@ if(typeof document!=='undefined'){
   });
  }
 }
+
