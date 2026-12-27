@@ -29,9 +29,12 @@ export function createUsdLinkNeonService({
 
     return Object.freeze({
         issue({ ownerId, sessionId }) {
-            return service.issue({
-                ownerId, sessionId, connectionId
-            });
+            return {
+                ...service.issue({
+                    ownerId, sessionId, connectionId
+                }),
+                connectionId
+            };
         },
 
         async confirm({

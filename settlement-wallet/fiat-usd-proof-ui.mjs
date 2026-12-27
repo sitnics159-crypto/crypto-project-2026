@@ -82,3 +82,55 @@ if (register && verify && status) {
     register.addEventListener('click', () => confirm('enroll'));
     verify.addEventListener('click', () => confirm('verify'));
 }
+
+
+const consentButton = document.getElementById('fiat-link-consent');
+const consentStatus = document.getElementById('fiat-link-status');
+
+async function linkPost(route, payload) {
+    const response = await fetch(
+        '/api/account/wallet/fiat-link/' + route, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(payload)
+    });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    return response.json();
+}
+
+if (consentButton && consentStatus) {
+    consentButton.addEventListener('click', async () => {
+        consentButton.disabled = true;
+        try {
+            const issued = await linkPost('challenge',{});
+            if (!window.confirm(
+                'Подключение: ' + issued.connectionId +
+                '. Только чтение USD, без переводов. Подписать?'
+            )) {
+                consentStatus.textContent = 'Отменено.';
+                return;
+            }
+            const keys = await loadOwnerKeys(issued.ownerId);
+            if (!keys) throw Error('Ключ владельца отсутствует');
+
+            const signature = await signFiatChallenge(
+                keys.privateKey,issued.challenge
+            );
+            const result = await linkPost('verify',{
+                challenge:issued.challenge,signature
+            });
+
+            if (result.ownerConsentVerified !== true)
+                throw Error('Подпись отклонена');
+
+            consentStatus.textContent =
+                'Согласие подписано. Финансовый аккаунт USD не подтверждён.';
+        } catch {
+            consentStatus.textContent = 'Согласие не подтверждено.';
+        } finally {
+            consentButton.disabled = false;
+        }
+    });
+}
