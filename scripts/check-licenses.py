@@ -13,6 +13,8 @@ ALLOWED = {"MIT", "Apache-2.0", "MPL-2.0", "ISC", "0BSD", "BlueOak-1.0.0", "BSD-
 REVIEWED_EXACT = {
     ("node_modules/tweetnacl", "1.0.3", "Unlicense"),
     ("node_modules/tweetnacl-util", "0.15.1", "Unlicense"),
+    # Buffer dependency: exact upstream BSD-3-Clause LICENSE reviewed.
+    ("node_modules/ieee754", "1.2.1", "BSD-3-Clause"),
 }
 DOCS = ("docs/LICENSING_PLAN.md", "THIRD_PARTY_NOTICES.md", "docs/AI_PROVENANCE.md")
 
