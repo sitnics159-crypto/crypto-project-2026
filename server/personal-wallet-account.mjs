@@ -4,11 +4,25 @@ import { readFile } from 'node:fs/promises';
 import { createPersonalTonWatchProof } from '../settlement-wallet/personal-ton-watch-proof.mjs';
 import { resolveTonOwnerKey } from '../commercial/ton-owner-key.mjs';
 import { createPersonalWatchReader } from '../settlement-wallet/personal-public-watch.mjs';
+import { createFiatOwnerService } from '../settlement-wallet/fiat-usd-neon-store.mjs';
 import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
 const paths = new Set(['/account/wallet/personal/btc-pair/','/api/account/wallet/personal-btc-proof/pair-start','/api/account/wallet/personal-btc-proof/pair-exchange','/api/account/wallet/personal-btc-proof/pair-finish','/api/account/wallet/personal-btc-proof/challenge','/api/account/wallet/personal-btc-proof/verify','/account','/account.js','/account/wallet/walletconnect-bundle.mjs','/account/wallet/personal/keeper-btc-discovery.mjs','/account/wallet/personal/personal-proof-ui.mjs','/account/wallet/personal/metamask-btc-bundle.mjs','/account/wallet/personal/','/api/account/wallet/personal-proof/challenge','/api/account/wallet/personal-proof/verify','/api/account/wallet/personal-preview','/api/auth/get-session','/api/auth/sign-in/social','/api/auth/sign-out','/account/wallet/personal/personal-ton-watch-ui.mjs','/account/wallet/personal/tonconnect-manifest.json','/api/account/wallet/personal-ton-proof/challenge','/api/account/wallet/personal-ton-proof/verify']);
+paths.add('/api/account/wallet/fiat-owner/challenge');
+paths.add('/api/account/wallet/fiat-owner/verify');
+
+const fiatScripts = [
+  'fiat-usd-proof-ui.mjs',
+  'fiat-usd-browser-proof.mjs',
+  'fiat-usd-key-storage.mjs'
+];
+
+for (const script of fiatScripts) {
+  paths.add('/account/wallet/personal/' + script);
+}
+
 export const personalAccountPath = path => paths.has(path);
 
 export async function installPersonalWalletAccount(env, server, createNeonAccount) {
@@ -42,6 +56,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     assets.set('/account/wallet/personal/keeper-btc-discovery.mjs',{body:await readFile(new URL('../wallet/keeper-btc-discovery.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   }
   let personalWalletStore = null;
+  let personalFiatOwnerService = null;
   const storageLog = reason => console.info(JSON.stringify({event:'personal_wallet_storage',reason}));
   storageLog(env.PERSONAL_WALLET_PERSISTENCE_ENABLED === 'true' ? 'storage_enabled' : 'storage_disabled');
   // DB credentials belong exclusively to the isolated personal-wallet role.
@@ -57,13 +72,54 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
     server.once('close',()=>{void db.end();});
     try { await db.query('SELECT 1 FROM personal_wallet.addresses LIMIT 0'); } catch (error) { storageLog('database_connection_failed:' + (typeof error.code === 'string' && /^[A-Z0-9_]{1,40}$/.test(error.code) ? error.code : 'UNKNOWN')); throw error; }
     storageLog('database_connected');
-    personalWalletStore = createPersonalWalletStore({withTransaction:async work=>{
+    const withTransaction = async work=>{
       const client=await db.connect();
       try { await client.query('BEGIN'); const result=await work(client); await client.query('COMMIT'); storageLog('transaction_committed'); return result; }
       catch(error){ storageLog('transaction_failed'); await client.query('ROLLBACK'); throw error; }
       finally { client.release(); }
-    }});
+    };
+
+    personalWalletStore = createPersonalWalletStore({withTransaction});
+
+    if (env.PERSONAL_FIAT_OWNER_PROOF_ENABLED === 'true') {
+      try {
+        await db.query(
+          'SELECT public_key FROM personal_wallet.fiat_usd_owner_keys LIMIT 0'
+        );
+
+        await db.query(
+          'SELECT challenge_digest FROM personal_wallet.fiat_usd_consumed_challenges LIMIT 0'
+        );
+
+        personalFiatOwnerService = createFiatOwnerService({
+          withTransaction
+        });
+
+        console.info('Fiat owner proof enabled');
+      } catch {
+        console.warn('Fiat owner proof storage unavailable');
+      }
+    }
   }
+
+  if (personalFiatOwnerService) {
+    try {
+      for (const script of fiatScripts) {
+        const body = await readFile(
+          new URL('../settlement-wallet/' + script, import.meta.url)
+        );
+
+        assets.set('/account/wallet/personal/' + script, {
+          body,
+          headers: {...headers, 'content-type':'text/javascript; charset=utf-8'}
+        });
+      }
+    } catch {
+      personalFiatOwnerService = null;
+      console.warn('Fiat proof scripts unavailable');
+    }
+  }
+
   const personalTonWatchProof = createPersonalTonWatchProof({address:env.PERSONAL_WALLET_WATCH_TON?.trim(),resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true,env})});
   assets.set('/account/wallet/personal/personal-ton-watch-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-ton-watch-ui.mjs',import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   assets.set('/account/wallet/personal/tonconnect-manifest.json',{body:JSON.stringify({url:PERSONAL_ORIGIN,name:'CryptoS Wallet2027',iconUrl:'https://avatars.githubusercontent.com/u/359139780?v=4'}),headers:{...headers,'content-type':'application/json; charset=utf-8','access-control-allow-origin':'*'}});
@@ -83,7 +139,7 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   let personalBitcoinProof=null,personalBtcPairing=null;
   try{const configuredAddress=env.PERSONAL_WALLET_WATCH_BTC?.trim();personalBitcoinProof=createBitcoinProofChallenges({configuredAddress});personalBtcPairing=createBitcoinDevicePairing({configuredAddress});}catch{}
   const handle = createNeonAccount({personalBitcoinProof,personalBtcPairing,standaloneBtcAddress:personalBitcoinProof?env.PERSONAL_WALLET_WATCH_BTC?.trim():null,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
-    personalWalletStore,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
+    personalWalletStore,personalFiatOwnerService,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
 }
