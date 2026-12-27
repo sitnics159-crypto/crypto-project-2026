@@ -250,7 +250,7 @@ export function discoverMetaMaskBitcoin(target=window){
  target.addEventListener('wallet-standard:register-wallet',listener);
  const refresh=()=>target.dispatchEvent(new CustomEvent('wallet-standard:app-ready',{detail:api}));
  refresh();
- return {select:()=>wallets.size===1?adaptMetaMaskBitcoin([...wallets][0]):null,refresh,close:()=>target.removeEventListener('wallet-standard:register-wallet',listener)};
+ return {count:()=>wallets.size,select:()=>wallets.size===1?adaptMetaMaskBitcoin([...wallets][0]):null,refresh,close:()=>target.removeEventListener('wallet-standard:register-wallet',listener)};
 }
 // Keep the registration listener active from page initialization. Wallets
 // may announce themselves before the user clicks, or inject asynchronously.
@@ -272,7 +272,7 @@ export async function waitForMetaMaskBitcoin(discovery,signal,{timeoutMs=4000,in
   });
  }
 }
-export function adaptMetaMaskBitcoin(wallet){
+export function adaptMetaMaskBitcoin(wallet,{rawMessage=false}={}){
  if(!isMetaMaskBitcoinWallet(wallet))return null;
  const connect=wallet.features['bitcoin:connect'],sign=wallet.features['bitcoin:signMessage'];
  const valid=a=>typeof a==='string'&&/^bc1q[ac-hj-np-z02-9]{38}$/.test(a);
@@ -288,7 +288,7 @@ export function adaptMetaMaskBitcoin(wallet){
    if(protocol!=='bip322'||!accounts.includes(account)||!(message instanceof Uint8Array)||message.length<1||message.length>4096)throw Error('unsupported');
    const msg=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(message);
    // MetaMask Bitcoin Wallet Standard documents a UTF-8 string message.
-   const result=await sign.signMessage({account,message:msg});
+   const result=await sign.signMessage({account,message:rawMessage?message:msg});
    if(Array.isArray(result)&&result.length!==1)throw Error('signature_invalid');
    const data=Array.isArray(result)?result[0]:result;
    if(data?.address!==undefined&&data.address!==account.address)throw Error('address_mismatch');
@@ -424,12 +424,22 @@ if(typeof document!=='undefined'){
    const stop=()=>{if(current!==controller)return;current=null;setBtcControlsBusy(document,false);cancel.hidden=!recoveryPending;};
    const timer=setTimeout(()=>controller.abort(),120000);
    controller.signal.addEventListener('abort',()=>{if(current===controller){attempt('BTC: ожидание отменено. Если запрос открыт в Bitcoin-расширении, закройте его в расширении. Этап: '+stage);stop();}},{once:true});
+   let metaSdk=null;
    try{
     report(stage);
     let wallet;
     if(provider==='metamask'){
      report('обнаружение MetaMask Bitcoin API');
      wallet=await waitForMetaMaskBitcoin(metaDiscovery,controller.signal);
+     if(!wallet){
+      if(metaDiscovery.count()>1)throw Error('metamask_ambiguous');
+      report('инициализация официального MetaMask Bitcoin API');
+      const {openMetaMaskBitcoin}=await import('/account/wallet/personal/metamask-btc-bundle.mjs').catch(()=>{throw Error('metamask_sdk_unavailable');});
+      controller.signal.throwIfAborted();
+      metaSdk=await openMetaMaskBitcoin({signal:controller.signal});
+      controller.signal.throwIfAborted();
+      if(metaSdk)wallet=adaptMetaMaskBitcoin(metaSdk.wallet,{rawMessage:true});
+     }
      if(!wallet)throw Error('metamask_not_detected');
     }else if(provider==='unisat'){
      wallet=adaptUniSatBitcoin(window);
@@ -451,8 +461,8 @@ if(typeof document!=='undefined'){
     if(result?.asset!=='BTC'||result.ownershipVerified!==true||result.persisted!==true||result.financialActivation!==false||result.paymentsEnabled!==false)throw Error('proof_failed');
     showPersistedBtcProof(document,result);
     attempt('Новая подпись BTC проверена и сохранена.');
-   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)attempt('BTC: '+({metamask_not_detected:'MetaMask Bitcoin Wallet Standard не обнаружен. Новая подпись не получена. Проверьте разрешение расширения на этом сайте в Chrome.',unisat_not_detected:'UniSat с поддержкой BIP-322 не обнаружен. Используйте официальный кошелёк в совместимом браузере или Chrome на ПК.',not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Нужна совместимая официальная сборка Keeper Chrome. Повторное подключение без обновления не поможет. Новая подпись не подтверждена.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; новая подпись не подтверждена',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage));}
-   finally{extensionPending=false;clearTimeout(timer);stop();}
+   }catch(e){if(e?.message==='extension_pending')recoveryPending=true;if(!controller.signal.aborted)attempt('BTC: '+({metamask_not_detected:'MetaMask не обнаружен. На ПК откройте Chrome с расширением; на Android откройте сайт во встроенном браузере MetaMask. Новая подпись не получена.',metamask_ambiguous:'Обнаружено несколько MetaMask Bitcoin провайдеров. Отключите лишние расширения.',metamask_sdk_unavailable:'Модуль официального MetaMask Bitcoin API недоступен. Новая подпись не получена.',metamask_api_unavailable:'MetaMask обнаружен, но его Multichain API не ответил. Новая подпись не получена.',unisat_not_detected:'UniSat с поддержкой BIP-322 не обнаружен. Используйте официальный кошелёк в совместимом браузере или Chrome на ПК.',not_detected:'Keeper не предоставил Bitcoin connect/signMessage в этом браузере. Нужна совместимая официальная сборка Keeper Chrome. Повторное подключение без обновления не поможет. Новая подпись не подтверждена.',native_bip322_unavailable:'Bitcoin-провайдер вернул подпись не в формате BIP-322 simple; новая подпись не подтверждена',extension_rejected:'Запрос подключения отклонён в расширении',extension_pending:'В Bitcoin-расширении уже открыт запрос подключения. Откройте расширение Chrome вручную; кнопка отмены сбрасывает только ожидание на странице.',extension_unauthorized:'Bitcoin-провайдер не разрешил доступ к Bitcoin-аккаунту',extension_connect_failed:'Bitcoin-провайдер обнаружен, но отклонил вызов подключения. Проверьте доступ расширения к этому сайту в Chrome.',unsupported:'Расширение не предоставляет Bitcoin connect/signMessage',address_mismatch:'Адрес расширения не совпадает с настроенным BTC-адресом'}[e?.message]||'Ошибка. Этап: '+stage));}
+   finally{if(metaSdk)await metaSdk.close().catch(()=>{});extensionPending=false;clearTimeout(timer);stop();}
   };start.addEventListener('click',()=>connectSelected('keeper'));uniStart?.addEventListener('click',()=>connectSelected('unisat'));metaStart?.addEventListener('click',()=>connectSelected('metamask'));
  }
 }
