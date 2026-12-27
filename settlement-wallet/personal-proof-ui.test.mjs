@@ -141,3 +141,24 @@ test('failed ETH repeat preserves persisted proof and public balance on desktop 
   }finally{for(const [k,v] of Object.entries(original)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
  }
 });
+
+test('MetaMask discovery retains early registration and waits for late injection without selecting other wallets',async()=>{
+ const {discoverMetaMaskBitcoin,waitForMetaMaskBitcoin}=await import('./personal-proof-ui.mjs');
+ const mk=name=>({name,chains:['bitcoin:mainnet'],features:{'bitcoin:connect':{connect(){}},'bitcoin:signMessage':{signMessage(){}}}});
+ const target=new EventTarget(),notice=wallet=>target.dispatchEvent(new CustomEvent('wallet-standard:register-wallet',{detail:api=>api.register(wallet)}));
+ const d=discoverMetaMaskBitcoin(target);
+ try{
+  notice(mk('Trust Wallet'));
+  const controller=new AbortController();
+  assert.equal(await waitForMetaMaskBitcoin(d,controller.signal,{timeoutMs:10,intervalMs:2}),null);
+  const wallet=mk('MetaMask');
+  setTimeout(()=>notice(wallet),20);
+  assert.equal((await waitForMetaMaskBitcoin(d,controller.signal,{timeoutMs:300,intervalMs:5})).name,'MetaMask');
+  assert.equal((await waitForMetaMaskBitcoin(d,controller.signal,{timeoutMs:0})).name,'MetaMask');
+  notice(mk('MetaMask'));
+  assert.equal(await waitForMetaMaskBitcoin(d,controller.signal,{timeoutMs:0}),null);
+  const pending=waitForMetaMaskBitcoin(d,controller.signal,{timeoutMs:500,intervalMs:50});
+  controller.abort();
+  await assert.rejects(pending,{name:'AbortError'});
+ }finally{d.close();}
+});
