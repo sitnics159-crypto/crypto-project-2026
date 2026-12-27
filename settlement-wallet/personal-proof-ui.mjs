@@ -407,7 +407,14 @@ if(typeof document!=='undefined'){
     let wallet;
     if(provider==='metamask'){
      const meta=discoverMetaMaskBitcoin(window);
-     try{await new Promise(resolve=>setTimeout(resolve,800));controller.signal.throwIfAborted();wallet=meta.select();}finally{meta.close();}
+     try{
+      // Reannounce readiness for extensions injected after initial page load.
+      for(let attempt=0;attempt<6;attempt++){
+       controller.signal.throwIfAborted();meta.refresh();
+       await new Promise(resolve=>setTimeout(resolve,500));
+       controller.signal.throwIfAborted();wallet=meta.select();if(wallet)break;
+      }
+     }finally{meta.close();}
      if(!wallet)throw Error('metamask_not_detected');
     }else if(provider==='unisat'){
      wallet=adaptUniSatBitcoin(window);
