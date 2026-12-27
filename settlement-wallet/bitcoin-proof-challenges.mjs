@@ -29,3 +29,36 @@ export function createBitcoinProofChallenges({configuredAddress,clock=Date.now}=
   }
  });
 }
+
+// A short-lived signing-only handoff. No Google tokens, shared sessions or
+// owner account data leave the authenticated desktop. A separate challenge
+// service prevents a mobile request replacing a normal desktop proof.
+export function createBitcoinDevicePairing({configuredAddress,clock=Date.now}={}){
+ const challenges=createBitcoinProofChallenges({configuredAddress,clock}),pairs=new Map();
+ const validCode=code=>typeof code==='string'&&/^[a-f0-9]{24}$/.test(code);
+ const clean=()=>{for(const [code,row] of pairs)if(row.challenge.expiresAt<=clock())pairs.delete(code);};
+ const entry=code=>{clean();return validCode(code)?pairs.get(code):undefined;};
+ return Object.freeze({
+  start(session,address){
+   if(typeof session!=='string'||!session||session.length>255||address!==configuredAddress)throw Error('invalid_pair');
+   clean();for(const [code,row] of pairs)if(row.session===session)pairs.delete(code);
+   if(pairs.size>=32)throw Error('pair_capacity');
+   const code=randomBytes(12).toString('hex'),challenge=challenges.issue(code,address);
+   pairs.set(code,{session,challenge,proof:null,failed:false});
+   return {code,expiresAt:challenge.expiresAt};
+  },
+  lookup(code){const row=entry(code);return row&&!row.proof&&!row.failed?row.challenge:null;},
+  submit(code,signature){
+   const row=entry(code);if(!row||row.proof||row.failed||typeof signature!=='string'||signature.length>160)return false;
+   const valid=challenges.verify(code,row.challenge.address,signature,p=>{row.proof=p;});
+   if(!valid)row.failed=true;
+   return valid&&!!row.proof;
+  },
+  finish(session,code){
+   const row=entry(code);if(!row||row.session!==session)return {status:'unavailable'};
+   if(row.failed){pairs.delete(code);return {status:'rejected'};}
+   if(!row.proof)return {status:'pending'};
+   pairs.delete(code);return {status:'verified',proof:row.proof};
+  }
+ });
+}
