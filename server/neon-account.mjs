@@ -681,13 +681,6 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     headers: {...privateHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"}
   });
   for (const file of ['etherlink-shadownet.mjs','bounded-json.mjs']) assets.set('/account/server/'+file,{body:await readFile(new URL('./'+file,import.meta.url)),headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
-  // Optional same-origin MetaMask proof adapter; missing build never blocks sign-in.
-  if (isProductionOrigin && identityOnly) {
-    try {
-      const metaBtc = await readFile(new URL('../dist/metamask-btc-bundle.mjs', import.meta.url));
-      assets.set('/account/wallet/personal/metamask-btc-bundle.mjs', {body:metaBtc,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
-    } catch { console.warn('MetaMask BTC bundle unavailable'); }
-  }
   // WalletConnect is optional; a missing bundle must not disable the account.
   const wcProjectId = (env.WALLETCONNECT_PROJECT_ID || '').trim();
   if (isProductionOrigin && /^[a-f0-9]{32}$/i.test(wcProjectId)) {
