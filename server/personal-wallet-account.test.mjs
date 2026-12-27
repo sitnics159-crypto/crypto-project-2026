@@ -5,6 +5,7 @@ import { createSepoliaHttpServer } from './sepolia-http.mjs';
 
 test('standalone account allowlist excludes commercial finance and other wallets',()=>{
   assert.equal(personalAccountPath('/account/wallet/personal/tonconnect-manifest.json'),true);
+  for(const path of ['/account/wallet/personal/btc-pair/','/api/account/wallet/personal-btc-proof/pair-start','/api/account/wallet/personal-btc-proof/pair-exchange','/api/account/wallet/personal-btc-proof/pair-finish'])assert.equal(personalAccountPath(path),true);
   assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs'),true);
   assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs/extra'),false);
   assert.equal(personalAccountPath('/account/wallet/personal/personal-ton-watch-ui.mjs'),true);
