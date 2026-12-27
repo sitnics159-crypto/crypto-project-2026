@@ -239,3 +239,25 @@ test('mobile bridge requires a real session response before exposing Bitcoin ada
   await adapter.close();
  }finally{if(previousWindow===undefined)delete globalThis.window;else globalThis.window=previousWindow;if(previousLocation===undefined)delete globalThis.location;else globalThis.location=previousLocation;}
 });
+
+test('cross-device BTC sync reads same-owner server record, exact configured address only, no proof or financial writes',async()=>{
+ const {syncSavedBtcProof,readSyncedBtcProof}=await import('./personal-proof-ui.mjs');
+ const address='bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+ const ids=['personal-proof-address-BTC','personal-btc-sync-status','personal-btc-status','personal-btc-mobile-status','personal-state-BTC','personal-btc-proof-note','personal-btc-metamask-start'];
+ const elems=new Map(ids.map(id=>[id,{value:address,dataset:{btcPersisted:'false'},textContent:''}]));
+ const root={getElementById:id=>elems.get(id)};
+ const reply=rows=>async(url,opts)=>{assert.equal(url,'/api/account/wallet/personal-preview');assert.equal(opts.method,'GET');assert.equal(opts.credentials,'same-origin');assert.equal(opts.cache,'no-store');assert.equal(opts.body,undefined);return Response.json({savedWallet:{addresses:rows}});};
+ const verified_at='2026-12-27T12:34:52.101Z';
+ assert.equal(await readSyncedBtcProof(address,{fetcher:reply([{asset:'BTC',address:'other',verified_at}])}),null);
+ assert.equal(await readSyncedBtcProof(address,{fetcher:reply([{asset:'BTC',address,verified_at:null}])}),null);
+ assert.equal(await syncSavedBtcProof(root,{fetcher:reply([{asset:'BTC',address,verified_at}])}),true);
+ assert.match(elems.get('personal-btc-sync-status').textContent,/BTC синхронизирован через Neon/);
+ assert.equal(elems.get('personal-btc-status').dataset.btcPersisted,'true');
+ assert.equal(elems.get('personal-btc-mobile-status').dataset.btcPersisted,'true');
+ assert.equal(await syncSavedBtcProof(root,{fetcher:async()=>new Response('',{status:401})}),false);
+ assert.match(elems.get('personal-btc-sync-status').textContent,/тот же аккаунт Google/);
+ assert.equal(elems.get('personal-btc-status').dataset.btcPersisted,'true');
+ assert.equal(await syncSavedBtcProof(root,{fetcher:reply([])}),false);
+ assert.equal(elems.get('personal-btc-status').dataset.btcPersisted,'false');
+ assert.match(elems.get('personal-btc-sync-status').textContent,/нет подтверждения/);
+});
