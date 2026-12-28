@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession,discoverBtcPaymentWallet,waitBtcPaymentWallet,connectBtcPaymentRail,btcPaymentConnectError} from './personal-btc-transfer.mjs';
+import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession,discoverBtcPaymentWallet,waitBtcPaymentWallet,connectBtcPaymentRail,btcPaymentConnectError,restoreBtcPaymentRail,waitBtcPaymentApproval,isPendingBtcConnection} from './personal-btc-transfer.mjs';
 const owner='1BoatSLRHtKNngkdXEeobR76b53LETtpyT',recipient='3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy';
 test('BTC decimal conversion is exact and rejects invalid values',()=>{
  assert.equal(parseBtcAmount('0.00000001'),1n);assert.equal(parseBtcAmount('1.23456789'),123456789n);
@@ -65,4 +65,35 @@ test('native connection error distinguishes pending, denied and unavailable',()=
  assert.match(btcPaymentConnectError({code:-32002},'test'),/уже открыт/);
  assert.match(btcPaymentConnectError({code:4001},'test'),/отклонён/);
  assert.match(btcPaymentConnectError(Error('provider'),'test'),/не обнаружен/);
+});
+test('already authorized SDK account does not invoke connect or request a new popup',async()=>{
+ let connects=0;const client={getSession:async()=>({sessionScopes:{[BTC_SCOPE]:{accounts:[BTC_SCOPE+':'+owner]}}}),invokeMethod:async()=>{throw Error('unexpected send');}};
+ const wallet={client,features:{'bitcoin:connect':{connect:async()=>{connects++;throw Error('pending');}}}};
+ const rail=await connectBtcPaymentRail(wallet,owner);assert.equal(typeof rail.send,'function');assert.equal(connects,0);
+});
+test('new unauthorized account requests connection exactly once',async()=>{
+ let connects=0,authorized=false;
+ const client={getSession:async()=>({sessionScopes:authorized?{[BTC_SCOPE]:{accounts:[BTC_SCOPE+':'+owner]}}:{}}),invokeMethod:async()=>{}};
+ const wallet={client,features:{'bitcoin:connect':{connect:async()=>{connects++;authorized=true;return {accounts:[{address:owner}]};}}}};
+ const rail=await connectBtcPaymentRail(wallet,owner);assert.equal(typeof rail.send,'function');assert.equal(connects,1);
+});
+test('pending approval waits for existing session and never invokes connect again',async()=>{
+ let connects=0,polls=0;
+ const client={getSession:async()=>({sessionScopes:++polls>=3?{[BTC_SCOPE]:{accounts:[BTC_SCOPE+':'+owner]}}:{}}),invokeMethod:async()=>{}};
+ const wallet={client,features:{'bitcoin:connect':{connect:async()=>{connects++;throw Object.assign(Error('pending'),{code:-32002});}}}};
+ const rail=await waitBtcPaymentApproval(wallet,owner,null,{timeoutMs:100,intervalMs:1});
+ assert.equal(typeof rail?.send,'function');assert.equal(connects,0);
+});
+test('pending timeout does not reissue authorization or transfer',async()=>{
+ let connects=0,invokes=0;
+ const client={getSession:async()=>({sessionScopes:{}}),invokeMethod:async()=>{invokes++;}};
+ const wallet={client,features:{'bitcoin:connect':{connect:async()=>{connects++;}}}};
+ assert.equal(await waitBtcPaymentApproval(wallet,owner,null,{timeoutMs:4,intervalMs:1}),null);
+ assert.equal(connects,0);assert.equal(invokes,0);
+ assert.equal(isPendingBtcConnection({rpcCode:-32002}),true);
+});
+test('unconnected native wallet is never queried or reconnected while polling',async()=>{
+ let calls=0;const wallet={accounts:[],features:{'bitcoin:connect':{connect:async()=>{calls++;}},'sats-connect:':{provider:{request:async()=>{calls++;}}}}};
+ assert.equal(await restoreBtcPaymentRail(wallet,owner),null);
+ assert.equal(await waitBtcPaymentApproval(wallet,owner,null,{timeoutMs:4,intervalMs:1}),null);assert.equal(calls,0);
 });
