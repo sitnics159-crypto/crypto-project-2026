@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession} from './personal-btc-transfer.mjs';
+import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession,discoverBtcPaymentWallet,waitBtcPaymentWallet,connectBtcPaymentRail,btcPaymentConnectError} from './personal-btc-transfer.mjs';
 const owner='1BoatSLRHtKNngkdXEeobR76b53LETtpyT',recipient='3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy';
 test('BTC decimal conversion is exact and rejects invalid values',()=>{
  assert.equal(parseBtcAmount('0.00000001'),1n);assert.equal(parseBtcAmount('1.23456789'),123456789n);
@@ -25,4 +25,44 @@ test('mismatched owner or invalid destination never invokes transfer',async()=>{
 test('no TXID is never considered success',async()=>{
  const client={getSession:async()=>({sessionScopes:{[BTC_SCOPE]:{accounts:[BTC_SCOPE+':'+owner]}}}),invokeMethod:async()=>({})};
  await assert.rejects(submitBtcTransfer(client,owner,recipient,'1'),/unknown_result/);
+});
+test('native Wallet Standard MetaMask discovery does not depend on SDK detection',async()=>{
+ const target=new EventTarget();const native={name:'MetaMask',chains:['bitcoin:mainnet'],features:{'bitcoin:connect':{connect(){}}}};
+ target.addEventListener('wallet-standard:app-ready',e=>e.detail.register(native,{name:'Other',chains:['bitcoin:mainnet'],features:native.features}));
+ const discovery=discoverBtcPaymentWallet(target);assert.equal(await waitBtcPaymentWallet(discovery),native);discovery.close();
+});
+test('discovery rejects multiple MetaMask providers',()=>{
+ const target=new EventTarget();const a=()=>({name:'MetaMask',chains:['bitcoin:mainnet'],features:{'bitcoin:connect':{connect(){}}}});
+ target.addEventListener('wallet-standard:app-ready',e=>e.detail.register(a(),a()));
+ const discovery=discoverBtcPaymentWallet(target);assert.throws(()=>discovery.select(),/ambiguous/);discovery.close();
+});
+function nativeFixture(){
+ let address=owner,network='Mainnet',calls=[];
+ const wallet={name:'MetaMask',chains:['bitcoin:mainnet'],get accounts(){return [{address,chains:['bitcoin:mainnet']}];},features:{
+ 'bitcoin:connect':{connect:async()=>({accounts:[{address,chains:['bitcoin:mainnet']}]})},
+ 'sats-connect:':{provider:{request:async(method,params)=>{
+  calls.push({method,params});
+  if(method==='getInfo')return {result:{methods:['sendTransfer','getAddresses']}};
+  if(method==='getAddresses')return {result:{addresses:[{address,purpose:'payment'}],network:{bitcoin:{name:network}}}};
+  if(method==='sendTransfer')return {result:{txid:'e'.repeat(64)}};
+ }}}
+ }};
+ return {wallet,calls,setAddress:a=>address=a,setNetwork:n=>network=n};
+}
+test('native Sats Connect requires explicit Mainnet and matching payment account before transfer',async()=>{
+ const f=nativeFixture();const rail=await connectBtcPaymentRail(f.wallet,owner);
+ assert.equal(await rail.send(recipient,'0.00001234'),'e'.repeat(64));
+ assert.deepEqual(f.calls.at(-1),{method:'sendTransfer',params:{recipients:[{address:recipient,amount:1234}]}});
+ f.setAddress(recipient);await assert.rejects(rail.send(recipient,'1'),/account/);
+ f.setAddress(owner);f.setNetwork('Testnet');await assert.rejects(rail.send(recipient,'1'),/account/);
+ assert.equal(f.calls.filter(c=>c.method==='sendTransfer').length,1);
+});
+test('native provider without sendTransfer capability is not connected for payments',async()=>{
+ const f=nativeFixture();f.wallet.features['sats-connect:'].provider.request=async()=>({result:{methods:['getAddresses']}});
+ await assert.rejects(connectBtcPaymentRail(f.wallet,owner),/payments_unsupported/);
+});
+test('native connection error distinguishes pending, denied and unavailable',()=>{
+ assert.match(btcPaymentConnectError({code:-32002},'test'),/уже открыт/);
+ assert.match(btcPaymentConnectError({code:4001},'test'),/отклонён/);
+ assert.match(btcPaymentConnectError(Error('provider'),'test'),/не обнаружен/);
 });
