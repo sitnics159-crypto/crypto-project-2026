@@ -844,3 +844,80 @@ test('standalone own USD key is scoped, owner-bound, read-only and not forwarded
  assert.equal((await fetch(local+'/api/account/finance',{headers:{authorization}})).status,404);
  assert.equal(proxyCalls,1);
 });
+
+test('ETH operations owner access', async () => {
+  const origin = 'https://wallet.example.com';
+  const route = origin +
+    '/api/account/wallet/personal-eth-operations';
+
+  let user = {
+    id: 'owner',
+    email: 'owner@example.com',
+    emailVerified: true
+  };
+
+  let reads = 0;
+
+  const opts = {
+    origin,
+    identityOnly: true,
+    googleEnabled: true,
+    financeOwnerEmail: 'owner@example.com',
+    assets: new Map(),
+    proxy: async () => Response.json(user ? {
+      user,
+      session: {id:'fixture', userId:user.id}
+    } : null),
+    personalEthOperations: {
+      list: async id => {
+        assert.equal(id, 'owner');
+        reads++;
+        return [];
+      }
+    }
+  };
+
+  const handler = createNeonAccount(opts);
+
+  const response = await handler(new Request(route));
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), {operations:[]});
+
+  assert.equal((await handler(new Request(route,{
+    method:'POST'
+  }))).status,405);
+
+  assert.equal((await handler(new Request(route,{
+    headers:{origin:'https://other.example'}
+  }))).status,403);
+
+  assert.equal((await handler(new Request(
+    route+'?owner_id=other'
+  ))).status,404);
+
+  user.email = 'other@example.com';
+  assert.equal((await handler(new Request(route))).status,403);
+
+  user.email = 'owner@example.com';
+  user.emailVerified = false;
+  assert.equal((await handler(new Request(route))).status,403);
+
+  user.emailVerified = true;
+  user.banned = true;
+  assert.equal((await handler(new Request(route))).status,403);
+
+  user.banned = false;
+
+  const unavailable = createNeonAccount({
+    ...opts,
+    personalEthOperations:null
+  });
+
+  assert.equal((await unavailable(new Request(route))).status,503);
+
+  user = null;
+  assert.equal((await handler(new Request(route))).status,401);
+
+  assert.equal(reads,1);
+});
