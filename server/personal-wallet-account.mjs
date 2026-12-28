@@ -15,6 +15,7 @@ paths.add('/api/account/wallet/fiat-owner/challenge');
 paths.add('/api/account/wallet/fiat-owner/verify');
 paths.add('/api/account/wallet/fiat-link/challenge');
 paths.add('/api/account/wallet/fiat-link/verify');
+paths.add('/api/account/wallet/personal-usd');
 
 const fiatScripts = [
   'fiat-usd-proof-ui.mjs',
