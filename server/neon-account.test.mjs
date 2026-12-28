@@ -781,7 +781,11 @@ test('personal USD endpoint is owner-only, read-only, standalone and uncached',a
   assert.equal(res.status,200); assert.equal(res.headers.get('cache-control'),'no-store');
   const result=await res.json();
   assert.equal(result.total,null);assert.equal(result.independent.ownerProofStatus,'saved');assert.equal(result.independent.verifiedBalance,null);assert.equal(result.independent.providerDependency,'optional');
-  assert.equal((await handler(new Request(route+'?provider=kraken'))).status,404);
+  const tracked=await handler(new Request(route+'?utm_source=chatgpt.com'));
+  assert.equal(tracked.status,200);assert.equal(tracked.headers.get('cache-control'),'no-store');
+  assert.equal((await tracked.json()).independent.verifiedBalance,null);
+  for(const query of ['?provider=kraken','?utm_source=chatgpt.com&provider=kraken','?utm_source=chatgpt.com&utm_source=other','?utm_source=%2Fsecret','?utm_medium=chat'])assert.equal((await handler(new Request(route+query))).status,404);
+  assert.equal((await handler(new Request(route+'?utm_source=chatgpt.com',{headers:{origin:'https://other.example'}}))).status,403);
   assert.equal((await handler(new Request(route,{method:'POST'}))).status,405);
   assert.equal((await handler(new Request(route,{headers:{origin:'https://other.example'}}))).status,403);
   assert.equal((await createNeonAccount({...opts,identityOnly:false})(new Request(route))).status,404);
@@ -789,7 +793,8 @@ test('personal USD endpoint is owner-only, read-only, standalone and uncached',a
   user.email='owner@example.com';user.emailVerified=false; assert.equal((await handler(new Request(route))).status,403);
   user.emailVerified=true;user.banned=true; assert.equal((await handler(new Request(route))).status,403);
   user=null;assert.equal((await handler(new Request(route))).status,401);
-  assert.equal(calls,1);assert.equal(storeReads,1);assert.equal(proofReads,1);
+  assert.equal((await handler(new Request(route+'?utm_source=chatgpt.com'))).status,401);
+  assert.equal(calls,2);assert.equal(storeReads,2);assert.equal(proofReads,2);
 });
 
 test('independent USD remains readable when optional provider fails',async()=>{
