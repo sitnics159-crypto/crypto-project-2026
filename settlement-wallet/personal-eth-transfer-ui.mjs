@@ -32,6 +32,7 @@ export function installEthTransferUI() {
   button.addEventListener('click', async () => {
     if (button.disabled) return;
     button.disabled = true;
+    let submissionAttempted = false;
 
     try {
       if (proof.dataset.proofPersisted !== 'true')
@@ -48,8 +49,16 @@ export function installEthTransferUI() {
 
       await provider.request({method:'eth_requestAccounts'});
 
+      const guardedProvider = {
+        async request(args) {
+          if (args.method === 'eth_sendTransaction') {
+            submissionAttempted = true;
+          }
+          return provider.request(args);
+        }
+      };
       const result = await sendPersonalEth({
-        provider, from, to, amount,
+        provider: guardedProvider, from, to, amount,
         confirm: async details => window.confirm(
           'Ethereum Mainnet\n' +
           'From: ' + details.from + '\n' +
@@ -67,7 +76,7 @@ export function installEthTransferUI() {
           ? 'Transaction cancelled.'
           : 'Transaction not verified. Check Trust Wallet before retrying.';
     } finally {
-      button.disabled = false;
+      button.disabled = submissionAttempted;
     }
   });
 }
@@ -79,4 +88,3 @@ if (typeof document !== 'undefined') {
     installEthTransferUI();
   }
 }
-
