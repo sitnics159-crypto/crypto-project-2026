@@ -56,6 +56,20 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   if (/^[a-f0-9]{32}$/i.test(wcProjectId)) {
     const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
     assets.set('/account/wallet/walletconnect-bundle.mjs',{body:bundle,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+        for (const script of [
+      'personal-eth-transfer.mjs',
+      'personal-eth-transfer-ui.mjs'
+    ]) {
+      assets.set('/account/wallet/personal/' + script, {
+        body: await readFile(
+          new URL('../settlement-wallet/' + script, import.meta.url)
+        ),
+        headers: {
+          ...headers,
+          'content-type': 'text/javascript; charset=utf-8'
+        }
+      });
+    }
     assets.set('/account/wallet/personal/personal-proof-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-proof-ui.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
     assets.set('/account/wallet/personal/keeper-btc-discovery.mjs',{body:await readFile(new URL('../wallet/keeper-btc-discovery.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   }
