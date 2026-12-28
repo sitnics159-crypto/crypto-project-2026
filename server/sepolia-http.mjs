@@ -161,6 +161,10 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
         for (const key of ['origin', 'content-type', 'cookie', 'sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest', 'user-agent']) {
           if (incoming.headers[key]) headers.set(key, incoming.headers[key]);
         }
+        // Forward machine credentials only to the standalone personal USD reader.
+        if(personalOnly && accountPath==='/api/account/wallet/personal-usd' && incoming.headers.authorization){
+          headers.set('authorization',incoming.headers.authorization);
+        }
         const request = new Request(account.origin + incoming.url, {
           method: incoming.method, headers, body, signal: AbortSignal.timeout(8000)
         });

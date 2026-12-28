@@ -812,3 +812,35 @@ test('independent USD remains readable when optional provider fails',async()=>{
  assert.equal(result.independent.verifiedBalance,null);
  assert.equal(result.externalStatus,'unavailable');
 });
+
+test('standalone own USD key is scoped, owner-bound, read-only and not forwarded to other routes',async t=>{
+ const {createHash,randomBytes}=await import('node:crypto');
+ const {createPersonalUsdKeyAuthorizer}=await import('../settlement-wallet/personal-usd-api.mjs');
+ const key=randomBytes(32).toString('hex');
+ const authorization='Bearer '+key;
+ const ownerId='fixture-subject';
+ const origin='https://account.example';
+ const config={PERSONAL_USD_API_KEY_ENABLED:'true',PERSONAL_USD_API_KEY_SHA256:createHash('sha256').update(key).digest('hex'),PERSONAL_USD_API_OWNER_SUBJECT:ownerId};
+ let reads=0,proof=true,proxyCalls=0;
+ const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,financeOwnerEmail:'owner@example.com',assets:new Map(),
+  personalUsdKeyAuthorizer:createPersonalUsdKeyAuthorizer(config),personalUsdApi:{read:async()=>{throw Error('must not call external reader');}},
+  personalWalletStore:{readUsdSnapshots:async id=>{assert.equal(id,ownerId);reads++;return [];}},personalFiatOwnerService:{restore:async id=>{assert.equal(id,ownerId);return proof;}},
+  proxy:async req=>{proxyCalls++;assert.equal(req.headers.has('authorization'),false);return Response.json(null);}});
+ const path='/api/account/wallet/personal-usd';
+ const make=(suffix='',headers={authorization},method='GET')=>new Request(origin+path+suffix,{headers,method});
+ assert.equal((await handler(make('',{authorization:'Bearer invalid'}))).status,401);
+ assert.equal((await handler(make('?utm_source=chatgpt.com'))).status,401);
+ assert.equal((await handler(make('',{authorization,origin:'https://other.example'}))).status,403);
+ assert.equal((await handler(make('',{authorization},'POST'))).status,405);
+ assert.equal(reads,0);assert.equal(proxyCalls,0);
+ let response=await handler(make());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
+ let body=await response.json();assert.equal(body.scope,'usd:read');assert.equal(body.total,null);assert.equal(body.independent.verifiedBalance,null);assert.equal(body.paymentsEnabled,false);assert.equal(body.transfersEnabled,false);assert.deepEqual(body.providers,[]);assert.ok(!JSON.stringify(body).includes(ownerId));
+ proof=false;assert.equal((await handler(make())).status,403);proof=true;
+ const server=createSepoliaHttpServer({personalOnly:true,account:{origin,handle:handler}});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const local='http://127.0.0.1:'+server.address().port;
+ response=await fetch(local+path,{headers:{authorization}});assert.equal(response.status,200);
+ assert.equal((await fetch(local+'/api/account/wallet/personal-preview',{headers:{authorization}})).status,401);
+ assert.equal((await fetch(local+'/api/account/finance',{headers:{authorization}})).status,404);
+ assert.equal(proxyCalls,1);
+});
