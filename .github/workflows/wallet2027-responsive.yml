@@ -19,6 +19,8 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - name: Check isolated Kraken USD reader (offline)
+        run: node --test settlement-wallet/kraken-usd-readonly.test.mjs
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: node settlement-wallet/wallet2027-responsive-browser-check.mjs
