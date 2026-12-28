@@ -7,6 +7,7 @@ import { createPersonalWatchReader } from '../settlement-wallet/personal-public-
 import { createUsdLinkNeonService } from '../settlement-wallet/fiat-usd-link-neon.mjs';
 import { createFiatOwnerService } from '../settlement-wallet/fiat-usd-neon-store.mjs';
 import { createPersonalWalletStore } from '../settlement-wallet/personal-wallet-store.mjs';
+import { createPersonalEthOperations } from '../settlement-wallet/personal-eth-operations.mjs';
 
 export const PERSONAL_ORIGIN = 'https://cryptos-wallet2027.onrender.com';
 const AUTH_ISSUER = 'https://ep-ancient-fog-bg5vp81z.neonauth.c-9.eu-central-1.aws.neon.tech/neondb/auth';
@@ -16,6 +17,7 @@ paths.add('/api/account/wallet/fiat-owner/verify');
 paths.add('/api/account/wallet/fiat-link/challenge');
 paths.add('/api/account/wallet/fiat-link/verify');
 paths.add('/api/account/wallet/personal-usd');
+paths.add('/api/account/wallet/personal-eth-operations');
 
 const fiatScripts = [
   'fiat-usd-proof-ui.mjs',
@@ -56,10 +58,25 @@ export async function installPersonalWalletAccount(env, server, createNeonAccoun
   if (/^[a-f0-9]{32}$/i.test(wcProjectId)) {
     const bundle = await readFile(new URL('../dist/walletconnect-bundle.mjs', import.meta.url));
     assets.set('/account/wallet/walletconnect-bundle.mjs',{body:bundle,headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+        for (const script of [
+      'personal-eth-transfer.mjs',
+      'personal-eth-transfer-ui.mjs'
+    ]) {
+      assets.set('/account/wallet/personal/' + script, {
+        body: await readFile(
+          new URL('../settlement-wallet/' + script, import.meta.url)
+        ),
+        headers: {
+          ...headers,
+          'content-type': 'text/javascript; charset=utf-8'
+        }
+      });
+    }
     assets.set('/account/wallet/personal/personal-proof-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-proof-ui.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
     assets.set('/account/wallet/personal/keeper-btc-discovery.mjs',{body:await readFile(new URL('../wallet/keeper-btc-discovery.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   }
   let personalWalletStore = null;
+  let personalEthOperations = null;
   let personalFiatOwnerService = null;
 let personalFiatLinkService = null;
   const storageLog = reason => console.info(JSON.stringify({event:'personal_wallet_storage',reason}));
@@ -85,6 +102,7 @@ let personalFiatLinkService = null;
     };
 
     personalWalletStore = createPersonalWalletStore({withTransaction});
+      personalEthOperations = createPersonalEthOperations({withTransaction});
 
     if (env.PERSONAL_FIAT_OWNER_PROOF_ENABLED === 'true') {
       try {
@@ -160,7 +178,7 @@ let personalFiatLinkService = null;
   let personalBitcoinProof=null,personalBtcPairing=null;
   try{const configuredAddress=env.PERSONAL_WALLET_WATCH_BTC?.trim();personalBitcoinProof=createBitcoinProofChallenges({configuredAddress});personalBtcPairing=createBitcoinDevicePairing({configuredAddress});}catch{}
   const handle = createNeonAccount({personalBitcoinProof,personalBtcPairing,standaloneBtcAddress:personalBitcoinProof?env.PERSONAL_WALLET_WATCH_BTC?.trim():null,origin:PERSONAL_ORIGIN,assets,googleEnabled:true,identityOnly:true,hidePersonalTon:true,personalAddressProofs,personalWalletConnectProjectId:wcProjectId,standaloneEthAddress:personalAddressProofs?configuredEthAddress:null,personalTonWatchProof,financeOwnerEmail:email,
-    personalWalletStore,personalFiatOwnerService,personalFiatLinkService,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
+    personalWalletStore,personalEthOperations,personalFiatOwnerService,personalFiatLinkService,personalFiatSnapshots:env.PERSONAL_USD_SNAPSHOTS_JSON??null,personalWatchReader:createPersonalWatchReader(env),proxy:(request,path)=>handleAuthProxyRequest({request,path,baseUrl:AUTH_ISSUER,cookieSecret,sameSite:'lax'}),
     loadSubscription:async()=>{throw Error('Commercial data unavailable');}});
   return {origin:PERSONAL_ORIGIN,personalOnly:true,handle:request=>personalAccountPath(new URL(request.url).pathname)?handle(request):Response.json({error:'not_found'},{status:404,headers})};
 }
