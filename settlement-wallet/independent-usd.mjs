@@ -1,3 +1,4 @@
+import {receiptVerificationReadiness} from './usd-receipt-verifier.mjs';
 // Existing Neon snapshots are historical observations, not receipts.
 const proofStates=new Set(['saved','awaiting','unavailable','not_configured']);
 export function summarizeIndependentUsd({rows=null,ownerProofStatus='not_configured',now=Date.now()}={}) {
@@ -15,7 +16,7 @@ export function summarizeIndependentUsd({rows=null,ownerProofStatus='not_configu
      else observations.push({source:'paypal',currency:'USD',amount:row.amount,observedAt:new Date(t).toISOString(),stale:now-t>86400000,providerVerified:false,contributesToBalance:false});
    }
  }
- return {currency:'USD',providerDependency:'optional',ownerProofStatus:status,ownerSignaturePreviouslyVerified:status==='saved',ledgerStatus,observations,verifiedBalance:null,receiptVerification:'not_configured',paymentsEnabled:false,transfersEnabled:false,providerVerified:false};
+ return {currency:'USD',providerDependency:'optional',ownerProofStatus:status,ownerSignaturePreviouslyVerified:status==='saved',ledgerStatus,observations,verifiedBalance:null,receiptVerification:receiptVerificationReadiness().status,receiptVerificationDetails:receiptVerificationReadiness(),paymentsEnabled:false,transfersEnabled:false,providerVerified:false};
 }
 export async function readIndependentUsd({ownerId,store,ownerService}){
  if(typeof ownerId!=='string'||!ownerId.trim()||ownerId.length>255)throw Error('authenticated owner required');

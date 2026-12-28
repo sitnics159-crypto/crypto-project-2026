@@ -5,7 +5,7 @@ import {createPersonalWalletStore} from './personal-wallet-store.mjs';
 const row={provider:'paypal',currency:'USD',amount:'10.00',observed_at:'2026-01-01T00:00:00Z'};
 test('saved proof and historical observations never become confirmed funds',()=>{
  const a=summarizeIndependentUsd({rows:[row,{...row,provider:'maib'},{...row,currency:'USDC'},{...row,provider:'test'}],ownerProofStatus:'saved',now:Date.parse('2026-01-03')});
- assert.equal(a.ownerSignaturePreviouslyVerified,true);assert.equal(a.observations.length,1);assert.equal(a.observations[0].stale,true);assert.equal(a.observations[0].contributesToBalance,false);assert.equal(a.verifiedBalance,null);assert.equal(a.receiptVerification,'not_configured');assert.equal(a.transfersEnabled,false);
+ assert.equal(a.ownerSignaturePreviouslyVerified,true);assert.equal(a.observations.length,1);assert.equal(a.observations[0].stale,true);assert.equal(a.observations[0].contributesToBalance,false);assert.equal(a.verifiedBalance,null);assert.equal(a.receiptVerification,'awaiting_trusted_issuer');assert.equal(a.receiptVerificationDetails.liveVerificationEnabled,false);assert.equal(a.transfersEnabled,false);
 });
 test('unknown, duplicate and corrupt rows fail closed',()=>{
  for(const rows of [null,[row,row],[{...row,amount:'1e9'}],[{...row,observed_at:'2999-01-01T00:00:00Z'}]]){
