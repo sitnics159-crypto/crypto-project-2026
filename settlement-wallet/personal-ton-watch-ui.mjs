@@ -1,4 +1,5 @@
-// Desktop TON Connect is signature-only, using the same pinned SDK and Keeper bridge as 2026.
+import {friendlyAddress, prepareUsdtTransfer, assertKeeperAccount} from './personal-usdt-transfer.mjs';
+// TON Proof remains separate from any owner-approved payment.
 function liveKeeperBridge() {
   for (const key of ['tonkeeper', 'tonkeeperPro']) {
     try { if (typeof window[key]?.tonconnect?.connect === 'function') return {jsBridgeKey:key}; } catch {}
@@ -41,13 +42,69 @@ if(typeof document!=='undefined'){
  const get=id=>document.getElementById('personal-ton-watch-'+id);
  const start=get('start'),cancel=get('cancel'),open=get('open'),fallback=get('fallback'),status=get('status');
  if(start&&cancel&&open&&fallback&&status){
-  let ui=null,attempt=null;
-  const report=message=>{status.textContent=status.dataset.proofPersisted==='true'?'Владение TON подтверждено. Подтверждение сохранено. Переводы отключены. Повторная проверка: '+message:message;};
+  let ui=null,attempt=null,init=null,verifiedOwner=null,paymentBusy=false,prepared=null;
+  const payment=document.getElementById('personal-usdt-payment');
+  const field=id=>document.getElementById('personal-usdt-'+id);
+  const payStatus=field('status'),preview=field('preview'),send=field('send'),receive=field('receive');
+  const paymentReport=message=>{if(payStatus)payStatus.textContent=message;};
+  const invalidate=()=>{prepared=null;if(send)send.disabled=true;};
+  const enableOwner=address=>{
+   verifiedOwner=address;
+   if(receive)receive.value=friendlyAddress(address,false);
+   if(preview)preview.disabled=false;
+  };
+  if(payment&&payment.dataset.verified==='true'&&/^0:[a-f0-9]{64}$/.test(payment.dataset.owner||''))enableOwner(payment.dataset.owner);
+  async function getUI(){
+   if(!init)init=(async()=>{
+    for(let i=0;i<50&&!window.TON_CONNECT_UI?.TonConnectUI;i++)await wait(100);
+    if(!window.TON_CONNECT_UI?.TonConnectUI)throw Error('sdk');
+    ui=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/account/wallet/personal/tonconnect-manifest.json',analytics:{enabled:false}});
+    ui.setConnectionNetwork('-239');
+    await deadline(ui.connectionRestored,'RESTORE_TIMEOUT');
+    return ui;
+   })().catch(e=>{init=null;ui=null;throw e;});
+   return init;
+  }
+  if(payment){
+   for(const id of ['recipient','amount','memo'])field(id).addEventListener('input',invalidate);
+   preview.addEventListener('click',async()=>{
+    if(paymentBusy||attempt||!verifiedOwner)return;
+    invalidate();paymentBusy=true;preview.disabled=true;start.disabled=true;
+    const recipient=field('recipient').value.trim(),amount=field('amount').value.trim(),memo=field('memo').value;
+    try{
+     const instance=await getUI();instance.connector.unPauseConnection();
+     try{assertKeeperAccount(instance.connector.wallet,verifiedOwner);}
+     catch{paymentReport('Подключите правильный Tonkeeper кнопкой проверки TON выше, затем повторите.');return;}
+     paymentReport('Проверяем баланс USDT и TON, контракт и адрес…');
+     const tx=await prepareUsdtTransfer({sender:verifiedOwner,address:recipient,amount,memo});
+     assertKeeperAccount(instance.connector.wallet,verifiedOwner);
+     if(recipient!==field('recipient').value.trim()||amount!==field('amount').value.trim()||memo!==field('memo').value)throw Error('changed');
+     prepared={tx,recipient,amount,memo,owner:verifiedOwner};
+     paymentReport('К отправке: '+amount+' USDT (TON Mainnet) → '+recipient+'. '+(memo?'Комментарий: '+memo+'. ':'')+'Прикреплено 0.1 TON на исполнение (не точная комиссия). Проверьте окончательную комиссию в Tonkeeper.');
+     send.disabled=false;
+    }catch(e){paymentReport('Отправка не подготовлена: '+({insufficient_usdt:'недостаточно USDT',insufficient_ton:'недостаточно TON на исполнение',invalid_recipient:'неверный адрес TON Mainnet',invalid_amount:'сумма должна быть положительной, до 6 знаков после точки',memo_too_long:'комментарий длиннее 24 байт',same_address:'адрес отправителя и получателя совпадают'}[e?.message]||'проверка сети, контракта или адреса не пройдена')+'.');}
+    finally{paymentBusy=false;preview.disabled=false;start.disabled=false;}
+   });
+   send.addEventListener('click',async()=>{
+    if(paymentBusy||attempt||!prepared)return;
+    const p=prepared;invalidate();
+    if(Date.now()/1000>=p.tx.validUntil||p.recipient!==field('recipient').value.trim()||p.amount!==field('amount').value.trim()||p.memo!==field('memo').value||p.owner!==verifiedOwner){paymentReport('Запрос изменён или истёк. Подготовьте перевод заново.');return;}
+    paymentBusy=true;preview.disabled=true;start.disabled=true;
+    try{
+     assertKeeperAccount(ui?.connector.wallet,p.owner);
+     paymentReport('Подтвердите сумму, получателя и комиссию непосредственно в Tonkeeper.');
+     const result=await ui.sendTransaction(p.tx);
+     paymentReport(result?.boc?'Tonkeeper вернул подписанное сообщение. Зачисление в сети ещё не проверено. Проверьте историю Tonkeeper перед повтором.':'Результат неизвестен. Проверьте историю Tonkeeper перед повтором.');
+    }catch{paymentReport('Запрос отменён или результат неизвестен. Проверьте историю Tonkeeper перед повтором.');}
+    finally{paymentBusy=false;preview.disabled=false;start.disabled=false;}
+   });
+  }
+  const report=message=>{status.textContent=status.dataset.proofPersisted==='true'?'Владение TON подтверждено. Подтверждение сохранено. Повторная проверка: '+message:message;};
   const hideLinks=()=>{for(const a of [open,fallback]){a.hidden=true;a.removeAttribute('href');}};
   const finish=(a,message)=>{
    if(attempt!==a)return;
    attempt=null;clearTimeout(a.timer);hideLinks();cancel.hidden=true;start.disabled=false;
-   try{a.unsubscribe?.();ui?.connector.pauseConnection();}catch{}
+   try{a.unsubscribe?.();}catch{}
    report(message);
   };
   const verify=async wallet=>{
@@ -63,11 +120,12 @@ if(typeof document!=='undefined'){
     const result=await post('verify',proof);
     if(attempt!==a)return;
     if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.scope!=='personal_watch_signature_only')throw Error('rejected');
-    finish(a,result.persisted?'Владение TON подтверждено. Подтверждение сохранено. Переводы отключены.':'Владение TON подтверждено для текущей сессии. Переводы отключены.');
-    if(result.persisted){status.dataset.proofPersisted='true';status.textContent='Владение TON подтверждено. Подтверждение сохранено. Переводы отключены.';}
+    if(payment)enableOwner(proof.address);
+    finish(a,result.persisted?'Владение TON подтверждено. Подтверждение сохранено.':'Владение TON подтверждено для текущей сессии.');
+    if(result.persisted){status.dataset.proofPersisted='true';status.textContent='Владение TON подтверждено. Подтверждение сохранено.';}
     const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent=result.persisted?'TON Proof · владение подтверждено':'TON Proof подтверждён для текущей сессии';
     start.textContent='Повторить проверку TON';
-   }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Переводы отключены.');}
+   }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Перевод не подготовлен.');}
   };
   function recover(){if(attempt&&ui){try{ui.connector.unPauseConnection();void verify(ui.connector.wallet);}catch{}}}
   window.addEventListener('pageshow',recover);window.addEventListener('focus',recover);
@@ -75,21 +133,13 @@ if(typeof document!=='undefined'){
   cancel.addEventListener('click',()=>{if(attempt&&!attempt.verifying)finish(attempt,'Запрос отменён.');});
   for(const a of [open,fallback])a.addEventListener('click',e=>{if(!attempt||Date.now()>=attempt.expiresAt){e.preventDefault();if(attempt)finish(attempt,'Срок запроса истёк.');}else recover();});
   start.addEventListener('click',async()=>{
-   if(attempt){if(attempt.verifying)return;finish(attempt,'Предыдущий запрос отменён.');}
+   if(paymentBusy)return;invalidate();if(attempt){if(attempt.verifying)return;finish(attempt,'Предыдущий запрос отменён.');}
    const a={payload:null,expiresAt:0,verifying:false};attempt=a;start.disabled=true;cancel.hidden=false;
    a.timer=setTimeout(()=>finish(a,'Срок ожидания истёк. Начните новый запрос.'),300000);
    let stage='SDK';
    try{
     report('Подготавливаем TON Connect…');
-    for(let i=0;i<50&&!window.TON_CONNECT_UI?.TonConnectUI;i++)await wait(100);
-    if(attempt!==a)return;
-    if(!window.TON_CONNECT_UI?.TonConnectUI)throw Error('sdk');
-    stage='инициализация SDK';
-    if(!ui){
-     ui=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/account/wallet/personal/tonconnect-manifest.json',analytics:{enabled:false}});
-     ui.setConnectionNetwork('-239');
-     await deadline(ui.connectionRestored,'RESTORE_TIMEOUT');
-    }
+    await getUI();
     if(attempt!==a)return;
     stage='восстановление соединения';
     if(ui.connector.wallet){ui.connector.unPauseConnection();await deadline(ui.connector.disconnect(),'DISCONNECT_TIMEOUT');}
