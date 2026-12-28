@@ -1,3 +1,4 @@
+import { createPersonalUsdApi } from '../settlement-wallet/personal-usd-api.mjs';
 import { createUsdProviderRegistry } from '../settlement-wallet/usd-provider-registry.mjs';
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
@@ -81,7 +82,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null, personalUsdApi = identityOnly ? createPersonalUsdApi() : null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -157,6 +158,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isOwnership = pathname === '/api/account/wallet/ownership';
     const isPersonalWalletPage = pathname === '/account/wallet/personal/';
     const isPersonalWalletPreview = isPersonalWalletPage || pathname === '/api/account/wallet/personal-preview';
+    const isPersonalUsdApi = pathname === '/api/account/wallet/personal-usd';
+    if (isPersonalUsdApi && (!identityOnly || !personalUsdApi)) return json(404,{error:'not_found'});
     const isFiatIssue = pathname === '/api/account/wallet/fiat-owner/challenge';
     const isFiatVerify = pathname === '/api/account/wallet/fiat-owner/verify';
     const isFiatLinkIssue =
@@ -204,8 +207,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (isTonProof && !tonChallenge) return json(404,{error:'not_found'});
     if (isEthereumProof && !ethereumChallenge) return json(404,{error:'not_found'});
     if (identityOnly && isCheckout) return json(404, {error:'not_found'});
-    if ((search && !walletTracking && !personalWalletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isPersonalProof && !isFiatOwner && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
-    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isPersonalWalletPreview || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof || isPersonalProof || isFiatOwner) ? 'POST' : routes.get(pathname))) {
+    if ((search && !walletTracking && !personalWalletTracking) || (isCheckout && typeof startTestCheckout !== 'function') || (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isPersonalUsdApi && !isPersonalProof && !isFiatOwner && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof && !googleSignIn && !routes.has(pathname))) return json(404, { error: 'not_found' });
+    if (request.method !== ((isTonHandoff && request.method === 'GET') || isWallet || isPersonalWalletPreview || isPersonalUsdApi || isSubscription || isEntitlements || isFinance || isOwnership ? 'GET' : (isManualOrder || isCheckout || googleSignIn || isTonProof || isEthereumProof || isTronProof || isPersonalProof || isFiatOwner) ? 'POST' : routes.get(pathname))) {
       return json(405, { error: 'method_not_allowed' });
     }
     // Permit top-level wallet document navigation from external links only.
@@ -256,7 +259,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         if(Object.keys(input).length!==2||typeof input.signature!=='string'||!/^0x[0-9a-fA-F]{130}$/.test(input.signature))return json(400,{error:'invalid_request'});
         return tronChallenge.submit(input.code,input.signature)?json(200,{received:true,verified:false}):json(404,{error:'not_found'});
       }
-      if (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isPersonalProof && !isFiatOwner && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
+      if (!isManualOrder && !isWallet && !isPersonalWalletPreview && !isPersonalUsdApi && !isPersonalProof && !isFiatOwner && !isSubscription && !isCheckout && !isEntitlements && !isFinance && !isOwnership && !isTonProof && !isEthereumProof && !isTronProof) {
         if (googleSignIn) {
           if (isEmbeddedMobileAuth(request.headers.get('user-agent') || '')) return json(400, {error:'external_browser_required'});
           const input = await readBoundedJson(request.clone(), 4096);
@@ -541,6 +544,10 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
           catch { return json(503,{error:'personal_wallet_store_unavailable',persisted:false}); }
         }
         return json(200,{...publicResult,persisted:!!personalWalletStore,publicBalances:balances});
+      }
+      if (isPersonalUsdApi) {
+        if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
+        return json(200,await personalUsdApi.read());
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});

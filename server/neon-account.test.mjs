@@ -765,3 +765,25 @@ test('mobile link restricts wallet origin, Mainnet and proof-only request',()=>{
  assert.equal(keeperProof({account:{chain:'-239',address:'0:'+'ab'.repeat(32)},connectItems:{tonProof:{proof:{payload}}}},payload).proof.payload,payload);
 });
 
+
+test('personal USD endpoint is owner-only, read-only, standalone and uncached',async()=>{
+  const origin='https://account.example';
+  let user={id:'owner',email:'owner@example.com',emailVerified:true}, calls=0;
+  const opts={origin,identityOnly:true,googleEnabled:true,financeOwnerEmail:'owner@example.com',
+    assets:new Map(),proxy:async()=>Response.json(user?{user,session:{id:'fixture',userId:user.id}}:null),
+    personalUsdApi:{read:async()=>{calls++;return {currency:'USD',mode:'read_only',total:null};}}};
+  const handler=createNeonAccount(opts);
+  const route=origin+'/api/account/wallet/personal-usd';
+  const res=await handler(new Request(route));
+  assert.equal(res.status,200); assert.equal(res.headers.get('cache-control'),'no-store');
+  assert.deepEqual(await res.json(),{currency:'USD',mode:'read_only',total:null});
+  assert.equal((await handler(new Request(route+'?provider=kraken'))).status,404);
+  assert.equal((await handler(new Request(route,{method:'POST'}))).status,405);
+  assert.equal((await handler(new Request(route,{headers:{origin:'https://other.example'}}))).status,403);
+  assert.equal((await createNeonAccount({...opts,identityOnly:false})(new Request(route))).status,404);
+  user.email='other@example.com'; assert.equal((await handler(new Request(route))).status,403);
+  user.email='owner@example.com';user.emailVerified=false; assert.equal((await handler(new Request(route))).status,403);
+  user.emailVerified=true;user.banned=true; assert.equal((await handler(new Request(route))).status,403);
+  user=null;assert.equal((await handler(new Request(route))).status,401);
+  assert.equal(calls,1);
+});
