@@ -11,6 +11,11 @@ export function createPersonalWalletStore({withTransaction}) {
     return value;
   }
   return Object.freeze({
+    async readUsdSnapshots(ownerId) {
+      const id=owner(ownerId);
+      const result=await withTransaction(db=>db.query("SELECT DISTINCT ON (provider,currency) provider,currency,amount,observed_at FROM personal_wallet.fiat_snapshots WHERE owner_id=$1 AND currency='USD' AND provider='paypal' ORDER BY provider,currency,observed_at DESC",[id]));
+      return result.rows;
+    },
     async restore(ownerId) {
       const id = owner(ownerId);
       return withTransaction(async db => {
