@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createPersonalUsdApi} from './personal-usd-api.mjs';
+import {createHash,randomBytes} from 'node:crypto';
+import {createPersonalUsdApi,createPersonalUsdKeyAuthorizer} from './personal-usd-api.mjs';
 const env={PERSONAL_KRAKEN_USD_READONLY:'true', PERSONAL_KRAKEN_USD_API_KEY:'fixture-key', PERSONAL_KRAKEN_USD_API_SECRET:Buffer.from('fixture-secret').toString('base64')};
 const ok=result=>({status:200,json:async()=>({error:[],result})});
 const never=async()=>{assert.fail('unexpected provider request');};
@@ -59,4 +60,13 @@ test('expired success never substituted for failed subsequent read',async()=>{
   assert.equal(result.providers[0].amount,null);
   assert.equal(result.providers[0].status,'unavailable');
   assert.doesNotMatch(JSON.stringify(result),/sensitive fixture/);
+});
+
+test('own USD key authenticates only the configured opaque subject, fails closed',()=>{
+ const key=randomBytes(32).toString('hex');
+ const env={PERSONAL_USD_API_KEY_ENABLED:'true',PERSONAL_USD_API_KEY_SHA256:createHash('sha256').update(key).digest('hex'),PERSONAL_USD_API_OWNER_SUBJECT:'fixture-subject'};
+ const api=createPersonalUsdKeyAuthorizer(env);
+ assert.equal(api.authenticate('Bearer '+key),'fixture-subject');
+ for(const input of [key,'Bearer '+randomBytes(32).toString('hex'),'Bearer '+env.PERSONAL_USD_API_KEY_SHA256,'Bearer '+key+' extra',null])assert.equal(api.authenticate(input),null);
+ for(const patch of [{PERSONAL_USD_API_KEY_ENABLED:'false'},{PERSONAL_USD_API_KEY_SHA256:'invalid'},{PERSONAL_USD_API_OWNER_SUBJECT:''}])assert.equal(createPersonalUsdKeyAuthorizer({...env,...patch}),null);
 });
