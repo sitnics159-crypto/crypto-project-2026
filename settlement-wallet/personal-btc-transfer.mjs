@@ -158,15 +158,15 @@ export function mountBtcPayment(root=document,loadWallet=()=>import('/account/wa
  const get=id=>root.getElementById('personal-btc-'+id);
  const owner=panel.dataset.owner,verified=panel.dataset.verified==='true';
  const copy=get('copy'),receive=get('receive'),recipient=get('recipient'),amount=get('amount'),preview=get('preview'),send=get('send'),status=get('payment-status'),connect=get('payment-connect');
- let sdk=null,rail=null,draft=null,busy=false,pendingWallet=null,pendingClient=null;
+ let sdk=null,rail=null,draft=null,busy=false,retryWallet=null;
  const discovery=typeof window!=='undefined'?discoverBtcPaymentWallet(window):null;
- const update=()=>{connect.textContent=pendingWallet?'Проверить разрешение MetaMask':'Подключить MetaMask для переводов BTC';connect.disabled=busy||!verified;preview.disabled=busy||!rail;send.disabled=busy||!draft;recipient.disabled=busy;amount.disabled=busy;};
+ const update=()=>{connect.textContent=retryWallet?'Повторить подключение MetaMask':'Подключить MetaMask для переводов BTC';connect.disabled=busy||!verified;preview.disabled=busy||!rail;send.disabled=busy||!draft;recipient.disabled=busy;amount.disabled=busy;};
  const clear=()=>{draft=null;update();};
  if(verified)validateBtcAddress(owner).then(a=>{receive.value=a;copy.disabled=false;}).catch(()=>{status.textContent='Настроенный BTC-адрес недействителен.';});
  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(receive.value);status.textContent='BTC-адрес скопирован. Выберите Bitcoin Mainnet на бирже.';}catch{receive.select();status.textContent='Скопируйте выделенный адрес вручную.';}});
  connect.addEventListener('click',async()=>{
   if(busy||!verified)return;busy=true;rail=null;clear();
-  let stage='поиск MetaMask Bitcoin',wallet=pendingWallet;
+  let stage='поиск MetaMask Bitcoin',wallet=retryWallet;
   try{
    if(!wallet){
     await sdk?.close();sdk=null;
@@ -178,20 +178,24 @@ export function mountBtcPayment(root=document,loadWallet=()=>import('/account/wa
      sdk=await openMetaMaskBitcoin({signal:new AbortController().signal});
      if(sdk)wallet=sdk.wallet;
     }
-    if(!wallet)throw Error('provider');
-    stage='подключение BTC-аккаунта';status.textContent='Ожидаем окно подтверждения MetaMask…';
-    try{rail=await connectBtcPaymentRail(wallet,owner,sdk?.client);}
-    catch(e){if(!isPendingBtcConnection(e))throw e;pendingWallet=wallet;pendingClient=sdk?.client||null;}
    }
-   if(pendingWallet){
-    stage='ожидание ранее открытого запроса';
-    status.textContent='MetaMask сообщает о ранее открытом запросе. Проверяем разрешение без повторного запроса…';
-    rail=await waitBtcPaymentApproval(pendingWallet,owner,pendingClient);
-    if(!rail){status.textContent='Разрешение пока не получено. Если окно не видно, откройте MetaMask, закройте старый запрос, затем обновите страницу и подключитесь снова. Можно проверить разрешение без нового запроса.';return;}
-    pendingWallet=null;pendingClient=null;
-   }
+   if(!wallet)throw Error('provider');
+   stage='подключение BTC-аккаунта';
+   status.textContent='Ожидаем подтверждение в MetaMask. Если разрешение уже выдано, окно не потребуется.';
+   // Every deliberate click requests the official connection once if no
+   // valid session exists. Never turn the primary button into a passive poll.
+   rail=await connectBtcPaymentRail(wallet,owner,sdk?.client);
+   retryWallet=null;
    status.textContent='MetaMask подключён к сохранённому адресу Bitcoin Mainnet. Подтвердите перевод отдельно.';
-  }catch(e){rail=null;pendingWallet=null;pendingClient=null;try{await sdk?.close();}catch{}sdk=null;status.textContent=btcPaymentConnectError(e,stage);}
+  }catch(e){
+   rail=null;
+   if(isPendingBtcConnection(e)&&wallet){
+    // An existing provider request cannot be dismissed from a web page.
+    // Retain the transport; wait only on a future explicit owner click.
+    retryWallet=wallet;
+    status.textContent='MetaMask не открыл новое окно: прежний запрос ещё активен. После закрытия старого запроса нажмите «Повторить подключение MetaMask». Новых запросов автоматически не создаём.';
+   }else{retryWallet=null;try{await sdk?.close();}catch{}sdk=null;status.textContent=btcPaymentConnectError(e,stage);}
+  }
 
   finally{busy=false;update();}
  });
