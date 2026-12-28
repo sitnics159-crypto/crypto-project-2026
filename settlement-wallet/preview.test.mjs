@@ -69,6 +69,8 @@ test('exchange BTC is separate and excluded from wallet totals and payment instr
  assert.match(saved,/id="personal-ton-watch-start"[^>]*>Повторить цифровую подпись TON Proof/);
  assert.match(saved,/id="personal-usdt-payment"[^>]*data-verified="true"/);
  assert.match(saved,/id="personal-usdt-send" type="button" disabled/);
+ assert.match(saved,/id="personal-usdt-connect" type="button" disabled>Подключить Tonkeeper для переводов/);
+ assert.match(saved,/id="personal-usdt-connection" role="status"/);
  const unsigned=renderPersonalWalletPage(null,false,'',[],{verified:false,persisted:false,address:owner},{hideTon:true});
  assert.doesNotMatch(unsigned,/Цифровая подпись TON Proof подтверждена и сохранена/);
  assert.match(unsigned,/id="personal-usdt-payment"[^>]*data-verified="false"/);
