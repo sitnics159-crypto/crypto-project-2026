@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession,discoverBtcPaymentWallet,waitBtcPaymentWallet,connectBtcPaymentRail,btcPaymentConnectError,restoreBtcPaymentRail,waitBtcPaymentApproval,isPendingBtcConnection} from './personal-btc-transfer.mjs';
+import {BTC_SCOPE,parseBtcAmount,validateBtcAddress,submitBtcTransfer,assertBtcSession,discoverBtcPaymentWallet,waitBtcPaymentWallet,connectBtcPaymentRail,btcPaymentConnectError,restoreBtcPaymentRail,waitBtcPaymentApproval,isPendingBtcConnection,mountBtcPayment} from './personal-btc-transfer.mjs';
 const owner='1BoatSLRHtKNngkdXEeobR76b53LETtpyT',recipient='3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy';
 test('BTC decimal conversion is exact and rejects invalid values',()=>{
  assert.equal(parseBtcAmount('0.00000001'),1n);assert.equal(parseBtcAmount('1.23456789'),123456789n);
@@ -96,4 +96,17 @@ test('unconnected native wallet is never queried or reconnected while polling',a
  let calls=0;const wallet={accounts:[],features:{'bitcoin:connect':{connect:async()=>{calls++;}},'sats-connect:':{provider:{request:async()=>{calls++;}}}}};
  assert.equal(await restoreBtcPaymentRail(wallet,owner),null);
  assert.equal(await waitBtcPaymentApproval(wallet,owner,null,{timeoutMs:4,intervalMs:1}),null);assert.equal(calls,0);
+});
+test('primary button actively retries a closed approval instead of passive checking',async()=>{
+ const ids=['payment','copy','receive','recipient','amount','preview','send','payment-status','payment-connect','tx-link'];
+ const elements=new Map(ids.map(id=>['personal-btc-'+id,{disabled:false,value:'',textContent:'',listeners:{},addEventListener(type,fn){this.listeners[type]=fn;}}]));
+ elements.get('personal-btc-payment').dataset={owner,verified:'true'};
+ let connects=0,authorized=false,sends=0,pending=true;
+ const client={getSession:async()=>({sessionScopes:authorized?{[BTC_SCOPE]:{accounts:[BTC_SCOPE+':'+owner]}}:{}}),invokeMethod:async()=>{sends++;}};
+ const wallet={client,features:{'bitcoin:connect':{connect:async()=>{connects++;if(pending)throw Object.assign(Error('pending'),{code:-32002});authorized=true;return {accounts:[{address:owner}]};}}}};
+ mountBtcPayment({getElementById:id=>elements.get(id)},async()=>({openMetaMaskBitcoin:async()=>({wallet,client,close:async()=>{}})}));
+ const button=elements.get('personal-btc-payment-connect'),preview=elements.get('personal-btc-preview');
+ await button.listeners.click();assert.equal(connects,1);assert.match(button.textContent,/Повторить подключение/);assert.equal(preview.disabled,true);
+ // The owner closes the old popup, then explicitly clicks again.
+ pending=false;await button.listeners.click();assert.equal(connects,2);assert.equal(preview.disabled,false);assert.match(elements.get('personal-btc-payment-status').textContent,/MetaMask подключён/);assert.equal(sends,0);
 });
