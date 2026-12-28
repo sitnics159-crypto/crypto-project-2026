@@ -20,7 +20,7 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Check isolated Kraken USD reader (offline)
-        run: node --test settlement-wallet/kraken-usd-readonly.test.mjs settlement-wallet/personal-usd-api.test.mjs
+        run: node --test settlement-wallet/kraken-usd-readonly.test.mjs settlement-wallet/personal-usd-api.test.mjs settlement-wallet/independent-usd.test.mjs
       - run: npm ci
       - name: Check owner-only USD route
         run: node --test server/neon-account.test.mjs
