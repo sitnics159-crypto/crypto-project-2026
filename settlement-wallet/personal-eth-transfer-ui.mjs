@@ -1,4 +1,4 @@
-import { selectPersonalEthProvider } from './personal-proof-ui.mjs';
+
 import { sendPersonalEth } from './personal-eth-transfer.mjs';
 
 export function installEthTransferUI() {
@@ -38,9 +38,8 @@ export function installEthTransferUI() {
       if (proof.dataset.proofPersisted !== 'true')
         throw Error('ownership_not_verified');
 
-      const provider = selectPersonalEthProvider(window);
-
-      if (!provider || typeof provider.request !== 'function')
+      const provider = window.trustwallet?.ethereum;
+    if (!provider || typeof provider.request !== 'function')
         throw Error('trust_wallet_required');
 
       const from = owner.value.trim();
