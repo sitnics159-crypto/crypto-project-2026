@@ -61,3 +61,15 @@ test('exchange BTC is separate and excluded from wallet totals and payment instr
  assert.match(page,/Ethereum Mainnet/);assert.doesNotMatch(page,/обёрнутый токен|personal-proof-asset/);
  assert.match(page,/PayPal Personal → maib Visa \/ Mastercard/);
  });
+
+ test('Wallet2027 keeps the verified Tonkeeper signature independent from USDT payment controls',()=>{
+ const owner='0:'+'12'.repeat(32);
+ const saved=renderPersonalWalletPage(null,false,'',[],{verified:true,persisted:true,address:owner},{hideTon:true});
+ assert.match(saved,/Цифровая подпись TON Proof подтверждена и сохранена/);
+ assert.match(saved,/id="personal-ton-watch-start"[^>]*>Повторить цифровую подпись TON Proof/);
+ assert.match(saved,/id="personal-usdt-payment"[^>]*data-verified="true"/);
+ assert.match(saved,/id="personal-usdt-send" type="button" disabled/);
+ const unsigned=renderPersonalWalletPage(null,false,'',[],{verified:false,persisted:false,address:owner},{hideTon:true});
+ assert.doesNotMatch(unsigned,/Цифровая подпись TON Proof подтверждена и сохранена/);
+ assert.match(unsigned,/id="personal-usdt-payment"[^>]*data-verified="false"/);
+ });
