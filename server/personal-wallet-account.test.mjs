@@ -5,6 +5,8 @@ import { createSepoliaHttpServer } from './sepolia-http.mjs';
 
 test('standalone account allowlist excludes commercial finance and other wallets',()=>{
   assert.equal(personalAccountPath('/account/wallet/personal/tonconnect-manifest.json'),true);
+  assert.equal(personalAccountPath('/api/account/wallet/personal-usd'),true);
+  assert.equal(personalAccountPath('/api/account/wallet/personal-usd/extra'),false);
   for(const path of ['/account/wallet/personal/btc-pair/','/api/account/wallet/personal-btc-proof/pair-start','/api/account/wallet/personal-btc-proof/pair-exchange','/api/account/wallet/personal-btc-proof/pair-finish'])assert.equal(personalAccountPath(path),true);
   assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs'),true);
   assert.equal(personalAccountPath('/account/wallet/personal/metamask-btc-bundle.mjs/extra'),false);
@@ -27,6 +29,8 @@ test('standalone HTTP service redirects root and blocks old routes',async t=>{
   assert.equal(root.status,303);assert.equal(root.headers.get('location'),'/account');
   for(const path of ['/account/wallet/','/api/account/finance','/api/stripe/test/checkout-webhook','/tonconnect-manifest.json'])assert.equal((await fetch(url+path)).status,404);
   assert.equal((await fetch(url+'/account')).status,200);
+  assert.equal((await fetch(url+'/api/account/wallet/personal-usd')).status,200);
+  assert.equal((await fetch(url+'/api/account/wallet/personal-usd/extra')).status,404);
   assert.equal((await fetch(url+'/account/wallet/personal/')).status,200);
   assert.equal((await fetch(url+'/account/wallet/personal/tonconnect-manifest.json')).status,200);
   assert.equal((await fetch(url+'/account/wallet/personal/metamask-btc-bundle.mjs')).status,200);
