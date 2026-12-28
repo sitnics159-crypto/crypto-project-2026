@@ -14,3 +14,7 @@ References:
 - https://volet.com/docs/api/get-balances/
 
 Offline tests: `node --test settlement-wallet/kraken-usd-readonly.test.mjs settlement-wallet/personal-usd-api.test.mjs`. Route access controls are tested in `server/neon-account.test.mjs`.
+
+## Independent module
+
+The protected endpoint includes `independent`: previous owner-signature status and owner-scoped historical Neon USD observations. No provider login is required for this data. Optional external adapters remain separate. Only the existing PayPal observation source is read; maib and other sources are excluded. Observations are never receipts, settlement or balance. `verifiedBalance:null` and `receiptVerification:not_configured` remain until a verified financial-evidence workflow exists. No new table, migration, or writes. The owner signature authenticates the owner, not a monetary claim. The wallet page identifies the own USD module and links the protected API.
