@@ -45,13 +45,26 @@ if(typeof document!=='undefined'){
   let ui=null,attempt=null,init=null,verifiedOwner=null,paymentBusy=false,prepared=null;
   const payment=document.getElementById('personal-usdt-payment');
   const field=id=>document.getElementById('personal-usdt-'+id);
-  const payStatus=field('status'),preview=field('preview'),send=field('send'),receive=field('receive');
+  const payStatus=field('status'),preview=field('preview'),send=field('send'),receive=field('receive'),connect=field('connect'),connection=field('connection');
   const paymentReport=message=>{if(payStatus)payStatus.textContent=message;};
   const invalidate=()=>{prepared=null;if(send)send.disabled=true;};
+  const connectionReport=message=>{if(connection)connection.textContent=message;};
+  const connectedToOwner=wallet=>{try{assertKeeperAccount(wallet,verifiedOwner);return true;}catch{return false;}};
+  function showConnection(wallet){
+   if(!payment||!verifiedOwner)return;
+   if(connectedToOwner(wallet)){
+    connectionReport('Tonkeeper подключён к подтверждённому USDT-адресу. Повторная подпись не требуется.');
+   }else{
+    invalidate();
+    connectionReport(wallet?'Подключён другой аккаунт или сеть. В Tonkeeper выберите адрес '+friendlyAddress(verifiedOwner,false)+' и подключите его для переводов. Сохранённая подпись не изменена.':'Подключите Tonkeeper для переводов. Сохранённая цифровая подпись уже действует.');
+   }
+  }
   const enableOwner=address=>{
    verifiedOwner=address;
    if(receive)receive.value=friendlyAddress(address,false);
    if(preview)preview.disabled=false;
+   if(connect)connect.disabled=false;
+   if(connection)showConnection(ui?.connector.wallet);
   };
   if(payment&&payment.dataset.verified==='true'&&/^0:[a-f0-9]{64}$/.test(payment.dataset.owner||''))enableOwner(payment.dataset.owner);
   async function getUI(){
@@ -61,11 +74,28 @@ if(typeof document!=='undefined'){
     ui=new window.TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+'/account/wallet/personal/tonconnect-manifest.json',analytics:{enabled:false}});
     ui.setConnectionNetwork('-239');
     await deadline(ui.connectionRestored,'RESTORE_TIMEOUT');
+    if(payment&&ui.connector.onStatusChange)ui.connector.onStatusChange(wallet=>{if(!attempt)showConnection(wallet);});
     return ui;
    })().catch(e=>{init=null;ui=null;throw e;});
    return init;
   }
   if(payment){
+   connect?.addEventListener('click',async()=>{
+    if(paymentBusy||attempt||!verifiedOwner)return;
+    invalidate();paymentBusy=true;connect.disabled=true;preview.disabled=true;start.disabled=true;
+    try{
+     const instance=await getUI();instance.connector.unPauseConnection();
+     if(connectedToOwner(instance.connector.wallet)){showConnection(instance.connector.wallet);return;}
+     // Only the old local TonConnect session can be disconnected by this explicit click.
+     // The persisted TON Proof and configured address are never modified.
+     if(instance.connector.wallet)await deadline(instance.connector.disconnect(),'DISCONNECT_TIMEOUT');
+     instance.setConnectRequestParameters(null);
+     connectionReport('В Tonkeeper выберите подтверждённый адрес '+friendlyAddress(verifiedOwner,false)+' и разрешите подключение. Повторная цифровая подпись не запрашивается.');
+     await instance.openSingleWalletModal('tonkeeper');
+     if(instance.connector.wallet)showConnection(instance.connector.wallet);
+    }catch{connectionReport('Не удалось подключить Tonkeeper. Сохранённая цифровая подпись не изменена. Повторите подключение.');}
+    finally{paymentBusy=false;connect.disabled=false;preview.disabled=false;start.disabled=false;}
+   });
    for(const id of ['recipient','amount','memo'])field(id).addEventListener('input',invalidate);
    preview.addEventListener('click',async()=>{
     if(paymentBusy||attempt||!verifiedOwner)return;
@@ -74,7 +104,7 @@ if(typeof document!=='undefined'){
     try{
      const instance=await getUI();instance.connector.unPauseConnection();
      try{assertKeeperAccount(instance.connector.wallet,verifiedOwner);}
-     catch{paymentReport('Подключите свой Tonkeeper кнопкой цифровой подписи выше, затем повторите.');return;}
+     catch{showConnection(instance.connector.wallet);paymentReport('Используйте кнопку «Подключить Tonkeeper для переводов». Повторная цифровая подпись не требуется.');return;}
      paymentReport('Проверяем баланс USDT и TON, контракт и адрес…');
      const tx=await prepareUsdtTransfer({sender:verifiedOwner,address:recipient,amount,memo});
      assertKeeperAccount(instance.connector.wallet,verifiedOwner);
@@ -106,6 +136,7 @@ if(typeof document!=='undefined'){
    attempt=null;clearTimeout(a.timer);hideLinks();cancel.hidden=true;start.disabled=false;
    try{a.unsubscribe?.();}catch{}
    report(message);
+   if(payment&&verifiedOwner)showConnection(ui?.connector.wallet);
   };
   const verify=async wallet=>{
    const a=attempt;if(!a||!a.payload||a.verifying)return;
