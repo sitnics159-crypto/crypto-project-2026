@@ -1,5 +1,5 @@
 import { readIndependentUsd } from '../settlement-wallet/independent-usd.mjs';
-import { createPersonalUsdApi } from '../settlement-wallet/personal-usd-api.mjs';
+import { createPersonalUsdApi, createPersonalUsdKeyAuthorizer } from '../settlement-wallet/personal-usd-api.mjs';
 import { createUsdProviderRegistry } from '../settlement-wallet/usd-provider-registry.mjs';
 import { installProductionManualOrders, probeProductionManualOrders } from './manual-order-startup.mjs';
 import { readFile } from 'node:fs/promises';
@@ -83,7 +83,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null, personalUsdApi = identityOnly ? createPersonalUsdApi() : null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null, personalUsdApi = identityOnly ? createPersonalUsdApi() : null, personalUsdKeyAuthorizer = identityOnly ? createPersonalUsdKeyAuthorizer() : null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -237,6 +237,17 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     if (active >= 8) return json(503, { error: 'busy' });
     active++;
     try {
+      // A machine credential is accepted only on the exact standalone USD GET route.
+      // It never reaches the managed Google/Neon auth proxy or optional providers.
+      if(isPersonalUsdApi && request.headers.has('authorization')){
+        if(search || !googleEnabled || !financeOwnerEmail || !personalUsdKeyAuthorizer)return json(401,{error:'api_key_required'});
+        const ownerId=personalUsdKeyAuthorizer.authenticate(request.headers.get('authorization'));
+        if(!ownerId)return json(401,{error:'api_key_required'});
+        const independent=await readIndependentUsd({ownerId,store:personalWalletStore,ownerService:personalFiatOwnerService});
+        if(independent.ownerProofStatus!=='saved')return json(403,{error:'owner_proof_required'});
+        return json(200,{wallet:'CryptoS Wallet2027',currency:'USD',mode:'read_only',authentication:'personal_api_key',
+          scope:'usd:read',paymentsEnabled:false,transfersEnabled:false,total:null,providers:[],independent});
+      }
       // Public, same-origin, short-lived code exchange. No account data or registry write.
       // The original owner session still performs the actual cryptographic verification.
       if(isBtcPairExchange){
