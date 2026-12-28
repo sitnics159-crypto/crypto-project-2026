@@ -769,14 +769,18 @@ test('mobile link restricts wallet origin, Mainnet and proof-only request',()=>{
 test('personal USD endpoint is owner-only, read-only, standalone and uncached',async()=>{
   const origin='https://account.example';
   let user={id:'owner',email:'owner@example.com',emailVerified:true}, calls=0;
+  let storeReads=0,proofReads=0;
   const opts={origin,identityOnly:true,googleEnabled:true,financeOwnerEmail:'owner@example.com',
     assets:new Map(),proxy:async()=>Response.json(user?{user,session:{id:'fixture',userId:user.id}}:null),
+    personalWalletStore:{readUsdSnapshots:async id=>{assert.equal(id,'owner');storeReads++;return [];}},
+    personalFiatOwnerService:{restore:async id=>{assert.equal(id,'owner');proofReads++;return true;}},
     personalUsdApi:{read:async()=>{calls++;return {currency:'USD',mode:'read_only',total:null};}}};
   const handler=createNeonAccount(opts);
   const route=origin+'/api/account/wallet/personal-usd';
   const res=await handler(new Request(route));
   assert.equal(res.status,200); assert.equal(res.headers.get('cache-control'),'no-store');
-  assert.deepEqual(await res.json(),{currency:'USD',mode:'read_only',total:null});
+  const result=await res.json();
+  assert.equal(result.total,null);assert.equal(result.independent.ownerProofStatus,'saved');assert.equal(result.independent.verifiedBalance,null);assert.equal(result.independent.providerDependency,'optional');
   assert.equal((await handler(new Request(route+'?provider=kraken'))).status,404);
   assert.equal((await handler(new Request(route,{method:'POST'}))).status,405);
   assert.equal((await handler(new Request(route,{headers:{origin:'https://other.example'}}))).status,403);
@@ -785,5 +789,21 @@ test('personal USD endpoint is owner-only, read-only, standalone and uncached',a
   user.email='owner@example.com';user.emailVerified=false; assert.equal((await handler(new Request(route))).status,403);
   user.emailVerified=true;user.banned=true; assert.equal((await handler(new Request(route))).status,403);
   user=null;assert.equal((await handler(new Request(route))).status,401);
-  assert.equal(calls,1);
+  assert.equal(calls,1);assert.equal(storeReads,1);assert.equal(proofReads,1);
+});
+
+test('independent USD remains readable when optional provider fails',async()=>{
+ const origin='https://account.example';
+ const user={id:'fixture',email:'owner@example.com',emailVerified:true};
+ const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,financeOwnerEmail:user.email,assets:new Map(),
+  proxy:async()=>Response.json({user,session:{id:'session',userId:user.id}}),
+  personalWalletStore:{readUsdSnapshots:async()=>[]},personalFiatOwnerService:{restore:async()=>true},
+  personalUsdApi:{read:async()=>{throw Error('provider error');}}});
+ const response=await handler(new Request(origin+'/api/account/wallet/personal-usd'));
+ assert.equal(response.status,200);
+ const result=await response.json();
+ assert.equal(result.independent.ledgerStatus,'available');
+ assert.equal(result.independent.ownerSignaturePreviouslyVerified,true);
+ assert.equal(result.independent.verifiedBalance,null);
+ assert.equal(result.externalStatus,'unavailable');
 });
