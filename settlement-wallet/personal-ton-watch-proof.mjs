@@ -16,6 +16,7 @@ export function createPersonalTonWatchProof({address,resolveTrustedKey,clock=()=
   for(const [id,t] of verified)if(now<t||now-t>3600)verified.delete(id);
  };
  return {
+  address:candidate.identity,
   issue(sessionId){
    if(!valid(sessionId))throw Error('invalid_session');
    const now=clock();prune(now);
