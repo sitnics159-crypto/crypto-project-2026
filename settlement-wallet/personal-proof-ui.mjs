@@ -414,7 +414,7 @@ export function showPersistedBtcProof(root,verifiedResponse){
  if(confirmed)btcProofRevision.set(root,(btcProofRevision.get(root)||0)+1);
  for(const status of [desktop,mobile]){
   status.dataset.btcPersisted='true';
-  status.textContent='Владение BTC подтверждено. Подтверждение сохранено. Переводы отключены.';
+  status.textContent='Владение BTC подтверждено. Подтверждение сохранено. Переводы — отдельно через MetaMask.';
  }
  const summary=root.getElementById('personal-state-BTC');
  if(summary)summary.textContent='BTC Proof · владение подтверждено';
