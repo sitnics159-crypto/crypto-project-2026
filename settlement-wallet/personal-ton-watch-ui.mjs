@@ -74,7 +74,7 @@ if(typeof document!=='undefined'){
     try{
      const instance=await getUI();instance.connector.unPauseConnection();
      try{assertKeeperAccount(instance.connector.wallet,verifiedOwner);}
-     catch{paymentReport('Подключите правильный Tonkeeper кнопкой проверки TON выше, затем повторите.');return;}
+     catch{paymentReport('Подключите свой Tonkeeper кнопкой цифровой подписи выше, затем повторите.');return;}
      paymentReport('Проверяем баланс USDT и TON, контракт и адрес…');
      const tx=await prepareUsdtTransfer({sender:verifiedOwner,address:recipient,amount,memo});
      assertKeeperAccount(instance.connector.wallet,verifiedOwner);
@@ -99,7 +99,7 @@ if(typeof document!=='undefined'){
     finally{paymentBusy=false;preview.disabled=false;start.disabled=false;}
    });
   }
-  const report=message=>{status.textContent=status.dataset.proofPersisted==='true'?'Владение TON подтверждено. Подтверждение сохранено. Повторная проверка: '+message:message;};
+  const report=message=>{status.textContent=status.dataset.proofPersisted==='true'?'Цифровая подпись TON Proof подтверждена и сохранена. Повторная проверка: '+message:message;};
   const hideLinks=()=>{for(const a of [open,fallback]){a.hidden=true;a.removeAttribute('href');}};
   const finish=(a,message)=>{
    if(attempt!==a)return;
@@ -121,10 +121,10 @@ if(typeof document!=='undefined'){
     if(attempt!==a)return;
     if(result.ownershipVerified!==true||result.financialActivation!==false||typeof result.persisted!=='boolean'||result.scope!=='personal_watch_signature_only')throw Error('rejected');
     if(payment)enableOwner(proof.address);
-    finish(a,result.persisted?'Владение TON подтверждено. Подтверждение сохранено.':'Владение TON подтверждено для текущей сессии.');
-    if(result.persisted){status.dataset.proofPersisted='true';status.textContent='Владение TON подтверждено. Подтверждение сохранено.';}
+    finish(a,result.persisted?'Цифровая подпись TON Proof подтверждена и сохранена.':'Цифровая подпись TON Proof подтверждена для текущей сессии.');
+    if(result.persisted){status.dataset.proofPersisted='true';status.textContent='Цифровая подпись TON Proof подтверждена и сохранена.';}
     const state=document.getElementById('personal-state-USDT')||document.getElementById('personal-state-TON');if(state)state.textContent=result.persisted?'TON Proof · владение подтверждено':'TON Proof подтверждён для текущей сессии';
-    start.textContent='Повторить проверку TON';
+    start.textContent='Повторить цифровую подпись TON Proof';
    }catch{finish(a,'Сервер не подтвердил подпись. Фактический публичный адрес Tonkeeper: '+proof.address+'. Сопоставьте его с настроенным адресом. Перевод не подготовлен.');}
   };
   function recover(){if(attempt&&ui){try{ui.connector.unPauseConnection();void verify(ui.connector.wallet);}catch{}}}
