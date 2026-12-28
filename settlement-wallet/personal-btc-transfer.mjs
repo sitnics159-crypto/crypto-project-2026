@@ -80,11 +80,32 @@ function rpcResult(response){
 // Wallet Standard native extension may not expose its internal client.
 // The documented Sats Connect v4 API is then used, but only for a single
 // active payment account matching the persisted address and Mainnet.
+// Read existing authorization first. Wallet Standard connect() is only
+// called by an explicit click, never by polling or repeated recovery.
+export async function restoreBtcPaymentRail(wallet,owner,explicitClient=null){
+ const client=explicitClient||wallet?.client;
+ if(hasClient(client)){
+  const session=await client.getSession();
+  const accounts=session?.sessionScopes?.[BTC_SCOPE]?.accounts;
+  if(!Array.isArray(accounts)||!accounts.includes(BTC_SCOPE+':'+owner))return null;
+  return buildBtcPaymentRail(wallet,owner,client);
+ }
+ const live=wallet?.accounts;
+ if(!Array.isArray(live)||live.length!==1||live[0]?.address!==owner||
+    (live[0].chains&&!live[0].chains.includes('bitcoin:mainnet')))return null;
+ // A live authorized account is required before any Sats Connect query.
+ return buildBtcPaymentRail(wallet,owner,explicitClient);
+}
 export async function connectBtcPaymentRail(wallet,owner,explicitClient=null){
+ const existing=await restoreBtcPaymentRail(wallet,owner,explicitClient);
+ if(existing)return existing;
  const connect=wallet?.features?.['bitcoin:connect']?.connect;
  if(typeof connect!=='function')throw Error('provider');
  const {accounts}=await wallet.features['bitcoin:connect'].connect({purposes:['payment']});
  if(!Array.isArray(accounts)||!accounts.some(a=>a?.address===owner&&(!a.chains||a.chains.includes('bitcoin:mainnet'))))throw Error('account');
+ return buildBtcPaymentRail(wallet,owner,explicitClient);
+}
+async function buildBtcPaymentRail(wallet,owner,explicitClient=null){
  const client=explicitClient||wallet.client;
  if(hasClient(client)){
   await assertBtcSession(client,owner);
@@ -112,10 +133,22 @@ export async function connectBtcPaymentRail(wallet,owner,explicitClient=null){
   return result.txid;
  }};
 }
+export function isPendingBtcConnection(error){
+ return [error?.code,error?.rpcCode,error?.cause?.code,error?.data?.originalError?.code].some(c=>Number(c)===-32002);
+}
+export async function waitBtcPaymentApproval(wallet,owner,explicitClient=null,{timeoutMs=30000,intervalMs=1000}={}){
+ const deadline=Date.now()+timeoutMs;
+ do{
+  try{const restored=await restoreBtcPaymentRail(wallet,owner,explicitClient);if(restored)return restored;}
+  catch(e){if(!isPendingBtcConnection(e))throw e;}
+  if(Date.now()>=deadline)return null;
+  await new Promise(r=>setTimeout(r,Math.min(intervalMs,deadline-Date.now())));
+ }while(true);
+}
 export function btcPaymentConnectError(error,stage){
  const code=Number(error?.code??error?.cause?.code??error?.data?.originalError?.code);
  if(code===4001)return 'Запрос подключения отклонён в MetaMask.';
- if(code===-32002)return 'В MetaMask уже открыт запрос. Откройте расширение и завершите его.';
+ if(isPendingBtcConnection(error))return 'В MetaMask уже открыт запрос. Откройте расширение и завершите его.';
  if(code===4100)return 'MetaMask не разрешил доступ к Bitcoin-аккаунту.';
  const messages={account:'Выбран другой BTC-адрес или сеть. Перевод запрещён.',ambiguous:'Обнаружено несколько MetaMask Bitcoin провайдеров. Оставьте один.',provider:'MetaMask Bitcoin API не обнаружен. На ПК откройте кабинет в Chrome с MetaMask, на телефоне — внутри MetaMask Mobile.',payments_unsupported:'MetaMask найден, но эта версия не предоставляет API отправки Bitcoin. Обновите официальное приложение.',metamask_api_unavailable:'Multichain API MetaMask не ответил. Проверьте, что кошелёк разблокирован и разрешён доступ к этому сайту.',response:'MetaMask вернул неподдерживаемый ответ.',rpc:'MetaMask отклонил запрос Bitcoin API.'};
  return messages[error?.message]||'Не удалось подключиться: '+stage+'. Проверьте окно MetaMask.';
@@ -125,30 +158,40 @@ export function mountBtcPayment(root=document,loadWallet=()=>import('/account/wa
  const get=id=>root.getElementById('personal-btc-'+id);
  const owner=panel.dataset.owner,verified=panel.dataset.verified==='true';
  const copy=get('copy'),receive=get('receive'),recipient=get('recipient'),amount=get('amount'),preview=get('preview'),send=get('send'),status=get('payment-status'),connect=get('payment-connect');
- let sdk=null,rail=null,draft=null,busy=false;
+ let sdk=null,rail=null,draft=null,busy=false,pendingWallet=null,pendingClient=null;
  const discovery=typeof window!=='undefined'?discoverBtcPaymentWallet(window):null;
- const update=()=>{connect.disabled=busy||!verified;preview.disabled=busy||!rail;send.disabled=busy||!draft;recipient.disabled=busy;amount.disabled=busy;};
+ const update=()=>{connect.textContent=pendingWallet?'Проверить разрешение MetaMask':'Подключить MetaMask для переводов BTC';connect.disabled=busy||!verified;preview.disabled=busy||!rail;send.disabled=busy||!draft;recipient.disabled=busy;amount.disabled=busy;};
  const clear=()=>{draft=null;update();};
  if(verified)validateBtcAddress(owner).then(a=>{receive.value=a;copy.disabled=false;}).catch(()=>{status.textContent='Настроенный BTC-адрес недействителен.';});
  copy.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(receive.value);status.textContent='BTC-адрес скопирован. Выберите Bitcoin Mainnet на бирже.';}catch{receive.select();status.textContent='Скопируйте выделенный адрес вручную.';}});
  connect.addEventListener('click',async()=>{
   if(busy||!verified)return;busy=true;rail=null;clear();
-  let stage='поиск MetaMask Bitcoin';
+  let stage='поиск MetaMask Bitcoin',wallet=pendingWallet;
   try{
-   await sdk?.close();sdk=null;
-   status.textContent=stage+'…';
-   let wallet=await waitBtcPaymentWallet(discovery);
-   if(!wallet||!supportsBtcPayment(wallet)){
-    stage='официальный Multichain API';status.textContent=stage+'…';
-    const {openMetaMaskBitcoin}=await loadWallet();
-    sdk=await openMetaMaskBitcoin({signal:new AbortController().signal});
-    if(sdk)wallet=sdk.wallet;
+   if(!wallet){
+    await sdk?.close();sdk=null;
+    status.textContent=stage+'…';
+    wallet=await waitBtcPaymentWallet(discovery);
+    if(!wallet||!supportsBtcPayment(wallet)){
+     stage='официальный Multichain API';status.textContent=stage+'…';
+     const {openMetaMaskBitcoin}=await loadWallet();
+     sdk=await openMetaMaskBitcoin({signal:new AbortController().signal});
+     if(sdk)wallet=sdk.wallet;
+    }
+    if(!wallet)throw Error('provider');
+    stage='подключение BTC-аккаунта';status.textContent='Ожидаем окно подтверждения MetaMask…';
+    try{rail=await connectBtcPaymentRail(wallet,owner,sdk?.client);}
+    catch(e){if(!isPendingBtcConnection(e))throw e;pendingWallet=wallet;pendingClient=sdk?.client||null;}
    }
-   if(!wallet)throw Error('provider');
-   stage='подключение BTC-аккаунта';status.textContent=stage+'…';
-   rail=await connectBtcPaymentRail(wallet,owner,sdk?.client);
+   if(pendingWallet){
+    stage='ожидание ранее открытого запроса';
+    status.textContent='MetaMask сообщает о ранее открытом запросе. Проверяем разрешение без повторного запроса…';
+    rail=await waitBtcPaymentApproval(pendingWallet,owner,pendingClient);
+    if(!rail){status.textContent='Разрешение пока не получено. Если окно не видно, откройте MetaMask, закройте старый запрос, затем обновите страницу и подключитесь снова. Можно проверить разрешение без нового запроса.';return;}
+    pendingWallet=null;pendingClient=null;
+   }
    status.textContent='MetaMask подключён к сохранённому адресу Bitcoin Mainnet. Подтвердите перевод отдельно.';
-  }catch(e){rail=null;try{await sdk?.close();}catch{}sdk=null;status.textContent=btcPaymentConnectError(e,stage);}
+  }catch(e){rail=null;pendingWallet=null;pendingClient=null;try{await sdk?.close();}catch{}sdk=null;status.textContent=btcPaymentConnectError(e,stage);}
 
   finally{busy=false;update();}
  });
