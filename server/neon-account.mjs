@@ -1,3 +1,4 @@
+import { usdCardProcessingStatus } from '../settlement-wallet/usd-card-processing-status.mjs';
 import { readIndependentUsd } from '../settlement-wallet/independent-usd.mjs';
 import { createPersonalUsdApi, createPersonalUsdKeyAuthorizer } from '../settlement-wallet/personal-usd-api.mjs';
 import { createUsdProviderRegistry } from '../settlement-wallet/usd-provider-registry.mjs';
@@ -247,7 +248,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
         const independent=await readIndependentUsd({ownerId,store:personalWalletStore,ownerService:personalFiatOwnerService});
         if(independent.ownerProofStatus!=='saved')return json(403,{error:'owner_proof_required'});
         return json(200,{wallet:'CryptoS Wallet2027',currency:'USD',mode:'read_only',authentication:'personal_api_key',
-          scope:'usd:read',paymentsEnabled:false,transfersEnabled:false,total:null,providers:[],independent});
+          scope:'usd:read',paymentsEnabled:false,transfersEnabled:false,total:null,providers:[],independent,cardProcessing:usdCardProcessingStatus()});
       }
       // Public, same-origin, short-lived code exchange. No account data or registry write.
       // The original owner session still performs the actual cryptographic verification.
@@ -580,7 +581,7 @@ if (isPersonalUsdApi) {
         const independent=await readIndependentUsd({ownerId:user.id,store:personalWalletStore,ownerService:personalFiatOwnerService});
         let external;
         try { external=await personalUsdApi.read(); } catch { external={wallet:'CryptoS Wallet2027',currency:'USD',mode:'read_only',paymentsEnabled:false,transfersEnabled:false,total:null,providers:[],externalStatus:'unavailable'}; }
-        return json(200,{...external,independent});
+        return json(200,{...external,independent,cardProcessing:usdCardProcessingStatus()});
       }
       if (isPersonalWalletPreview) {
         if (!googleEnabled || !financeOwnerEmail || user.banned === true || typeof user.email !== 'string' || user.email.toLowerCase() !== financeOwnerEmail) return json(403,{error:'access_denied'});
