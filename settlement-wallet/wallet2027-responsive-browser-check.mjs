@@ -3,13 +3,15 @@ import {renderPersonalWalletPage} from './page.mjs';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import assert from 'node:assert/strict';
+import {usdCardProcessingStatus} from './usd-card-processing-status.mjs';
 const address='bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
 const opts={hideTon:true,standaloneEthAddress:'0x'+'1'.repeat(40),standaloneBtcAddress:address,ethPersisted:true,btcPersisted:true,btcProofEnabled:true};
 // Local fixture only: no production sessions, keys, wallet extension access, or transfers.
 const server=createServer(async(req,res)=>{
  const path=req.url;
  if(path==='/full'||path==='/direct'){res.setHeader('content-type','text/html; charset=utf-8');res.end(renderPersonalWalletPage(null,path==='/full',path==='/full'?'a'.repeat(32):'',[],path==='/full'?{verified:true,persisted:true}:null,opts));return;}
- const files={'/account/wallet/personal/personal-proof-ui.mjs':'settlement-wallet/personal-proof-ui.mjs','/account/wallet/personal/personal-ton-watch-ui.mjs':'settlement-wallet/personal-ton-watch-ui.mjs','/account/wallet/personal/keeper-btc-discovery.mjs':'wallet/keeper-btc-discovery.mjs'};
+ if(path==='/api/account/wallet/personal-usd'){assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({currency:'USD',cardProcessing:usdCardProcessingStatus()}));return;}
+ const files={'/account/wallet/personal/personal-usd-card-ui.mjs':'settlement-wallet/personal-usd-card-ui.mjs','/account/wallet/personal/personal-proof-ui.mjs':'settlement-wallet/personal-proof-ui.mjs','/account/wallet/personal/personal-ton-watch-ui.mjs':'settlement-wallet/personal-ton-watch-ui.mjs','/account/wallet/personal/keeper-btc-discovery.mjs':'wallet/keeper-btc-discovery.mjs'};
  if(files[path]){res.setHeader('content-type','text/javascript');res.end(await readFile(files[path]));return;}
  if(path==='/account/wallet/walletconnect-bundle.mjs'){res.setHeader('content-type','text/javascript');res.end('export async function startBitcoinPreflight(){throw Error("walletconnect_unavailable")}');return;}
  res.statusCode=401;res.end('{}');
@@ -41,6 +43,11 @@ for(const mobile of [false,true]){
   await page.locator('#personal-ton-watch-start').click();
   await page.waitForFunction(()=>!document.querySelector('#personal-ton-watch-start').disabled);
   assert.match(await page.locator('#personal-ton-watch-status').textContent(),/сохранено/);
+ }
+ for(const [id,expected] of [['usd-bank-details-check','не предоставлены'],['usd-card-deposit-check','Средства не списаны'],['usd-card-payout-check','Перевод не создан']]) {
+  await page.locator('#'+id).click();
+  await page.waitForFunction(expected=>document.getElementById('usd-card-finance-status').textContent.includes(expected),expected);
+  assert.equal(await page.locator('#'+id).isEnabled(),true);
  }
  assert.deepEqual(errors,[]);console.log((mobile?'Android 390x844':'Desktop 1366x768')+' '+path+' PASS');
  }
