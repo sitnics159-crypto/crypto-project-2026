@@ -1,0 +1,37 @@
+name: USD signed receipt PostgreSQL integration
+on:
+  pull_request:
+    paths:
+      - 'settlement-wallet/usd-receipt-*.mjs'
+      - 'settlement-wallet/usd-receipt-evidence-v1.sql'
+      - '.github/workflows/usd-receipt-postgres.yml'
+permissions:
+  contents: read
+jobs:
+  receipt-db:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: usd_receipt_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d usd_receipt_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      USD_RECEIPT_DISPOSABLE_CI: 'yes'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - name: Run signed-receipt unit and real PostgreSQL integration tests
+        run: node --test settlement-wallet/usd-receipt-reconciliation.test.mjs settlement-wallet/usd-receipt-postgres.integration.mjs
