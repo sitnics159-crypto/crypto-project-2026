@@ -1,4 +1,4 @@
-const providers = Object.freeze(['paypal', 'google_wallet']);
+const providers = Object.freeze(['paypal', 'google_wallet', 'visa', 'mastercard']);
 
 export function createUsdProviderRegistry() {
   return Object.freeze({
