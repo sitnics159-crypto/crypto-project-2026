@@ -1,6 +1,7 @@
+import {createUsdReceiptReconciliation} from './usd-receipt-reconciliation.mjs';
 // Server-only adapter. Bind ownerId from authenticated account, never request input.
 // withTransaction must supply a PostgreSQL client with query(text, values).
-export function createPersonalWalletStore({withTransaction}) {
+export function createPersonalWalletStore({withTransaction,receiptEvidenceReadEnabled=false}) {
   if (typeof withTransaction !== 'function') throw new TypeError('transaction required');
   function owner(id) {
     if (typeof id !== 'string' || !id.trim() || id.length > 256) throw new TypeError('invalid owner');
@@ -10,7 +11,9 @@ export function createPersonalWalletStore({withTransaction}) {
     if (typeof value !== 'string' || !value.trim() || value.length > 256) throw new TypeError('invalid address');
     return value;
   }
+  const evidence = receiptEvidenceReadEnabled===true ? createUsdReceiptReconciliation({withTransaction}) : null;
   return Object.freeze({
+    ...(evidence ? {readUsdReceiptEvidence:ownerId=>evidence.readEvidenceSummary(ownerId)} : {}),
     async readUsdSnapshots(ownerId) {
       const id=owner(ownerId);
       const result=await withTransaction(db=>db.query("SELECT DISTINCT ON (provider,currency) provider,currency,amount,observed_at FROM personal_wallet.fiat_snapshots WHERE owner_id=$1 AND currency='USD' AND provider='paypal' ORDER BY provider,currency,observed_at DESC",[id]));
