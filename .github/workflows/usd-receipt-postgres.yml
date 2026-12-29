@@ -1,5 +1,6 @@
 name: USD signed receipt PostgreSQL integration
 on:
+  workflow_dispatch:
   pull_request:
     paths:
       - 'settlement-wallet/usd-receipt-*.mjs'
