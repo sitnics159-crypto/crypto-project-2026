@@ -173,3 +173,61 @@ export function bindUsdCardControls(doc, check = checkUsdCardAction, {
 }
 
 if (typeof document !== 'undefined') bindUsdCardControls(document);
+
+export function bindIndependentUsdQr(doc) {
+    const button = doc.getElementById('independent-usd-qr');
+    const canvas = doc.getElementById('independent-usd-qr-canvas');
+    const status = doc.getElementById('independent-usd-qr-status');
+
+    if (!button || !canvas || !status) return;
+
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+        canvas.hidden = true;
+        status.textContent = 'Создаём собственный USD-запрос...';
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 15000);
+
+        try {
+            const response = await fetch(
+                '/api/account/wallet/personal-usd/qr-request',
+                {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    redirect: 'error',
+                    signal: controller.signal,
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        requestId: crypto.randomUUID()
+                    })
+                }
+            );
+
+            if (!response.ok) throw Error('USD request rejected');
+
+            const request = await response.json();
+            const qr = await import('/account/wallet/usd-qr.mjs');
+
+            await qr.renderUsdRequestQr(canvas, request);
+
+            canvas.hidden = false;
+            status.textContent =
+                'USD-запрос на 10.00 USD создан. Это не платёж. Средства не зачислены.';
+
+        } catch {
+            canvas.hidden = true;
+            status.textContent = 'USD-запрос недоступен. Проверьте авторизацию владельца.';
+        } finally {
+            clearTimeout(timer);
+            button.disabled = false;
+        }
+    });
+}
+
+if (typeof document !== 'undefined') {
+    bindIndependentUsdQr(document);
+}

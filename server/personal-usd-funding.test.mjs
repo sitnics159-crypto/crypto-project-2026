@@ -55,3 +55,40 @@ test('authorized checkout requires saved owner proof and never credits funds',as
   assert.equal(data.currency,'USD');
   assert.equal(calls,1);
 });
+
+test('Independent USD QR request requires owner proof', async () => {
+    const url = origin + '/api/account/wallet/personal-usd/qr-request';
+
+    const send = handler => handler(new Request(url, {
+        method: 'POST',
+        headers: {
+            origin,
+            'content-type': 'application/json'
+        },
+        body: JSON.stringify({requestId})
+    }));
+
+    const denied = await send(fixture({
+        personalFiatOwnerService: {
+            restore: async () => false
+        }
+    }));
+
+    assert.equal(denied.status, 403);
+
+    const accepted = await send(fixture({
+        personalFiatOwnerService: {
+            restore: async () => true
+        }
+    }));
+
+    assert.equal(accepted.status, 200);
+
+    const result = await accepted.json();
+
+    assert.equal(result.currency, 'USD');
+    assert.equal(result.amountMinor, 1000);
+    assert.equal(result.paymentConfirmed, false);
+    assert.equal(result.fundsCredited, false);
+    assert.equal(result.status, 'awaiting_settlement_channel');
+});
