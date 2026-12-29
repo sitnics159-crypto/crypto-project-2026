@@ -18,6 +18,7 @@ paths.add('/api/account/wallet/fiat-link/challenge');
 paths.add('/api/account/wallet/fiat-link/verify');
 paths.add('/api/account/wallet/personal-usd');
 paths.add('/api/account/wallet/personal-usd/funding-session');
+paths.add('/api/account/wallet/personal-usd/qr-request');
 paths.add('/account/wallet/usd-qr.mjs');
 paths.add('/account/wallet/personal/personal-usd-card-ui.mjs');
 paths.add('/api/account/wallet/personal-eth-operations');

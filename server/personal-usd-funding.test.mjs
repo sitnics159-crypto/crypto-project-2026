@@ -92,3 +92,15 @@ test('Independent USD QR request requires owner proof', async () => {
     assert.equal(result.fundsCredited, false);
     assert.equal(result.status, 'awaiting_settlement_channel');
 });
+
+import { personalAccountPath } from './personal-wallet-account.mjs';
+
+test('Independent USD QR route is explicitly allowed', () => {
+    assert.equal(personalAccountPath(
+        '/api/account/wallet/personal-usd/qr-request'
+    ), true);
+
+    assert.equal(personalAccountPath(
+        '/api/account/wallet/personal-usd/unknown'
+    ), false);
+});
