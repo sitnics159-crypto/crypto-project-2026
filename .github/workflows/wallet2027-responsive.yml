@@ -22,6 +22,8 @@ jobs:
       - name: Check isolated Kraken USD reader (offline)
         run: node --test settlement-wallet/kraken-usd-readonly.test.mjs settlement-wallet/personal-usd-api.test.mjs settlement-wallet/independent-usd.test.mjs settlement-wallet/usd-receipt-verifier.test.mjs settlement-wallet/usd-card-processing-status.test.mjs
       - run: npm ci
+      - name: Check USD hosted QR gate and PNG encoding (offline)
+        run: node --test settlement-wallet/usd-funding-qr.test.mjs settlement-wallet/usd-funding-qr-render.test.mjs
       - name: Check owner-only USD route
         run: node --test server/neon-account.test.mjs
       - run: npx playwright install --with-deps chromium
