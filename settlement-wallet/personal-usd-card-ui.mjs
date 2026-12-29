@@ -15,15 +15,25 @@ const actions = {
 };
 
 // The checks are intentionally read-only; no card information is collected.
-export async function checkUsdCardAction(actionId, fetchImpl = fetch) {
+export async function checkUsdCardAction(actionId, fetchImpl = fetch, timeoutMs = 15000) {
   const action = Object.hasOwn(actions, actionId) ? actions[actionId] : null;
   if (!action) throw new Error('Unknown USD action');
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => {
+      resolve('USD API не ответил вовремя. Повторите проверку. Денежная операция не выполнялась.');
+      controller.abort();
+    }, timeoutMs);
+  });
+  const request = (async () => {
   try {
     const response = await fetchImpl(endpoint, {
       method: 'GET', credentials: 'same-origin', cache: 'no-store',
+      signal: controller.signal, redirect: 'manual',
       headers: { Accept: 'application/json' }
     });
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401 || response.status === 403 || response.type === 'opaqueredirect' || response.status === 302 || response.status === 303) {
       return 'Доступ к USD API не подтверждён. Войдите в личный аккаунт.';
     }
     if (!response.ok) return 'Не удалось проверить статус USD. Денежная операция не выполнялась.';
@@ -39,12 +49,18 @@ export async function checkUsdCardAction(actionId, fetchImpl = fetch) {
   } catch {
     return 'Не удалось связаться с USD API. Денежная операция не выполнялась.';
   }
+  })();
+  try {
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-if (typeof document !== 'undefined') {
-  const status = document.getElementById('usd-card-finance-status');
+export function bindUsdCardControls(doc, check = checkUsdCardAction) {
+  const status = doc.getElementById('usd-card-finance-status');
   if (status) {
-    const buttons = Object.keys(actions).map(id => document.getElementById(id)).filter(Boolean);
+    const buttons = Object.keys(actions).map(id => doc.getElementById(id)).filter(Boolean);
     let busy = false;
     for (const button of buttons) button.addEventListener('click', async () => {
       if (busy) return;
@@ -52,7 +68,9 @@ if (typeof document !== 'undefined') {
       for (const item of buttons) item.disabled = true;
       status.textContent = 'Проверяем доступность через USD API…';
       try {
-        status.textContent = await checkUsdCardAction(button.id);
+        status.textContent = await check(button.id);
+      } catch {
+        status.textContent = 'Не удалось проверить статус USD. Денежная операция не выполнялась.';
       } finally {
         busy = false;
         for (const item of buttons) item.disabled = false;
@@ -60,3 +78,5 @@ if (typeof document !== 'undefined') {
     });
   }
 }
+
+if (typeof document !== 'undefined') bindUsdCardControls(document);

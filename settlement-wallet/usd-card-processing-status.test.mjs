@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { usdCardProcessingStatus } from './usd-card-processing-status.mjs';
-import { checkUsdCardAction } from './personal-usd-card-ui.mjs';
+import { checkUsdCardAction, bindUsdCardControls } from './personal-usd-card-ui.mjs';
 
 test('card status is explicitly unavailable and contains no invented bank details', () => {
   const result = usdCardProcessingStatus();
@@ -33,4 +33,36 @@ test('expired login and bad response never indicate payment success', async () =
   assert.match(await checkUsdCardAction('usd-card-payout-check', async () => Response.json({ currency: 'USD', cardProcessing: {paymentExecutionEnabled:true} })), /не подтверждена/);
   assert.match(await checkUsdCardAction('usd-card-payout-check', async () => { throw Error('offline'); }), /Не удалось связаться/);
   await assert.rejects(checkUsdCardAction('__proto__', async () => { throw Error('unexpected'); }), /Unknown USD action/);
+});
+
+test('hanging API stops waiting and aborts the request', async () => {
+  let signal;
+  const result = await checkUsdCardAction('usd-card-deposit-check', async (_url, options) => {
+    signal = options.signal;
+    return new Promise(() => {});
+  }, 10);
+  assert.match(result, /не ответил вовремя/);
+  assert.equal(signal.aborted, true);
+});
+test('hanging JSON body also stops waiting', async () => {
+  const result = await checkUsdCardAction('usd-bank-details-check', async () => ({
+    ok: true, json: () => new Promise(() => {})
+  }), 10);
+  assert.match(result, /не ответил вовремя/);
+});
+test('three actual click handlers restore controls after an unavailable API', async () => {
+  const ids = ['usd-bank-details-check', 'usd-card-deposit-check', 'usd-card-payout-check'];
+  const status = { textContent: '' };
+  const buttons = ids.map(id => ({ id, disabled: false, addEventListener(event, cb) {
+    assert.equal(event, 'click'); this.click = cb;
+  }}));
+  const doc = { getElementById: id => id === 'usd-card-finance-status' ? status : buttons.find(b => b.id === id) };
+  bindUsdCardControls(doc, id => checkUsdCardAction(id, async () => new Promise(() => {}), 10));
+  for (const button of buttons) {
+    const pending = button.click();
+    assert.ok(buttons.every(b => b.disabled));
+    await pending;
+    assert.match(status.textContent, /не ответил вовремя/);
+    assert.ok(buttons.every(b => !b.disabled));
+  }
 });
