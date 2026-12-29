@@ -101,7 +101,7 @@ let personalFiatLinkService = null;
       finally { client.release(); }
     };
 
-    personalWalletStore = createPersonalWalletStore({withTransaction});
+    personalWalletStore = createPersonalWalletStore({withTransaction,receiptEvidenceReadEnabled:env.PERSONAL_USD_RECEIPT_EVIDENCE_READ_ENABLED==='true'});
       personalEthOperations = createPersonalEthOperations({withTransaction});
 
     if (env.PERSONAL_FIAT_OWNER_PROOF_ENABLED === 'true') {
