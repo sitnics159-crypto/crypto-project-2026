@@ -13,6 +13,19 @@ const register = document.getElementById('fiat-owner-enroll');
 const verify = document.getElementById('fiat-owner-verify');
 const status = document.getElementById('fiat-owner-status');
 
+async function requireProofResponse(response) {
+    if (response.ok) return response.json();
+    const body = await response.json().catch(() => ({}));
+    const messages = {
+        sign_in_required: 'Войдите в аккаунт заново.',
+        access_denied: 'Доступ разрешён только владельцу кошелька.',
+        origin_denied: 'Откройте кошелёк непосредственно в браузере.',
+        signature_rejected: 'Подпись отклонена. Используйте браузер с первоначально зарегистрированным ключом и повторите попытку.',
+        fiat_owner_proof_unavailable: 'Сервис подтверждения временно недоступен.'
+    };
+    throw new Error(messages[body.error] || ('HTTP ' + response.status));
+}
+
 async function post(route, payload) {
     const response = await fetch(base + route, {
         method: 'POST',
@@ -22,11 +35,7 @@ async function post(route, payload) {
         body: JSON.stringify(payload)
     });
 
-    if (!response.ok) {
-        throw new Error('HTTP ' + response.status);
-    }
-
-    return response.json();
+    return requireProofResponse(response);
 }
 
 async function confirm(mode) {
@@ -43,7 +52,7 @@ async function confirm(mode) {
             : await loadOwnerKeys(issued.ownerId);
 
         if (!keys) {
-            throw new Error('Registered browser key missing');
+            throw new Error('Ключ отсутствует в этом браузере. Откройте браузер, где ключ был зарегистрирован.');
         }
 
         const signature = await signFiatChallenge(
@@ -97,8 +106,7 @@ async function linkPost(route, payload) {
         headers: {'Content-Type':'application/json'},
         body: JSON.stringify(payload)
     });
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    return response.json();
+    return requireProofResponse(response);
 }
 
 if (consentButton && consentStatus) {
@@ -130,8 +138,8 @@ if (consentButton && consentStatus) {
                 result.persisted === true
                     ? 'Согласие подписано и сохранено в Neon. Финансовый аккаунт USD не подтверждён.'
                     : 'Согласие подписано. Постоянное хранение отключено. Финансовый аккаунт USD не подтверждён.';
-        } catch {
-            consentStatus.textContent = 'Согласие не подтверждено.';
+        } catch (error) {
+            consentStatus.textContent = 'Согласие не подтверждено: ' + error.message;
         } finally {
             consentButton.disabled = false;
         }
