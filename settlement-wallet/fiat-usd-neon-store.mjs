@@ -54,7 +54,7 @@ export function createFiatOwnerService({ withTransaction }) {
                 let key = saved.rows[0]?.public_key;
 
                 if (mode === 'enroll') {
-                    if (key || publicKey?.d !== undefined ||
+                    if (publicKey?.d !== undefined ||
                         publicKey?.kty !== 'EC' ||
                         publicKey?.crv !== 'P-256' ||
                         !/^[A-Za-z0-9_-]{43}$/.test(publicKey?.x) ||
@@ -62,7 +62,11 @@ export function createFiatOwnerService({ withTransaction }) {
                         return null;
                     }
 
-                    key = {
+                    // A repeated enrollment can only confirm the exact saved key.
+                    // Never replace a registered key with a new browser key.
+                    if (key && (key.kty !== 'EC' || key.crv !== 'P-256' ||
+                        key.x !== publicKey.x || key.y !== publicKey.y)) return null;
+                    if (!key) key = {
                         kty: 'EC', crv: 'P-256',
                         x: publicKey.x, y: publicKey.y
                     };
@@ -74,7 +78,7 @@ export function createFiatOwnerService({ withTransaction }) {
 
                 if (record.expiresAt <= Date.now()) return null;
 
-                if (mode === 'enroll') {
+                if (mode === 'enroll' && !saved.rows.length) {
                     await db.query(
                         `INSERT INTO personal_wallet.fiat_usd_owner_keys
                          (owner_id, public_key)
