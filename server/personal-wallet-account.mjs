@@ -17,6 +17,8 @@ paths.add('/api/account/wallet/fiat-owner/verify');
 paths.add('/api/account/wallet/fiat-link/challenge');
 paths.add('/api/account/wallet/fiat-link/verify');
 paths.add('/api/account/wallet/personal-usd');
+paths.add('/api/account/wallet/personal-usd/funding-session');
+paths.add('/account/wallet/usd-qr.mjs');
 paths.add('/account/wallet/personal/personal-usd-card-ui.mjs');
 paths.add('/api/account/wallet/personal-eth-operations');
 
@@ -160,6 +162,10 @@ let personalFiatLinkService = null;
     }
   }
 
+  // QR is an exact, built public asset; it receives only a verified checkout URL.
+  try {
+    assets.set('/account/wallet/usd-qr.mjs',{body:await readFile(new URL('../dist/usd-qr.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
+  } catch { console.warn('USD QR bundle unavailable'); }
   assets.set('/account/wallet/personal/personal-usd-card-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-usd-card-ui.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   const personalTonWatchProof = createPersonalTonWatchProof({address:env.PERSONAL_WALLET_WATCH_TON?.trim(),resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true,env})});
   assets.set('/account/wallet/personal/personal-btc-transfer.mjs',{body:await readFile(new URL('../settlement-wallet/personal-btc-transfer.mjs',import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});

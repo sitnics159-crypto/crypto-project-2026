@@ -57,26 +57,119 @@ export async function checkUsdCardAction(actionId, fetchImpl = fetch, timeoutMs 
   }
 }
 
-export function bindUsdCardControls(doc, check = checkUsdCardAction) {
-  const status = doc.getElementById('usd-card-finance-status');
-  if (status) {
-    const buttons = Object.keys(actions).map(id => doc.getElementById(id)).filter(Boolean);
-    let busy = false;
-    for (const button of buttons) button.addEventListener('click', async () => {
-      if (busy) return;
-      busy = true;
-      for (const item of buttons) item.disabled = true;
-      status.textContent = 'Проверяем доступность через USD API…';
-      try {
-        status.textContent = await check(button.id);
-      } catch {
-        status.textContent = 'Не удалось проверить статус USD. Денежная операция не выполнялась.';
-      } finally {
-        busy = false;
-        for (const item of buttons) item.disabled = false;
+const fundingEndpoint = endpoint + '/funding-session';
+const fundingIds = ['usd-qr-deposit', 'usd-card-deposit'];
+const fundingUnavailable = 'Пополнение USD ещё не авторизовано финансовым провайдером. Реквизиты карты не запрашивались, средства не списаны.';
+export async function requestUsdFunding(requestId, fetchImpl = fetch, timeoutMs = 15000) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve({ message: 'Не удалось получить статус страницы пополнения. Повторная проверка использует тот же запрос.' });
+    }, timeoutMs);
+  });
+  const request = (async () => {
+    try {
+      const response = await fetchImpl(fundingEndpoint, {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        signal: controller.signal, redirect: 'manual',
+        headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ requestId })
+      });
+      if ([401, 403, 302, 303].includes(response.status) || response.type === 'opaqueredirect') {
+        const result = response.status === 403 ? await response.json().catch(() => null) : null;
+        return { message: result?.error === 'owner_proof_required'
+          ? 'Сначала подтвердите подпись владельца USD.'
+          : 'Доступ к пополнению не подтверждён. Войдите в личный аккаунт.' };
       }
-    });
-  }
+      const data = await response.json();
+      if (!response.ok) return { message: data?.error === 'provider_not_authorized'
+        ? fundingUnavailable : 'Защищённая страница пополнения временно недоступна. Поступление USD не подтверждено.' };
+      const expiresAt = Date.parse(data?.expiresAt);
+      const url = new URL(data?.checkoutUrl);
+      if (data?.status !== 'awaiting_customer' || data.currency !== 'USD' ||
+          data.amountMinor !== 1000 || data.paymentConfirmed !== false || data.fundsCredited !== false ||
+          !Number.isFinite(expiresAt) || expiresAt <= Date.now() ||
+          url.protocol !== 'https:' || url.username || url.password || url.hash) throw Error('Invalid checkout');
+      return { checkoutUrl: url.href, expiresAt };
+    } catch {
+      return { message: 'Не удалось получить защищённую страницу пополнения. Поступление USD не подтверждено.' };
+    }
+  })();
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
+export function bindUsdCardControls(doc, check = checkUsdCardAction, {
+  requestFunding = requestUsdFunding,
+  makeRequestId = () => globalThis.crypto.randomUUID(),
+  drawQr = async (canvas, url) => (await import('/account/wallet/usd-qr.mjs')).renderUsdQr(canvas, url),
+  openCheckout = url => globalThis.location.assign(url)
+} = {}) {
+  const status = doc.getElementById('usd-card-finance-status');
+  if (!status) return;
+  const buttons = [...Object.keys(actions), ...fundingIds].map(id => doc.getElementById(id)).filter(Boolean);
+  const canvas = doc.getElementById('usd-qr-canvas');
+  const link = doc.getElementById('usd-funding-checkout-link');
+  let busy = false, requestId, checkout;
+  const clearCheckout = () => {
+    checkout = null;
+    if (canvas) canvas.hidden = true;
+    if (link) { link.hidden = true; link.removeAttribute('href'); }
+  };
+  // Prevent stale session links from being reused.
+  if (link) link.addEventListener('click', event => {
+    if (!checkout || checkout.expiresAt <= Date.now()) {
+      event.preventDefault();
+      clearCheckout();
+      requestId = undefined;
+      status.textContent = 'Срок действия страницы пополнения истёк. Запросите новую.';
+    }
+  });
+  for (const button of buttons) button.addEventListener('click', async () => {
+    if (busy) return;
+    busy = true;
+    for (const item of buttons) item.disabled = true;
+    const isFunding = fundingIds.includes(button.id);
+    status.textContent = isFunding ? 'Запрашиваем защищённую страницу пополнения USD…' : 'Проверяем доступность через USD API…';
+    try {
+      if (!isFunding) {
+        status.textContent = await check(button.id);
+        return;
+      }
+      if (checkout && checkout.expiresAt <= Date.now()) {
+        clearCheckout();
+        requestId = undefined;
+      }
+      if (!checkout) {
+        requestId ??= makeRequestId();
+        const result = await requestFunding(requestId);
+        if (!result?.checkoutUrl) {
+          clearCheckout();
+          status.textContent = result?.message || fundingUnavailable;
+          return;
+        }
+        checkout = result;
+      }
+      if (link) { link.href = checkout.checkoutUrl; link.hidden = false; }
+      status.textContent = 'Страница для пополнения 10.00 USD готова. Оплата и зачисление ещё не подтверждены.';
+      if (button.id === 'usd-qr-deposit') {
+        if (canvas) {
+          try { await drawQr(canvas, checkout.checkoutUrl); canvas.hidden = false; }
+          catch { canvas.hidden = true; status.textContent = 'QR не отображается. Откройте защищённую ссылку для пополнения USD.'; }
+        }
+      } else {
+        if (canvas) canvas.hidden = true;
+        openCheckout(checkout.checkoutUrl);
+      }
+    } catch {
+      status.textContent = 'Не удалось выполнить запрос USD. Поступление средств не подтверждено.';
+    } finally {
+      busy = false;
+      for (const item of buttons) item.disabled = false;
+    }
+  });
 }
 
 if (typeof document !== 'undefined') bindUsdCardControls(document);

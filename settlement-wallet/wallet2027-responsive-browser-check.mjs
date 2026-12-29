@@ -11,6 +11,16 @@ const server=createServer(async(req,res)=>{
  const path=req.url;
  if(path==='/full'||path==='/direct'){res.setHeader('content-type','text/html; charset=utf-8');res.end(renderPersonalWalletPage(null,path==='/full',path==='/full'?'a'.repeat(32):'',[],path==='/full'?{verified:true,persisted:true}:null,opts));return;}
  if(path==='/api/account/wallet/personal-usd'){assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify({currency:'USD',cardProcessing:usdCardProcessingStatus()}));return;}
+ if(path==='/api/account/wallet/personal-usd/funding-session'){
+  assert.equal(req.method,'POST');
+  let body='';for await(const chunk of req)body+=chunk;
+  const input=JSON.parse(body);
+  assert.deepEqual(Object.keys(input),['requestId']);
+  assert.match(input.requestId,/^[0-9a-f-]{36}$/i);
+  res.statusCode=503;
+  res.setHeader('content-type','application/json');
+  res.end(JSON.stringify({error:'provider_not_authorized'}));return;
+ }
  const files={'/account/wallet/personal/personal-usd-card-ui.mjs':'settlement-wallet/personal-usd-card-ui.mjs','/account/wallet/personal/personal-proof-ui.mjs':'settlement-wallet/personal-proof-ui.mjs','/account/wallet/personal/personal-ton-watch-ui.mjs':'settlement-wallet/personal-ton-watch-ui.mjs','/account/wallet/personal/keeper-btc-discovery.mjs':'wallet/keeper-btc-discovery.mjs'};
  if(files[path]){res.setHeader('content-type','text/javascript');res.end(await readFile(files[path]));return;}
  if(path==='/account/wallet/walletconnect-bundle.mjs'){res.setHeader('content-type','text/javascript');res.end('export async function startBitcoinPreflight(){throw Error("walletconnect_unavailable")}');return;}
@@ -48,6 +58,13 @@ for(const mobile of [false,true]){
   await page.locator('#'+id).click();
   await page.waitForFunction(expected=>document.getElementById('usd-card-finance-status').textContent.includes(expected),expected);
   assert.equal(await page.locator('#'+id).isEnabled(),true);
+ }
+ for(const id of ['usd-qr-deposit','usd-card-deposit']){
+  await page.locator('#'+id).click();
+  await page.waitForFunction(()=>document.getElementById('usd-card-finance-status').textContent.includes('не авторизовано'));
+  assert.equal(await page.locator('#'+id).isEnabled(),true);
+  assert.equal(await page.locator('#usd-qr-canvas').isVisible(),false);
+  assert.equal(await page.locator('#usd-funding-checkout-link').isVisible(),false);
  }
  assert.deepEqual(errors,[]);console.log((mobile?'Android 390x844':'Desktop 1366x768')+' '+path+' PASS');
  }
