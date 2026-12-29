@@ -891,6 +891,8 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   try {
     const tonQr = await readFile(new URL('../dist/ton-qr.mjs', import.meta.url));
     assets.set('/account/wallet/ton-qr.mjs',{body:tonQr,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
+    const usdQr = await readFile(new URL('../dist/usd-qr.mjs', import.meta.url));
+    assets.set('/account/wallet/usd-qr.mjs',{body:usdQr,headers:{...privateHeaders,'content-type':'text/javascript; charset=utf-8'}});
   } catch { console.warn('TON QR bundle unavailable'); }
   const walletVersion = 'ton-v4';
   for (const [key, asset] of [...assets]) {
