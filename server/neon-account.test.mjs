@@ -780,6 +780,7 @@ test('personal USD endpoint is owner-only, read-only, standalone and uncached',a
   const res=await handler(new Request(route));
   assert.equal(res.status,200); assert.equal(res.headers.get('cache-control'),'no-store');
   const result=await res.json();
+  assert.equal(result.cardProcessing.providerAuthorized,false);assert.equal(result.cardProcessing.paymentExecutionEnabled,false);assert.equal(result.cardProcessing.bankDetails.status,'not_provided');
   assert.equal(result.total,null);assert.equal(result.independent.ownerProofStatus,'saved');assert.equal(result.independent.verifiedBalance,null);assert.equal(result.independent.providerDependency,'optional');
   const tracked=await handler(new Request(route+'?utm_source=chatgpt.com'));
   assert.equal(tracked.status,200);assert.equal(tracked.headers.get('cache-control'),'no-store');
