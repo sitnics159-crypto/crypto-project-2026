@@ -13,11 +13,11 @@ test('unapproved PayPal connection never invents a balance', () => {
   assert.equal(view.readOnly, true);
   assert.equal(view.transfersEnabled, false);
 });
-test('personal page shows pending USD and preserves saved TON proof', () => {
+test('standalone page shows independent pending USD and preserves saved TON proof', () => {
   const html = renderPersonalWalletPage(null, false, '', [], {verified:true,persisted:true}, {hideTon:true});
-  assert.match(html, /PayPal Personal/);
-  assert.match(html, /Ожидает разрешения API/);
-  assert.match(html, /Последняя синхронизация с провайдером: —/);
+  assert.doesNotMatch(html, /PayPal Personal|Kraken|Volet|Paynet/i);
+  assert.match(html, /Собственный USD · CryptoS Wallet2027/);
+  assert.match(html, /Подтверждённый денежный баланс: неизвестен/);
   assert.match(html, /id="personal-amount-USD">—/);
   assert.match(html, /Владение TON подтверждено. Подтверждение сохранено/);
 });
