@@ -1,3 +1,4 @@
+import { createUsdQrRequest } from '../settlement-wallet/independent-usd-qr.mjs';
 import { isFundingRequestId } from '../settlement-wallet/personal-usd-funding.mjs';
 import { usdCardProcessingStatus } from '../settlement-wallet/usd-card-processing-status.mjs';
 import { readIndependentUsd } from '../settlement-wallet/independent-usd.mjs';
@@ -162,7 +163,8 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
     const isPersonalWalletPage = pathname === '/account/wallet/personal/';
     const isPersonalWalletPreview = isPersonalWalletPage || pathname === '/api/account/wallet/personal-preview';
     const isPersonalUsdApi = pathname === '/api/account/wallet/personal-usd';
-    const isPersonalUsdFunding = pathname === '/api/account/wallet/personal-usd/funding-session';
+    const isIndependentUsdQr = pathname === '/api/account/wallet/personal-usd/qr-request';
+    const isPersonalUsdFunding = isIndependentUsdQr || pathname === '/api/account/wallet/personal-usd/funding-session';
     if (isPersonalUsdFunding && !identityOnly) return json(404,{error:'not_found'});
     if (isPersonalUsdApi && (!identityOnly || !personalUsdApi)) return json(404,{error:'not_found'});
     const isFiatIssue = pathname === '/api/account/wallet/fiat-owner/challenge';
@@ -590,7 +592,17 @@ if (isPersonalUsdFunding) {
             Object.keys(input).length !== 1 || !isFundingRequestId(input.requestId)) return json(400,{error:'invalid_request'});
         // No production adapter is installed. Do not create a transaction,
         // accept card credentials, or substitute an unverified payment link.
-        if (!personalUsdFundingCheckout) return json(503,{error:'provider_not_authorized'});
+        if (isIndependentUsdQr) {
+  try {
+    if (!personalFiatOwnerService ||
+        await personalFiatOwnerService.restore(user.id) !== true)
+      return json(403,{error:'owner_proof_required'});
+    return json(200,createUsdQrRequest());
+  } catch {
+    return json(503,{error:'request_unavailable'});
+  }
+}
+if (!personalUsdFundingCheckout) return json(503,{error:'provider_not_authorized'});
         try {
           if (!personalFiatOwnerService || await personalFiatOwnerService.restore(user.id) !== true)
             return json(403,{error:'owner_proof_required'});
