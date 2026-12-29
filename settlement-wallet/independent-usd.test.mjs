@@ -26,3 +26,29 @@ test('Neon query has bound owner ID and exact allowed fiat source, no writes',as
  const store=createPersonalWalletStore({withTransaction:async fn=>fn({query:async(sql,params)=>{assert.match(sql,/^SELECT /);assert.match(sql,/WHERE owner_id=\$1 AND currency='USD' AND provider='paypal'/);assert.deepEqual(params,['fixture']);return {rows:[row]};}})});
  assert.deepEqual(await store.readUsdSnapshots('fixture'),[row]);
 });
+
+test('receipt store is opt-in, owner-bound, read-only, and reports evidence separately',async()=>{
+ const calls=[];
+ const tx=async fn=>fn({query:async(sql,params)=>{
+   calls.push({sql,params});
+   return {rowCount:1,rows:[{record_count:'1',review_required_minor:'1000'}]};
+ }});
+ const off=createPersonalWalletStore({withTransaction:tx});
+ assert.equal(off.readUsdReceiptEvidence,undefined);
+ const store=createPersonalWalletStore({withTransaction:tx,receiptEvidenceReadEnabled:true});
+ const result=await readIndependentUsd({ownerId:'fixture',store:{readUsdReceiptEvidence:store.readUsdReceiptEvidence}});
+ assert.equal(calls.length,1);
+ assert.match(calls[0].sql,/^SELECT count\(\*\)/);
+ assert.match(calls[0].sql,/WHERE owner_id=\$1/);
+ assert.deepEqual(calls[0].params,['fixture']);
+ assert.deepEqual(result.receiptEvidence,{status:'evidence_review_only',recordCount:'1',reviewRequiredEvidenceMinor:'1000',contributesToBalance:false});
+ assert.equal(result.verifiedBalance,null);assert.equal(result.paymentsEnabled,false);assert.equal(result.transfersEnabled,false);
+});
+test('receipt evidence unavailable or malformed is never zero or verified funds',async()=>{
+ for(const readUsdReceiptEvidence of [undefined,()=>{throw Error('secret')},async()=>({status:'evidence_review_only',recordCount:'0',reviewRequiredEvidenceMinor:'1000',contributesToBalance:false})]){
+  const result=await readIndependentUsd({ownerId:'fixture',store:{readUsdReceiptEvidence}});
+  assert.equal(result.receiptEvidence.status,readUsdReceiptEvidence?'storage_unavailable':'not_configured');
+  assert.equal(result.receiptEvidence.recordCount,null);assert.equal(result.verifiedBalance,null);
+  assert.doesNotMatch(JSON.stringify(result),/secret/);
+ }
+});
