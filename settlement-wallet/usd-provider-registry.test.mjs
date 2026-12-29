@@ -6,8 +6,8 @@ test('USD providers remain disabled without authorized access', () => {
   const registry = createUsdProviderRegistry();
   const rows = registry.getStatus();
 
-  assert.equal(rows.length, 2);
-  assert.deepEqual(rows.map(x => x.provider), ['paypal','google_wallet']);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map(x => x.provider), ['paypal','google_wallet','visa','mastercard']);
 
   for (const row of rows) {
     assert.equal(row.enabled, false);
