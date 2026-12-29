@@ -66,3 +66,21 @@ test('three actual click handlers restore controls after an unavailable API', as
     assert.ok(buttons.every(b => !b.disabled));
   }
 });
+
+import { renderPersonalWalletPage } from './page.mjs';
+
+test('Wallet2027 restores visible card details without accepting card data', () => {
+  const html = renderPersonalWalletPage(null, false, '', [], null, { hideTon: true });
+  const fieldset = html.match(/<fieldset disabled aria-describedby="usd-card-entry-note"[^>]*>([\s\S]*?)<\/fieldset>/);
+  assert.ok(fieldset);
+  for (const field of ['number', 'month', 'year', 'cvv']) {
+    const input = fieldset[1].match(new RegExp('<input id="usd-card-' + field + '-preview"[^>]*>'));
+    assert.ok(input, field);
+    assert.match(input[0], /\bdisabled\b/);
+    assert.doesNotMatch(input[0], /\bname=|\bvalue=/);
+  }
+  assert.doesNotMatch(fieldset[1], /<form\b/);
+  assert.match(html, /id="usd-qr-deposit" disabled/);
+  assert.match(html, /id="usd-card-deposit-check"/);
+  assert.match(html, /id="usd-card-payout-check"/);
+});
