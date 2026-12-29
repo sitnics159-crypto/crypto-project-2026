@@ -17,6 +17,7 @@ paths.add('/api/account/wallet/fiat-owner/verify');
 paths.add('/api/account/wallet/fiat-link/challenge');
 paths.add('/api/account/wallet/fiat-link/verify');
 paths.add('/api/account/wallet/personal-usd');
+paths.add('/account/wallet/personal/personal-usd-card-ui.mjs');
 paths.add('/api/account/wallet/personal-eth-operations');
 
 const fiatScripts = [
@@ -159,6 +160,7 @@ let personalFiatLinkService = null;
     }
   }
 
+  assets.set('/account/wallet/personal/personal-usd-card-ui.mjs',{body:await readFile(new URL('../settlement-wallet/personal-usd-card-ui.mjs', import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   const personalTonWatchProof = createPersonalTonWatchProof({address:env.PERSONAL_WALLET_WATCH_TON?.trim(),resolveTrustedKey:address=>resolveTonOwnerKey(address,{allowCandidate:true,env})});
   assets.set('/account/wallet/personal/personal-btc-transfer.mjs',{body:await readFile(new URL('../settlement-wallet/personal-btc-transfer.mjs',import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
   assets.set('/account/wallet/personal/personal-usdt-transfer.mjs',{body:await readFile(new URL('../settlement-wallet/personal-usdt-transfer.mjs',import.meta.url)),headers:{...headers,'content-type':'text/javascript; charset=utf-8'}});
