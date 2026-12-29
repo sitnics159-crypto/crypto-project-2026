@@ -821,10 +821,10 @@ test('standalone own USD key is scoped, owner-bound, read-only and not forwarded
  const ownerId='fixture-subject';
  const origin='https://account.example';
  const config={PERSONAL_USD_API_KEY_ENABLED:'true',PERSONAL_USD_API_KEY_SHA256:createHash('sha256').update(key).digest('hex'),PERSONAL_USD_API_OWNER_SUBJECT:ownerId};
- let reads=0,proof=true,proxyCalls=0;
+ let reads=0,evidenceReads=0,proof=true,proxyCalls=0;
  const handler=createNeonAccount({origin,identityOnly:true,googleEnabled:true,financeOwnerEmail:'owner@example.com',assets:new Map(),
   personalUsdKeyAuthorizer:createPersonalUsdKeyAuthorizer(config),personalUsdApi:{read:async()=>{throw Error('must not call external reader');}},
-  personalWalletStore:{readUsdSnapshots:async id=>{assert.equal(id,ownerId);reads++;return [];}},personalFiatOwnerService:{restore:async id=>{assert.equal(id,ownerId);return proof;}},
+  personalWalletStore:{readUsdSnapshots:async id=>{assert.equal(id,ownerId);reads++;return [];},readUsdReceiptEvidence:async id=>{assert.equal(id,ownerId);evidenceReads++;return {status:'evidence_review_only',recordCount:'0',reviewRequiredEvidenceMinor:'0',contributesToBalance:false};}},personalFiatOwnerService:{restore:async id=>{assert.equal(id,ownerId);return proof;}},
   proxy:async req=>{proxyCalls++;assert.equal(req.headers.has('authorization'),false);return Response.json(null);}});
  const path='/api/account/wallet/personal-usd';
  const make=(suffix='',headers={authorization},method='GET')=>new Request(origin+path+suffix,{headers,method});
@@ -832,9 +832,9 @@ test('standalone own USD key is scoped, owner-bound, read-only and not forwarded
  assert.equal((await handler(make('?utm_source=chatgpt.com'))).status,401);
  assert.equal((await handler(make('',{authorization,origin:'https://other.example'}))).status,403);
  assert.equal((await handler(make('',{authorization},'POST'))).status,405);
- assert.equal(reads,0);assert.equal(proxyCalls,0);
+ assert.equal(reads,0);assert.equal(evidenceReads,0);assert.equal(proxyCalls,0);
  let response=await handler(make());assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
- let body=await response.json();assert.equal(body.scope,'usd:read');assert.equal(body.total,null);assert.equal(body.independent.verifiedBalance,null);assert.equal(body.paymentsEnabled,false);assert.equal(body.transfersEnabled,false);assert.deepEqual(body.providers,[]);assert.ok(!JSON.stringify(body).includes(ownerId));
+ let body=await response.json();assert.equal(body.scope,'usd:read');assert.equal(body.total,null);assert.equal(body.independent.verifiedBalance,null);assert.equal(body.paymentsEnabled,false);assert.equal(body.transfersEnabled,false);assert.deepEqual(body.providers,[]);assert.equal(evidenceReads,1);assert.deepEqual(body.independent.receiptEvidence,{status:'evidence_review_only',recordCount:'0',reviewRequiredEvidenceMinor:'0',contributesToBalance:false});assert.ok(!JSON.stringify(body).includes(ownerId));
  proof=false;assert.equal((await handler(make())).status,403);proof=true;
  const server=createSepoliaHttpServer({personalOnly:true,account:{origin,handle:handler}});
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
