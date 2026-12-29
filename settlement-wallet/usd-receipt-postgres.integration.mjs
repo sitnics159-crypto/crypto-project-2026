@@ -61,5 +61,19 @@ test('Actual disposable PostgreSQL: migration, least privilege, concurrency, rep
    assert.deepEqual(q.rows[0],{upd:false,del:false,tr:false});
    await assert.rejects(app.query("UPDATE personal_wallet.usd_receipt_evidence SET amount_minor=99999"),{code:'42501'});
   });
+  await t.test('Read-only API role: minimal column privileges, real PostgreSQL summary, no writes or private digest access',async()=>{
+   await admin.query("CREATE ROLE usd_receipt_ci_reader LOGIN PASSWORD 'disposable_ci_only'; GRANT USAGE ON SCHEMA personal_wallet TO usd_receipt_ci_reader; GRANT SELECT (owner_id, amount_minor) ON personal_wallet.usd_receipt_evidence TO usd_receipt_ci_reader;");
+   const reader=new pg.Pool({...common,user:'usd_receipt_ci_reader',max:1});
+   try{
+    const readService=createUsdReceiptReconciliation({withTransaction:fn=>fn(reader)});
+    const a=await readService.readEvidenceSummary(issuer.ownerId),b=await readService.readEvidenceSummary('different_owner');
+    assert.equal(a.status,'evidence_review_only');assert.equal(a.recordCount,'2');assert.equal(a.reviewRequiredEvidenceMinor,'1123');
+    assert.equal(b.recordCount,'0');assert.equal(a.contributesToBalance,false);
+    await assert.rejects(reader.query('SELECT attestation_digest FROM personal_wallet.usd_receipt_evidence'),{code:'42501'});
+    await assert.rejects(reader.query('UPDATE personal_wallet.usd_receipt_evidence SET amount_minor=99999'),{code:'42501'});
+    await assert.rejects(reader.query('DELETE FROM personal_wallet.usd_receipt_evidence'),{code:'42501'});
+    await assert.rejects(reader.query("INSERT INTO personal_wallet.usd_receipt_evidence (owner_id,amount_minor) VALUES ('fixture',1)"),{code:'42501'});
+   }finally{await reader.end();}
+  });
  } finally {await app.end();await admin.end();}
 });
