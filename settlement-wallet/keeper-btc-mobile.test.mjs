@@ -8,7 +8,8 @@ test('Wallet2027 renders a usable Keeper launch link and preserves QR and existi
  assert.match(html,/id="personal-btc-open" hidden rel="noopener noreferrer"/);
  for(const id of ['personal-btc-mobile-start','personal-btc-qr','personal-btc-mobile-cancel','personal-btc-start','personal-ton-watch-start','personal-proof-start-ETH','personal-wc-start','personal-amount-USD'])assert.match(html,new RegExp('id="'+id+'"'));
  assert.match(html,/Trust Wallet через WalletConnect/);
- assert.match(html,/PayPal Personal/);
+ assert.match(html,/Собственный USD · CryptoS Wallet2027/);
+ assert.doesNotMatch(html,/PayPal Personal|Kraken|Volet|Paynet/i);
  assert.doesNotMatch(html,/Trust Wallet Chrome BTC/);
 });
 test('QR and Android link are separate and no Trust BTC button is bound',async()=>{
