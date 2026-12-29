@@ -18,11 +18,23 @@ export function summarizeIndependentUsd({rows=null,ownerProofStatus='not_configu
  }
  return {currency:'USD',providerDependency:'optional',ownerProofStatus:status,ownerSignaturePreviouslyVerified:status==='saved',ledgerStatus,observations,verifiedBalance:null,receiptVerification:receiptVerificationReadiness().status,receiptVerificationDetails:receiptVerificationReadiness(),paymentsEnabled:false,transfersEnabled:false,providerVerified:false};
 }
+// Explicitly review-only: do not treat recorded evidence as actual funds.
+function receiptEvidenceSummary(value,configured){
+ const status=configured?'storage_unavailable':'not_configured';
+ const unavailable={status,recordCount:null,reviewRequiredEvidenceMinor:null,contributesToBalance:false};
+ if(value?.status!=='evidence_review_only'||value.contributesToBalance!==false||
+    typeof value.recordCount!=='string'||!/^(0|[1-9][0-9]{0,19})$/.test(value.recordCount)||
+    typeof value.reviewRequiredEvidenceMinor!=='string'||!/^(0|[1-9][0-9]{0,39})$/.test(value.reviewRequiredEvidenceMinor)||
+    ((value.recordCount==='0')!==(value.reviewRequiredEvidenceMinor==='0')))return unavailable;
+ return {status:'evidence_review_only',recordCount:value.recordCount,reviewRequiredEvidenceMinor:value.reviewRequiredEvidenceMinor,contributesToBalance:false};
+}
 export async function readIndependentUsd({ownerId,store,ownerService}){
  if(typeof ownerId!=='string'||!ownerId.trim()||ownerId.length>255)throw Error('authenticated owner required');
- const [rows,ownerProofStatus]=await Promise.all([
+ const evidenceConfigured=typeof store?.readUsdReceiptEvidence==='function';
+ const [rows,ownerProofStatus,evidence]=await Promise.all([
   typeof store?.readUsdSnapshots==='function'?Promise.resolve().then(()=>store.readUsdSnapshots(ownerId)).catch(()=>null):null,
-  typeof ownerService?.restore==='function'?Promise.resolve().then(()=>ownerService.restore(ownerId)).then(x=>x===true?'saved':x===false?'awaiting':'unavailable').catch(()=>'unavailable'):'not_configured'
+  typeof ownerService?.restore==='function'?Promise.resolve().then(()=>ownerService.restore(ownerId)).then(x=>x===true?'saved':x===false?'awaiting':'unavailable').catch(()=>'unavailable'):'not_configured',
+  evidenceConfigured?Promise.resolve().then(()=>store.readUsdReceiptEvidence(ownerId)).catch(()=>null):null
  ]);
- return summarizeIndependentUsd({rows,ownerProofStatus});
+ return {...summarizeIndependentUsd({rows,ownerProofStatus}),receiptEvidence:receiptEvidenceSummary(evidence,evidenceConfigured)};
 }
