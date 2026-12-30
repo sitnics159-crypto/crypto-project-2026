@@ -113,3 +113,36 @@ test("Wallet2026 falls back to native only when official SDK is unavailable", as
   assert.equal(discoveries,1);
   assert.equal(f.calls(),0);
 });
+
+test("Wallet2026 pending retries never create another authorization request", async () => {
+  const f = sdkFixture(); f.authorize(false);
+  const connector = createWallet2026BtcConnector({
+    openSdk: async () => ({wallet:f.wallet, client:f.wallet.client}),
+    discoverNative: async () => null,
+    wait: async () => null
+  });
+  for (let i=0;i<4;i++) {
+    await assert.rejects(connector.connect(owner), {code:-32002});
+    assert.equal(connector.pending,true);
+    assert.equal(f.calls(),1);
+  }
+});
+
+test("Wallet2026 permits a new explicit connect only after provider rejection", async () => {
+  const f = sdkFixture(); f.authorize(false);
+  let polls = 0;
+  const connector = createWallet2026BtcConnector({
+    openSdk: async () => ({wallet:f.wallet}),
+    discoverNative: async () => null,
+    wait: async () => {
+      if (++polls === 2) throw Object.assign(Error("rejected"), {code:4001});
+      return null;
+    }
+  });
+  await assert.rejects(connector.connect(owner), {code:-32002});
+  await assert.rejects(connector.connect(owner), {code:4001});
+  assert.equal(connector.pending,false);
+  assert.equal(f.calls(),1);
+  await assert.rejects(connector.connect(owner), {code:-32002});
+  assert.equal(f.calls(),2);
+});

@@ -59,24 +59,22 @@ export function createWallet2026BtcConnector({openSdk, discoverNative,
     get pending() { return pending !== null; },
     async connect(owner) {
       if (pending) {
-        const rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
-        if (rail) { pending = null; return rail; }
-        // An explicit retry can recover a dismissed request. Only one
-        // attempt is made; the wallet itself rejects duplicate requests.
-        const previous = pending;
+        let rail;
         try {
-          const rail = await connect(previous.wallet, owner, previous.client);
-          pending = null; return rail;
+          rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
         } catch (error) {
-          if (!isPendingBtcConnection(error)) pending = null;
+          // Only an explicit provider rejection clears pending; a timeout does not.
+          if ([error?.code, error?.rpcCode, error?.cause?.code, error?.data?.originalError?.code].some(code => Number(code) === 4001)) pending = null;
           throw error;
         }
+        if (rail) { pending = null; return rail; }
+        throw Object.assign(Error("pending"), {code: -32002});
       }
       if (!sdk) {
         try { sdk = await openSdk(); } catch { sdk = null; }
       }
       const wallet = sdk?.wallet || await discoverNative();
-      if (!wallet || !supportsBtcPayment(wallet)) throw Error("provider");
+      if (!wallet || !(supportsBtcPayment(wallet) || (typeof sdk?.client?.getSession === "function" && typeof sdk?.client?.invokeMethod === "function"))) throw Error("provider");
       const client = sdk?.client || wallet.client || null;
       try {
         const existing = await restore(wallet, owner, client);
@@ -119,7 +117,7 @@ export function mountWallet2026BtcPayment(root = document) {
   });
   const update = () => {
     copy.disabled = !registryReady || !receive.value;
-    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : connector.pending ? "Повторить подключение MetaMask" : "Подключить MetaMask для переводов BTC";
+    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : connector.pending ? "Проверить BTC-сессию MetaMask" : "Подключить MetaMask для переводов BTC";
     recipient.disabled = amount.disabled = busy || !connected;
     prepare.disabled = busy || !connected;
     send.disabled = busy || !prepared;
