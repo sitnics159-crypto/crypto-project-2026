@@ -1,4 +1,4 @@
-import {parseBtcAmount, validateBtcAddress, discoverBtcPaymentWallet, waitBtcPaymentWallet, supportsBtcPayment, connectBtcPaymentRail, btcPaymentConnectError, isPendingBtcConnection} from "../settlement-wallet/personal-btc-transfer.mjs";
+import {parseBtcAmount, validateBtcAddress, discoverBtcPaymentWallet, waitBtcPaymentWallet, supportsBtcPayment, connectBtcPaymentRail, btcPaymentConnectError, isPendingBtcConnection, restoreBtcPaymentRail, waitBtcPaymentApproval} from "../settlement-wallet/personal-btc-transfer.mjs";
 
 // Wallet2026 only. No server signing, no automatic send, no change to Wallet2027.
 export function createWallet2026BtcPayment({readProof, connectRail}) {
@@ -49,6 +49,50 @@ export function createWallet2026BtcPayment({readProof, connectRail}) {
   };
 }
 
+// Prefer the same official transport used by BTC Proof. Pending recovery
+// first checks the existing session; only explicit retries may request access.
+export function createWallet2026BtcConnector({openSdk, discoverNative,
+  restore = restoreBtcPaymentRail, connect = connectBtcPaymentRail,
+  wait = waitBtcPaymentApproval}) {
+  let sdk = null, pending = null;
+  return {
+    get pending() { return pending !== null; },
+    async connect(owner) {
+      if (pending) {
+        const rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
+        if (rail) { pending = null; return rail; }
+        // An explicit retry can recover a dismissed request. Only one
+        // attempt is made; the wallet itself rejects duplicate requests.
+        const previous = pending;
+        try {
+          const rail = await connect(previous.wallet, owner, previous.client);
+          pending = null; return rail;
+        } catch (error) {
+          if (!isPendingBtcConnection(error)) pending = null;
+          throw error;
+        }
+      }
+      if (!sdk) {
+        try { sdk = await openSdk(); } catch { sdk = null; }
+      }
+      const wallet = sdk?.wallet || await discoverNative();
+      if (!wallet || !supportsBtcPayment(wallet)) throw Error("provider");
+      const client = sdk?.client || wallet.client || null;
+      try {
+        const existing = await restore(wallet, owner, client);
+        if (existing) return existing;
+        return await connect(wallet, owner, client);
+      } catch (error) {
+        if (!isPendingBtcConnection(error)) throw error;
+        pending = {wallet, client};
+        const rail = await wait(wallet, owner, client, {timeoutMs: 7000, intervalMs: 700});
+        if (rail) { pending = null; return rail; }
+        throw error;
+      }
+    }
+  };
+}
+
 export function mountWallet2026BtcPayment(root = document) {
   const panel = root.getElementById("btc2026-payment");
   if (!panel) return;
@@ -56,40 +100,26 @@ export function mountWallet2026BtcPayment(root = document) {
   const receive = get("receive"), copy = get("copy"), connect = get("payment-connect"),
     recipient = get("recipient"), amount = get("amount"), prepare = get("prepare"),
     send = get("send"), status = get("payment-status"), txLink = get("tx-link");
-  let busy = false, enabled = false, registryReady = false, connected = false, prepared = false, sdk = null, retryWallet = null;
+  let busy = false, enabled = false, registryReady = false, connected = false, prepared = false;
   let discovery = null; try { discovery = discoverBtcPaymentWallet(window); } catch {}
+  const connector = createWallet2026BtcConnector({
+    openSdk: async () => {
+      const {openMetaMaskBitcoin} = await import("./metamask-btc-bundle.mjs");
+      return openMetaMaskBitcoin({signal: AbortSignal.timeout(15000)});
+    },
+    discoverNative: () => waitBtcPaymentWallet(discovery)
+  });
   const payment = createWallet2026BtcPayment({
     readProof: async () => {
       const res = await fetch("/api/account/wallet/btc-proof/status", {credentials:"same-origin", cache:"no-store", signal:AbortSignal.timeout(12000)});
       if (!res.ok) throw Error("registry_unavailable");
       return res.json();
     },
-    connectRail: async owner => {
-      let wallet = retryWallet;
-      if (!wallet) {
-        try { await sdk?.close(); } catch {}
-        sdk = null;
-        wallet = await waitBtcPaymentWallet(discovery);
-      }
-      if (!retryWallet && (!wallet || !supportsBtcPayment(wallet))) {
-        const {openMetaMaskBitcoin} = await import("./metamask-btc-bundle.mjs");
-        sdk = await openMetaMaskBitcoin({signal: new AbortController().signal});
-        wallet = sdk?.wallet;
-      }
-      if (!wallet) throw Error("provider");
-      try {
-        const rail = await connectBtcPaymentRail(wallet, owner, sdk?.client);
-        retryWallet = null;
-        return rail;
-      } catch (error) {
-        retryWallet = isPendingBtcConnection(error) ? wallet : null;
-        throw error;
-      }
-    }
+    connectRail: owner => connector.connect(owner)
   });
   const update = () => {
-    copy.disabled = busy || !receive.value;
-    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : retryWallet ? "Повторить подключение MetaMask" : "Подключить MetaMask для переводов BTC";
+    copy.disabled = !registryReady || !receive.value;
+    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : connector.pending ? "Повторить подключение MetaMask" : "Подключить MetaMask для переводов BTC";
     recipient.disabled = amount.disabled = busy || !connected;
     prepare.disabled = busy || !connected;
     send.disabled = busy || !prepared;
@@ -109,18 +139,23 @@ export function mountWallet2026BtcPayment(root = document) {
     status.textContent = enabled ? "Подключите MetaMask для переводов BTC." :
       "Адрес подтверждён. Отправка BTC пока отключена. Публичный адрес не является активированным платёжным реестром.";
   }, () => { registryReady = false; enabled = connected = false; receive.value = ""; status.textContent = "Подтверждённый BTC-адрес недоступен."; });
-  copy.addEventListener("click", () => run(async () => {
-    const p = await payment.status();
-    if (p.address !== receive.value) throw Error("address_changed");
-    await navigator.clipboard.writeText(p.address);
-    status.textContent = "Адрес Bitcoin Mainnet скопирован.";
-  }, () => { status.textContent = "Копирование не выполнено. Проверьте реестр."; }));
+  copy.addEventListener("click", async () => {
+    if (!registryReady || !receive.value) return;
+    const address = receive.value;
+    try {
+      await navigator.clipboard.writeText(address);
+      status.textContent = "Адрес Bitcoin Mainnet скопирован.";
+    } catch {
+      receive.focus(); receive.select();
+      status.textContent = "Адрес выделен. Скопируйте его вручную (Ctrl+C).";
+    }
+  });
   connect.addEventListener("click", () => !registryReady ? refresh() : run(async () => {
     clear(); connected = false; txLink.hidden = true;
-    status.textContent = "Подтвердите подключение BTC в MetaMask.";
+    status.textContent = "Проверяем действующую BTC-сессию MetaMask…";
     await payment.connect(); connected = true;
     status.textContent = "Подключён подтверждённый BTC-адрес. Подготовьте перевод.";
-  }, error => { connected = false; status.textContent = btcPaymentConnectError(error, "проверка Bitcoin Mainnet"); }));
+  }, error => { connected = false; status.textContent = isPendingBtcConnection(error) ? "MetaMask сообщает о незавершённом запросе BTC. Сессия проверена, но доступ не выдан. Повторить проверку можно кнопкой выше." : btcPaymentConnectError(error, "проверка Bitcoin Mainnet"); }));
   for (const input of [recipient, amount]) input.addEventListener("input", clear);
   prepare.addEventListener("click", () => run(async () => {
     clear(); txLink.hidden = true;
