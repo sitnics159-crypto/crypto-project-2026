@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createWallet2026BtcPayment} from "./btc2026-payment-ui.mjs";
+import {createWallet2026BtcPayment, createWallet2026BtcConnector} from "./btc2026-payment-ui.mjs";
 
 const owner = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const recipient = "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy";
@@ -65,4 +65,51 @@ test("changed recipient/amount, account mismatch and self-transfer cannot send",
   f.mismatch();
   await assert.rejects(f.service.send(recipient,"1"),/account/);
   assert.deepEqual(f.calls,[["connect",owner]]);
+});
+
+const scope = "bip122:000000000019d6689c085ae165831e93";
+function sdkFixture() {
+  let authorized = true, calls = 0;
+  const client = {getSession: async () => ({sessionScopes: {[scope]: {accounts: authorized ? [scope+":"+owner] : []}}}),
+    invokeMethod: async () => {throw Error("must_not_send");}};
+  const wallet = {client, features: {"bitcoin:connect": {connect: async () => {
+    calls++; throw Object.assign(Error("pending"), {code:-32002});
+  }}}};
+  return {wallet, calls:()=>calls, authorize:value=>{authorized=value;}};
+}
+test("Wallet2026 restores the official SDK session without invoking connect or native discovery", async () => {
+  const f = sdkFixture();
+  const connector = createWallet2026BtcConnector({openSdk:async()=>({wallet:f.wallet}),
+    discoverNative:async()=>{throw Error("native must not be used");}});
+  const rail = await connector.connect(owner);
+  await rail.verify();
+  assert.equal(f.calls(),0);
+  assert.equal(connector.pending,false);
+});
+test("Wallet2026 recovers pending authorization by re-reading the SDK session", async () => {
+  const f = sdkFixture(); f.authorize(false);
+  let polls=0;
+  const connector = createWallet2026BtcConnector({openSdk:async()=>({wallet:f.wallet}), discoverNative:async()=>null,
+    wait: async (wallet,address,client) => {
+      polls++;
+      if (polls===1) return null;
+      f.authorize(true);
+      assert.equal(wallet,f.wallet); assert.equal(address,owner);
+      const {restoreBtcPaymentRail} = await import("../settlement-wallet/personal-btc-transfer.mjs");
+      return restoreBtcPaymentRail(wallet,address,client);
+    }});
+  await assert.rejects(connector.connect(owner),/pending/);
+  assert.equal(connector.pending,true);
+  await (await connector.connect(owner)).verify();
+  assert.equal(f.calls(),1);
+  assert.equal(connector.pending,false);
+});
+test("Wallet2026 falls back to native only when official SDK is unavailable", async () => {
+  const f = sdkFixture();
+  let discoveries=0;
+  const connector = createWallet2026BtcConnector({openSdk:async()=>{throw Error("unavailable");},
+    discoverNative:async()=>{discoveries++;return f.wallet;}});
+  await (await connector.connect(owner)).verify();
+  assert.equal(discoveries,1);
+  assert.equal(f.calls(),0);
 });
