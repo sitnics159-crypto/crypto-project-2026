@@ -56,7 +56,7 @@ payment.hidden=false;
     if(paymentBusy||attempt||!verifiedOwner)return;
     invalidate();paymentBusy=true;connect.disabled=true;preview.disabled=true;
     try{
-     const instance=await getUI();instance.connector.unPauseConnection();
+     const instance=await getUI();instance.connector.unPauseConnection?.();
      if(connectedToOwner(instance.connector.wallet)){showConnection(instance.connector.wallet);return;}
      // Only the old local TonConnect session can be disconnected by this explicit click.
      // The persisted TON Proof and configured address are never modified.
@@ -74,7 +74,7 @@ payment.hidden=false;
     invalidate();paymentBusy=true;preview.disabled=true;
     const recipient=field('recipient').value.trim(),amount=field('amount').value.trim(),memo=field('memo').value;
     try{
-     const instance=await getUI();instance.connector.unPauseConnection();
+     const instance=await getUI();instance.connector.unPauseConnection?.();
      try{assertKeeperAccount(instance.connector.wallet,verifiedOwner);}
      catch{showConnection(instance.connector.wallet);paymentReport('Используйте кнопку «Подключить Tonkeeper для переводов». Повторная цифровая подпись не требуется.');return;}
      paymentReport('Проверяем баланс USDT и TON, контракт и адрес…');
