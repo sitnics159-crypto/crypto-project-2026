@@ -202,7 +202,7 @@ test('ordinary mobile browser offers native wallet link before HTTPS fallback',a
 
 test('successful registered TON signature disables repeated signing and survives disconnect events',async()=>{
  const r=await scenario([embedded]);
- const address='0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
+ const address='0:08fce5af0aaa5f467f0a1591ae7a420091b5b382c3ffbe587fce06d150252efb';
  r.onWallet({account:{chain:'-239',address},connectItems:{tonProof:{proof:{payload,signature:'mock-signature'}}}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(r.button.disabled,true);
