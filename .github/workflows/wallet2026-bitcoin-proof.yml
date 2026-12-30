@@ -18,4 +18,4 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npm run build:metamask-btc
-      - run: node --test server/wallet2026-btc-api.test.mjs server/wallet2026-btc-proof.test.mjs settlement-wallet/bitcoin-proof-scope.test.mjs settlement-wallet/bitcoin-proof-challenges.test.mjs
+      - run: node --test server/wallet2026-btc-api.test.mjs server/wallet2026-btc-proof.test.mjs settlement-wallet/bitcoin-proof-scope.test.mjs settlement-wallet/bitcoin-proof-challenges.test.mjs wallet/btc2026-payment-ui.test.mjs settlement-wallet/personal-btc-transfer.test.mjs
