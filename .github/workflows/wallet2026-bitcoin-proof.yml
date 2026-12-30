@@ -1,0 +1,21 @@
+name: Wallet2026 Bitcoin Proof
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build:metamask-btc
+      - run: node --test server/wallet2026-btc-api.test.mjs server/wallet2026-btc-proof.test.mjs settlement-wallet/bitcoin-proof-scope.test.mjs settlement-wallet/bitcoin-proof-challenges.test.mjs
