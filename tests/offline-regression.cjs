@@ -144,6 +144,19 @@ const path = require('node:path');
       }
     }
     await page.keyboard.press('Tab');
+    const acquisitionFocus = await page.evaluate(() => ({
+      id: document.activeElement?.id || '',
+      href: document.activeElement?.getAttribute('href'),
+      outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
+      outlineWidth: getComputedStyle(document.activeElement).outlineWidth
+    }));
+    if (acquisitionFocus.id !== 'acquisition-cta' ||
+        acquisitionFocus.href !== '#acquisition' ||
+        acquisitionFocus.outlineStyle === 'none' ||
+        acquisitionFocus.outlineWidth === '0px') {
+      throw new Error('Visible acquisition CTA keyboard focus regression: ' + JSON.stringify(acquisitionFocus));
+    }
+    await page.keyboard.press('Tab');
     const keyboardFocus = await page.evaluate(() => ({
       id: document.activeElement?.id || '',
       outlineStyle: getComputedStyle(document.activeElement).outlineStyle,
