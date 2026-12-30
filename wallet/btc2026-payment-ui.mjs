@@ -59,7 +59,14 @@ export function createWallet2026BtcConnector({openSdk, discoverNative,
     get pending() { return pending !== null; },
     async connect(owner) {
       if (pending) {
-        const rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
+        let rail;
+        try {
+          rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
+        } catch (error) {
+          // Only an explicit provider rejection clears pending; a timeout does not.
+          if ([error?.code, error?.rpcCode, error?.cause?.code, error?.data?.originalError?.code].some(code => Number(code) === 4001)) pending = null;
+          throw error;
+        }
         if (rail) { pending = null; return rail; }
         throw Object.assign(Error("pending"), {code: -32002});
       }
