@@ -692,7 +692,10 @@ const usdtMarkup = usdtOwnerEnabled
     : '';
 
 const walletRendered = usdtOwnerEnabled
-    ? String(rendered).replace('</main>', usdtMarkup + '</main>')
+    ? String(rendered).replace('</main>', usdtMarkup.replace(
+    'id="wallet2026-usdt-payment"',
+    'id="wallet2026-usdt-payment" data-verified="true" data-owner="' + TON_FINANCIAL_OWNER + '"'
+) + '</main>')
     : rendered;
 
 const preview = renderBybitBtcPreview(walletRendered,btcOptions);
@@ -909,7 +912,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
   if (isProductionOrigin) for(const file of ['personal-proof-ui.mjs','personal-tonconnect-manifest.json']) assets.set('/account/wallet/personal/'+file,{body:await readFile(new URL('../settlement-wallet/'+file,import.meta.url)),headers:{...privateHeaders,'content-type':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8'}});
-  const walletFiles = ['index.html','preview.css','preview-ui.mjs','tron-owner-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','usdt-transfer.mjs','tonconnect-manifest.json'];
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','tron-owner-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','usdt-transfer.mjs','usdt-payment-ui.mjs','tonconnect-manifest.json'];
   for (const file of walletFiles) {
     let body = await readFile(new URL('../wallet/'+file, import.meta.url));
     const htmlFile = file === 'index.html';

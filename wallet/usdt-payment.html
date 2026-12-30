@@ -4,9 +4,12 @@
 <button id="wallet2026-usdt-connect" type="button" disabled>
 Подключить Tonkeeper
 </button>
-<button id="wallet2026-usdt-receive" type="button" disabled>
-Получить USDT
-</button>
+<label for="wallet2026-usdt-receive">
+Получить USDT - TON Mainnet
+</label>
+<input id="wallet2026-usdt-receive" readonly>
+<p id="wallet2026-usdt-connection"
+   role="status" aria-live="polite"></p>
 <label for="wallet2026-usdt-recipient">Адрес получателя TON</label>
 <input id="wallet2026-usdt-recipient" maxlength="48" autocomplete="off">
 <label for="wallet2026-usdt-amount">Сумма USDT</label>
@@ -21,3 +24,6 @@
 </button>
 <p id="wallet2026-usdt-status" role="status" aria-live="polite"></p>
 </section>
+
+<script defer src="https://unpkg.com/@tonconnect/ui@0.5.0/dist/tonconnect-ui.min.js"></script>
+<script type="module" src="/account/ton-v4/wallet/usdt-payment-ui.mjs"></script>
