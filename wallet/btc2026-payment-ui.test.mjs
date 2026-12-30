@@ -113,3 +113,17 @@ test("Wallet2026 falls back to native only when official SDK is unavailable", as
   assert.equal(discoveries,1);
   assert.equal(f.calls(),0);
 });
+
+test("Wallet2026 pending retries never create another authorization request", async () => {
+  const f = sdkFixture(); f.authorize(false);
+  const connector = createWallet2026BtcConnector({
+    openSdk: async () => ({wallet:f.wallet, client:f.wallet.client}),
+    discoverNative: async () => null,
+    wait: async () => null
+  });
+  for (let i=0;i<4;i++) {
+    await assert.rejects(connector.connect(owner), {code:-32002});
+    assert.equal(connector.pending,true);
+    assert.equal(f.calls(),1);
+  }
+});
