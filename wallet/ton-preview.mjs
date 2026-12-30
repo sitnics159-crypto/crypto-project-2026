@@ -1,6 +1,6 @@
 // Public indexed data only. Never credits a financial ledger.
-export const TON_OWNER='0:eabaeadeab46e1caf633b5cab6d8f9939ff5a4055a6dcf2a0f4fe54c437c24c8';
-export const TON_RECEIVE='UQDquureq0bhyvYztcq22PmTn_WkBVptzyoPT-VMQ3wkyFDm';
+export const TON_OWNER='0:08fce5af0aaa5f467f0a1591ae7a420091b5b382c3ffbe587fce06d150252efb';
+export const TON_RECEIVE='UQAI_OWvCqpfRn8KFZGuekIAkbWzgsP_vlh_zgbRUCUu-9oS';
 export const USDT_MASTER='0:b113a994b5024a16719f69139328eb759596c38a25f59028b146fecdc3621dfe';
 const raw=/^0:[0-9a-f]{64}$/;
 export function formatAtomic(v,d){

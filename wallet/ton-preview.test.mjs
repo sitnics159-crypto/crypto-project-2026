@@ -26,5 +26,5 @@ test('read-only TON address matches the designated public address',()=>{
  const b=Buffer.from(TON_RECEIVE,'base64url');
  assert.equal(b.length,36);
  assert.equal(TON_OWNER,'0:'+b.subarray(2,34).toString('hex'));
- assert.equal(TON_RECEIVE,'UQDquureq0bhyvYztcq22PmTn_WkBVptzyoPT-VMQ3wkyFDm');
+ assert.equal(TON_RECEIVE,'UQAI_OWvCqpfRn8KFZGuekIAkbWzgsP_vlh_zgbRUCUu-9oS');
 });
