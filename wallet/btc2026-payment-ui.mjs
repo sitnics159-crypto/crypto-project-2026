@@ -61,22 +61,13 @@ export function createWallet2026BtcConnector({openSdk, discoverNative,
       if (pending) {
         const rail = await wait(pending.wallet, owner, pending.client, {timeoutMs: 7000, intervalMs: 700});
         if (rail) { pending = null; return rail; }
-        // An explicit retry can recover a dismissed request. Only one
-        // attempt is made; the wallet itself rejects duplicate requests.
-        const previous = pending;
-        try {
-          const rail = await connect(previous.wallet, owner, previous.client);
-          pending = null; return rail;
-        } catch (error) {
-          if (!isPendingBtcConnection(error)) pending = null;
-          throw error;
-        }
+        throw Object.assign(Error("pending"), {code: -32002});
       }
       if (!sdk) {
         try { sdk = await openSdk(); } catch { sdk = null; }
       }
       const wallet = sdk?.wallet || await discoverNative();
-      if (!wallet || !supportsBtcPayment(wallet)) throw Error("provider");
+      if (!wallet || !(supportsBtcPayment(wallet) || (typeof sdk?.client?.getSession === "function" && typeof sdk?.client?.invokeMethod === "function"))) throw Error("provider");
       const client = sdk?.client || wallet.client || null;
       try {
         const existing = await restore(wallet, owner, client);
@@ -119,7 +110,7 @@ export function mountWallet2026BtcPayment(root = document) {
   });
   const update = () => {
     copy.disabled = !registryReady || !receive.value;
-    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : connector.pending ? "Повторить подключение MetaMask" : "Подключить MetaMask для переводов BTC";
+    connect.disabled = busy || (registryReady && !enabled); connect.textContent = !registryReady ? "Повторить проверку BTC-реестра" : connector.pending ? "Проверить BTC-сессию MetaMask" : "Подключить MetaMask для переводов BTC";
     recipient.disabled = amount.disabled = busy || !connected;
     prepare.disabled = busy || !connected;
     send.disabled = busy || !prepared;
