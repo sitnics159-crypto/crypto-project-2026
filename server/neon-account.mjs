@@ -681,7 +681,24 @@ if (!personalUsdFundingCheckout) return json(503,{error:'provider_not_authorized
         const body = enabled ? String(asset.body).replace("<p>Для просмотра баланса и входящих переводов подключение не требуется. TON Proof временно отложен; получение средств на самостоятельно проверенный адрес не требует подписи.</p><p role=\"status\">Подключение Tonkeeper временно отложено. Управляйте средствами только в своём кошельке.</p>", confirmed ? '<p>Подключение только для проверки владения. Переводы не выполняются.</p><p id="ton-connect-status" role="status">Владение TON подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.</p>' : '<p>Подключение только для проверки владения. Переводы не выполняются.</p><div id="ton-connect"></div><p id="ton-connect-status" role="status">Загрузка модуля TON Proof…</p><script defer src="https://unpkg.com/@tonconnect/ui@5.0.3/dist/tonconnect-ui.min.js"></script><script type="module" src="/account/ton-v4/wallet/ton-connect.mjs"></script>') : asset.body;
         const rendered = ethereumConfirmed ? String(body).replace(/(<p id="ethereum-owner-status" role="status">)[^<]*(<\/p>)/, '$1Владение Ethereum подтверждено и сохранено в PostgreSQL. Повторная подпись не требуется. Переводы не включены.$2') : body;
         const btcOptions = {googleEnabled,financeOwnerEmail,user,address:bybitBtcAddress};
-        const preview = renderBybitBtcPreview(rendered,btcOptions);
+        const usdtOwnerEnabled = enabled && confirmed &&
+    googleEnabled && financeOwnerEmail &&
+    user.banned !== true &&
+    typeof user.email === 'string' &&
+    user.email.toLowerCase() === financeOwnerEmail;
+
+const usdtMarkup = usdtOwnerEnabled
+    ? await readFile(new URL('../wallet/usdt-payment.html', import.meta.url), 'utf8')
+    : '';
+
+const walletRendered = usdtOwnerEnabled
+    ? String(rendered).replace('</main>', usdtMarkup.replace(
+    'id="wallet2026-usdt-payment"',
+    'id="wallet2026-usdt-payment" data-verified="true" data-owner="' + TON_FINANCIAL_OWNER + '"'
+) + '</main>')
+    : rendered;
+
+const preview = renderBybitBtcPreview(walletRendered,btcOptions);
         const [publicWallet, exchangeWallet] = await Promise.all([
           renderBitcoinReadonly(preview,btcOptions),
           renderBybitAccountReadonly('<main></main>',btcOptions,bybitAccountReadonly)
@@ -895,7 +912,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   assets.set('/account/server/account-v1.css', {body:await readFile(new URL('../account/account-v1.css', import.meta.url)),headers:{...privateHeaders,'content-type':'text/css; charset=utf-8'}});
   // Explicit static allowlist; never serve repository directories or private account data.
   if (isProductionOrigin) for(const file of ['personal-proof-ui.mjs','personal-tonconnect-manifest.json']) assets.set('/account/wallet/personal/'+file,{body:await readFile(new URL('../settlement-wallet/'+file,import.meta.url)),headers:{...privateHeaders,'content-type':file.endsWith('.json')?'application/json; charset=utf-8':'text/javascript; charset=utf-8'}});
-  const walletFiles = ['index.html','preview.css','preview-ui.mjs','tron-owner-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','tonconnect-manifest.json'];
+  const walletFiles = ['index.html','preview.css','preview-ui.mjs','tron-owner-ui.mjs','address-preview.mjs','balance.mjs','tokens.mjs','history.mjs','transfers.mjs','ton-preview.mjs','ethereum-connect.mjs','tron-connect.mjs','tron-signing.mjs','tron-sign-page.mjs','ton-connect.mjs','usdt-transfer.mjs','usdt-payment-ui.mjs','tonconnect-manifest.json'];
   for (const file of walletFiles) {
     let body = await readFile(new URL('../wallet/'+file, import.meta.url));
     const htmlFile = file === 'index.html';
