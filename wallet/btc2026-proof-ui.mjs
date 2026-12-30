@@ -31,8 +31,10 @@ async function refresh() {
 
         if (result.verified === true && result.persisted === true) {
             status.textContent = "Владение BTC подтверждено. Подпись сохранена.";
+            button.textContent = "BTC Proof подтверждён";
         } else {
             status.textContent = "Подтвердите владение BTC через MetaMask.";
+            button.textContent = "Подтвердить BTC через MetaMask";
             button.disabled = false;
         }
     } catch {

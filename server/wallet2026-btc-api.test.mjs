@@ -53,7 +53,9 @@ test("Wallet2026 BTC API is owner-only and persists valid proof", async () => {
     owner = true;
     const initial = await call("status");
     assert.equal(initial.status, 200);
-    assert.equal((await initial.json()).verified, false);
+    const initialStatus = await initial.json();
+    assert.equal(initialStatus.verified, false);
+    assert.equal(initialStatus.transferEnabled, false);
 
     const challengeResponse = await call("challenge", {address});
     assert.equal(challengeResponse.status, 200);
@@ -65,6 +67,8 @@ test("Wallet2026 BTC API is owner-only and persists valid proof", async () => {
     assert.equal(verified.status, 200);
     assert.equal((await verified.json()).persisted, true);
 
-    assert.equal((await call("status").then(r => r.json())).verified, true);
+    const savedStatus = await call("status").then(r => r.json());
+    assert.equal(savedStatus.verified, true);
+    assert.equal(savedStatus.transferEnabled, false);
     assert.equal((await call("verify", {address, signature})).status, 403);
 });

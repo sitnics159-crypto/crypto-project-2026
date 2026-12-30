@@ -87,7 +87,7 @@ export function createFinanceReader(db) {
 }
 const WALLETCONNECT_CONNECT_SOURCES = ' https://relay.walletconnect.com wss://relay.walletconnect.com https://relay.walletconnect.org wss://relay.walletconnect.org https://rpc.walletconnect.com https://rpc.walletconnect.org https://api.web3modal.org https://api.reown.com https://pulse.walletconnect.org https://pulse.walletconnect.com';
 
-export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, wallet2026BitcoinProof = null, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalEthOperations = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null, personalUsdApi = identityOnly ? createPersonalUsdApi() : null, personalUsdKeyAuthorizer = identityOnly ? createPersonalUsdKeyAuthorizer() : null, personalUsdFundingCheckout = null }) {
+export function createNeonAccount({ origin, proxy, loadSubscription, assets, startTestCheckout, bindIdentity, googleEnabled = false, identityOnly = false, financeOwnerEmail = '', manualPaynet = null, loadFinance = null, loadReportFinance = null, usdWalletDb = null, wallet2026BitcoinProof = null, wallet2026BitcoinTransferEnabled = false, tonChallenge = null, ethereumChallenge = null, tronChallenge = null, walletRegistry = null, requestManualOrder = null, bybitBtcAddress = null, bybitAccountReadonly = {}, personalFiatSnapshots = process.env.PERSONAL_USD_SNAPSHOTS_JSON ?? null, personalAddressProofs = null, personalWalletStore = null, personalEthOperations = null, personalBalanceReader = readPersonalCryptoBalance, personalWalletConnectProjectId = '', personalWatchReader = null, personalTonWatchProof = null, hidePersonalTon = false, standaloneEthAddress = null, standaloneBtcAddress = null, personalBitcoinProof = null, personalBtcPairing = null, personalFiatOwnerService = null, personalFiatLinkService = null, personalUsdApi = identityOnly ? createPersonalUsdApi() : null, personalUsdKeyAuthorizer = identityOnly ? createPersonalUsdKeyAuthorizer() : null, personalUsdFundingCheckout = null }) {
   let active = 0;
   // Only the configured authenticated owner can read or publish this short-lived handoff.
   let tonHandoff = null;
@@ -337,7 +337,7 @@ export function createNeonAccount({ origin, proxy, loadSubscription, assets, sta
 
         if (isBtc2026Status) {
           try {
-            return json(200, await wallet2026BitcoinProof.status(user.id));
+            return json(200, {...await wallet2026BitcoinProof.status(user.id), transferEnabled: wallet2026BitcoinTransferEnabled === true});
           } catch {
             return json(503, {error: "registry_unavailable"});
           }
@@ -787,7 +787,20 @@ const preview = renderBybitBtcPreview(walletRendered,btcOptions);
               <p id="btc2026-status" role="status">Загрузка реестра BTC…</p>
               <a href="https://link.metamask.io/dapp/crypto-project-2026.onrender.com/account/wallet/">Открыть Wallet2026 в MetaMask Mobile</a>
               <script type="module" src="/account/wallet/btc2026-proof-ui.mjs"></script>
-            </section>`
+            </section>${assets.has("/account/wallet/btc2026-payment-ui.mjs") ? `<section id="btc2026-payment">
+              <h3>Получить / отправить BTC — MetaMask</h3>
+              <label>Подтверждённый адрес Bitcoin Mainnet <input id="btc2026-receive" readonly></label>
+              <button id="btc2026-copy" type="button" disabled>Скопировать BTC-адрес</button>
+              <p>Адрес принадлежит владельцу, не является реквизитами оплаты проекта. Переводы подтверждаются отдельно в MetaMask.</p>
+              <button id="btc2026-payment-connect" type="button" disabled>Подключить MetaMask для переводов BTC</button>
+              <label>Адрес получателя Bitcoin Mainnet <input id="btc2026-recipient" disabled></label>
+              <label>Сумма BTC <input id="btc2026-amount" inputmode="decimal" disabled></label>
+              <button id="btc2026-prepare" type="button" disabled>Подготовить перевод BTC</button>
+              <button id="btc2026-send" type="button" disabled>Отправить BTC через MetaMask</button>
+              <p id="btc2026-payment-status" role="status">Проверка BTC-реестра…</p>
+              <a id="btc2026-tx-link" hidden>Открыть транзакцию в обозревателе</a>
+              <script type="module" src="/account/wallet/btc2026-payment-ui.mjs"></script>
+            </section>` : ""}`
           : "";
 
         return new Response(String(publicWallet).replace('</main>',exchangeWallet.slice(6,-7)+usdPreview+btc2026Markup+'</main>'),{headers:asset.headers});
@@ -1048,6 +1061,18 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
     }
   }
 
+  // Optional Wallet2026-only payment UI. Failure cannot disable saved ownership proof.
+  let wallet2026BitcoinTransferEnabled = false;
+  if (wallet2026BitcoinProof) {
+    try {
+      const paymentUi = await readFile(new URL("../wallet/btc2026-payment-ui.mjs", import.meta.url));
+      const paymentCore = await readFile(new URL("../settlement-wallet/personal-btc-transfer.mjs", import.meta.url));
+      const headers = {...privateHeaders, "content-type": "text/javascript; charset=utf-8"};
+      assets.set("/account/wallet/btc2026-payment-ui.mjs", {body: paymentUi, headers});
+      assets.set("/account/settlement-wallet/personal-btc-transfer.mjs", {body: paymentCore, headers});
+      wallet2026BitcoinTransferEnabled = env.WALLET2026_BTC_TRANSFER_ENABLED === "true";
+    } catch { console.warn("Wallet2026 BTC payment UI unavailable"); }
+  }
   const walletVersion = 'ton-v4';
   for (const [key, asset] of [...assets]) {
     if ((key.startsWith('/account/wallet/') && key !== '/account/wallet/') || key.startsWith('/account/server/')) {
@@ -1058,7 +1083,7 @@ export async function installNeonAccount(env, server, {webhookReady=false}={}) {
   walletDocument.body = walletDocument.body.replace('src="./preview-ui.mjs?v=keeper-safe-1"', 'src="/account/'+walletVersion+'/wallet/preview-ui.mjs?v=keeper-safe-1"').replace('href="./preview.css"', 'href="/account/'+walletVersion+'/wallet/preview.css"');
   return {
     origin: origin.origin,
-    handle: createNeonAccount({wallet2026BitcoinProof,
+    handle: createNeonAccount({wallet2026BitcoinProof, wallet2026BitcoinTransferEnabled,
       origin: origin.origin, assets, bindIdentity: isProductionOrigin ? productionBind : bindIdentity, startTestCheckout: isSandboxOrigin ? startTestCheckout : undefined,
       googleEnabled, identityOnly, loadFinance, loadReportFinance, usdWalletDb,
       personalWalletConnectProjectId: assets.has('/account/wallet/walletconnect-bundle.mjs') ? wcProjectId : '',
