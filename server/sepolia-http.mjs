@@ -131,7 +131,7 @@ export function createSepoliaHttpServer({ preview, walletHttp, mainnet, clientId
 </html>`);
       return;
     }
-    if (account?.handle && (['/account', '/account.js'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || (accountPath?.startsWith('/account/rpc-v2/') || accountPath?.startsWith('/account/ton-v3/') || accountPath?.startsWith('/account/ton-v4/')) ||
+    if (account?.handle && (['/account', '/account.js', '/account/settlement-wallet/personal-btc-transfer.mjs'].includes(accountPath) || accountPath?.startsWith('/account/wallet/') || accountPath?.startsWith('/account/server/') || (accountPath?.startsWith('/account/rpc-v2/') || accountPath?.startsWith('/account/ton-v3/') || accountPath?.startsWith('/account/ton-v4/')) ||
         accountPath?.startsWith('/api/account/') || accountPath?.startsWith('/api/auth/'))) {
       try {
         if (Buffer.byteLength(incoming.url) > 1024) {
