@@ -30,7 +30,7 @@ export async function openMetaMaskBitcoin({signal}) {
     signal.throwIfAborted();
     if (!response || !Object.hasOwn(response, 'result') || response.error) throw Error('metamask_api_unavailable');
     const client = getMultichainClient({transport});
-    return {wallet: getBitcoinWalletStandard({client}), close};
+    return {wallet: getBitcoinWalletStandard({client}), client, close};
   } catch (error) {
     await close();
     signal.throwIfAborted();
