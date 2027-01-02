@@ -48,3 +48,19 @@ ul{padding-inline-start:20px}
 .keeper-tron-qr{display:block;max-width:100%;height:auto;background:#fff;margin:0.75rem auto;border-radius:0.5rem;image-rendering:pixelated}
 
 #bitcoin-readonly li{overflow-wrap:anywhere;margin:12px 0}
+
+/* Crypto Project Wallet — unified premium navy / gold interface */
+:root{--wallet-bg:#081629;--wallet-green:#72c6a2;--wallet-purple:#29476b;--wallet-gold:#dfbd78;--wallet-panel:#122944;--wallet-text:#f4f6fa;--wallet-muted:#aebbd0;--wallet-border:#354d6b;--wallet-focus:#f0d49a}
+body{background:radial-gradient(ellipse at 50% -12%,#29496e 0,transparent 48%),linear-gradient(160deg,#071426,#10243e);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:960px}
+.wallet-brand{padding:34px 20px 30px;border:1px solid #dfbd7838;border-radius:24px;background:linear-gradient(145deg,#142e4d,#0d2038);box-shadow:0 24px 64px #02081266}
+.wallet-mark{filter:drop-shadow(0 0 15px #dfbd7855)}
+.wallet-mark::before{background:linear-gradient(135deg,#f0d49a,#b88d48)}.wallet-mark::after{background:linear-gradient(135deg,#b88d48,#f0d49a)}
+.wallet-brand h1{letter-spacing:.02em}.wallet-subtitle{color:#dfbd78;letter-spacing:.15em}
+form,section{background:linear-gradient(145deg,#142c49,#10243e);border-color:#354d6b;box-shadow:0 16px 42px #02081244}
+h2,h3{color:#dfbd78}
+input,select{background:#081629;border-color:#405875;color:#f4f6fa}
+button{background:linear-gradient(135deg,#f0d49a,#d8b36b);border-color:#d8b36b;color:#111c2b}
+#lookup button{background:linear-gradient(135deg,#f0d49a,#d8b36b);border-color:#d8b36b;color:#111c2b}
+.account-entry{background:#dfbd7815;color:#f0d49a;border-color:#dfbd78;text-decoration:none}
+#balance{color:#72c6a2}
