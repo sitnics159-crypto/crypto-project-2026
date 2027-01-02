@@ -213,13 +213,13 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
-          # Preserve a zero-value pre-migration historical close as a legacy 25/25/50 record.
-          # Migration 020 must retain its policy and amounts while new closes default to 49/51.
+          # Preserve a pre-migration historical close whose approved profit reconciles to the restored ledger.
+          # Migration 020 must retain its legacy 25/25/50 allocation; new closes default to 49/51.
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer');
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),999,200,0,'fixture-preparer','fixture-reviewer');
           INSERT INTO commercial.test_period_closes(period,approved_profit_cents)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0);
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),799);
           SQL
           # Keep the concurrency fixture separate from the historical 2027-01 close.
           # Add a deterministic restored-ledger expense in its own period, then derive the close from that ledger.
@@ -317,7 +317,7 @@ jobs:
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           DO $check$ BEGIN
-          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z' AND allocation_policy='25/25/50' AND owner_cents=0 AND developer_reserve_cents=0 AND development_cents=0) THEN RAISE EXCEPTION 'Historical close missing'; END IF;
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z' AND allocation_policy='25/25/50' AND approved_profit_cents=799 AND owner_cents=199 AND developer_reserve_cents=199 AND development_cents=401) THEN RAISE EXCEPTION 'Historical 25/25/50 allocation was not preserved'; END IF;
           END $check$;
           CREATE TEMP TABLE allocation_fixture (LIKE commercial.test_period_closes INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
           CREATE TRIGGER assign_allocation BEFORE INSERT ON allocation_fixture FOR EACH ROW EXECUTE FUNCTION commercial.assign_test_allocation();
