@@ -214,8 +214,10 @@ jobs:
           END $recovery$;
           SQL
           # Two concurrent attempts to close the same period: exactly one must succeed.
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer')"
-          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0)"
+          period_sql="tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)')"
+          ledger_totals="SELECT coalesce(sum(amount_cents) FILTER (WHERE kind='revenue'),0)::bigint AS revenue_cents, coalesce(sum(amount_cents) FILTER (WHERE kind='expense'),0)::bigint AS expense_cents FROM commercial.test_ledger WHERE $period_sql @> recorded_at"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) SELECT $period_sql,revenue_cents,expense_cents,0,'fixture-preparer','fixture-reviewer' FROM ($ledger_totals) AS ledger"
+          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) SELECT $period_sql,revenue_cents-expense_cents FROM ($ledger_totals) AS ledger"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close1.log" 2>&1 &
           first=$!
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close2.log" 2>&1 &
