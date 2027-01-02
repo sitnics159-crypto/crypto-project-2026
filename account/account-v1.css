@@ -25,3 +25,20 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #1769
 label{display:block;margin:12px 0;font-weight:600}
 input{display:block;width:100%;max-width:440px;padding:10px;font:inherit;border:1px solid #819db5;border-radius:8px;background:#fff;color:#20384b}
 @media(max-width:520px){main{padding:12px}h1{padding:18px}#finance-panel dl{grid-template-columns:1fr;gap:8px}#finance-refresh{width:100%}#account-profile a{display:block}}
+
+/* Unified Crypto Projects owner-account theme */
+:root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:#f4f6fa;background:#081629;line-height:1.6}
+body{background:radial-gradient(ellipse at 50% -15%,#29496e 0,transparent 48%),linear-gradient(160deg,#071426,#10243e);min-height:100vh}
+main{max-width:1040px;padding:clamp(16px,4vw,42px)}
+h1{background:linear-gradient(135deg,#183553,#10243e);border:1px solid #dfbd7860;color:#f4f6fa;border-radius:20px;padding:clamp(20px,4vw,34px);box-shadow:0 22px 56px #02081266}
+h2{color:#dfbd78}
+section,form{background:linear-gradient(145deg,#142c49,#10243e);border:1px solid #354d6b;border-radius:18px;box-shadow:0 16px 42px #02081244}
+a{color:#f0d49a}
+#finance-panel{background:linear-gradient(145deg,#142c49,#10243e);border-color:#dfbd7860}
+#finance-status,#payment-mode,#status,#entitlements-status{background:#0a1b30;border:1px solid #354d6b;color:#dce5f2;border-radius:12px;padding:13px 15px}
+.finance-metric,.finance-metric:nth-child(-n+2){background:#0a1b30;border-color:#354d6b}
+.finance-metric dt{color:#dfbd78}.finance-metric dd{color:#f4f6fa}
+button{background:linear-gradient(135deg,#f0d49a,#d8b36b);border:0;color:#111c2b;border-radius:11px}
+button:hover{background:#f4dfb4}#signout{background:#1a3553;border:1px solid #54708f;color:#f4f6fa}
+input{background:#081629;border-color:#405875;color:#f4f6fa}
+button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #f0d49a}
