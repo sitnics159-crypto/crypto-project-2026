@@ -213,13 +213,13 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
-          # Preserve the historical 2027 close with values reconciled to the restored ledger.
-          # The backup fixture contains a USD 9.99 sandbox payment and a USD 2.00 expense.
+          # Preserve a zero-value pre-migration historical close as a legacy 25/25/50 record.
+          # Migration 020 must retain its policy and amounts while new closes default to 49/51.
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
           INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),999,200,0,'fixture-preparer','fixture-reviewer');
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer');
           INSERT INTO commercial.test_period_closes(period,approved_profit_cents)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),799);
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0);
           SQL
           # Keep the concurrency fixture separate from the historical 2027-01 close.
           # Add a deterministic restored-ledger expense in its own period, then derive the close from that ledger.
