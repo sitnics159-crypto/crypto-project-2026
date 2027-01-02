@@ -176,9 +176,7 @@ jobs:
           const encrypted=encryptBackup(original,key);
           writeFileSync(dir+'/financial.enc',encrypted,{mode:0o600});
           unlinkSync(dir+'/financial.dump');
-          const stored=readFileSync(dir+'/financial.enc'),damaged=Buffer.from(stored);
-          damaged[damaged.length-1]^=1;
-          assert.throws(()=>decryptBackup(damaged,key));
+          const stored=readFileSync(dir+'/financial.enc'),damaged=Buffer.from(stored);          damaged[damaged.length-1]^=1;          assert.throws(()=>decryptBackup(damaged,key));
           assert.throws(()=>decryptBackup(stored,randomBytes(32)));
           assert.throws(()=>decryptBackup(stored.subarray(0,stored.length-1),key));
           const restored=decryptBackup(stored,key);
@@ -213,9 +211,21 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
+          # Preserve the zero-value historical close fixture for the legacy 25/25/50 migration check.
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by)
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer');
+          INSERT INTO commercial.test_period_closes(period,approved_profit_cents)
+          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0);
+          SQL
+          # Keep the concurrency fixture separate from the historical 2027-01 close.
+          # Add a deterministic restored-ledger expense in its own period, then derive the close from that ledger.
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_ledger(kind,amount_cents,reference,recorded_at) VALUES('expense',2000,'backup:concurrent-close-fixture','2032-01-15T00:00:00Z')"
           # Two concurrent attempts to close the same period: exactly one must succeed.
-          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0,0,0,'fixture-preparer','fixture-reviewer')"
-          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),0)"
+          period_sql="tstzrange('2032-01-01T00:00Z','2032-02-01T00:00Z','[)')"
+          ledger_totals="SELECT coalesce(sum(amount_cents) FILTER (WHERE kind='revenue'),0)::bigint AS revenue_cents, coalesce(sum(amount_cents) FILTER (WHERE kind='expense'),0)::bigint AS expense_cents FROM commercial.test_ledger WHERE $period_sql @> recorded_at"
+          psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) SELECT $period_sql,revenue_cents,expense_cents,0,'fixture-preparer','fixture-reviewer' FROM ($ledger_totals) AS ledger"
+          close_sql="INSERT INTO commercial.test_period_closes(period,approved_profit_cents) SELECT $period_sql,revenue_cents-expense_cents FROM ($ledger_totals) AS ledger"
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close1.log" 2>&1 &
           first=$!
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 -c "$close_sql" > "$tmp/close2.log" 2>&1 &
@@ -225,7 +235,7 @@ jobs:
           wait "$second" || b=$?
           test "$((a==0 ? 1 : 0))" -ne "$((b==0 ? 1 : 0))"
           grep -q 'conflicting key value violates exclusion constraint' "$tmp/close1.log" "$tmp/close2.log"
-          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z'")" = 1
+          test "$(psql -h localhost -U test -d commercial_restore -At -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM commercial.test_period_closes WHERE lower(period)='2032-01-01T00:00Z'")" = 1
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE concurrent_preparer LOGIN;
           CREATE ROLE concurrent_reviewer LOGIN;
@@ -352,10 +362,8 @@ jobs:
           INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,amount_cents,currency) VALUES(iid,'sandbox','allocation:positive',4900,'USD') RETURNING id INTO pid;
           PERFORM commercial.activate_test_payment(pid);
           INSERT INTO commercial.test_ledger(kind,amount_cents,reference) VALUES('expense',700,'allocation:expense');
-          p := tstzrange(lower(p),clock_timestamp()+interval '1 second','[)');
-          SELECT coalesce(sum(amount_cents) FILTER(WHERE kind='revenue'),0),coalesce(sum(amount_cents) FILTER(WHERE kind='expense'),0) INTO revenue,expense FROM commercial.test_ledger WHERE p @> recorded_at;
-          profit := revenue-expense-200;
-          IF revenue<>4900 OR expense<>700 OR profit<>4000 THEN RAISE EXCEPTION 'Unexpected fixture totals'; END IF;
+          p := tstzrange(lower(p),clock_timestamp()+interval '1 second','[)');          SELECT coalesce(sum(amount_cents) FILTER(WHERE kind='revenue'),0),coalesce(sum(amount_cents) FILTER(WHERE kind='expense'),0) INTO revenue,expense FROM commercial.test_ledger WHERE p @> recorded_at;
+          profit := revenue-expense-200;          IF revenue<>4900 OR expense<>700 OR profit<>4000 THEN RAISE EXCEPTION 'Unexpected fixture totals'; END IF;
           INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by) VALUES(p,revenue,expense,200,'fixture-preparer','fixture-reviewer');
           INSERT INTO commercial.test_period_closes(period,approved_profit_cents) VALUES(p,profit);
           IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE period=p AND allocation_policy='49/51' AND owner_cents=1960 AND development_cents=2040 AND developer_reserve_cents=0) THEN RAISE EXCEPTION 'Positive allocation mismatch'; END IF;
@@ -533,9 +541,7 @@ jobs:
 
       - name: Verify backup restore on independent PostgreSQL instance
         shell: bash
-        run: |
-          set -euo pipefail
-          source='${{ job.services.postgres.id }}'
+        run: |          set -euo pipefail          source='${{ job.services.postgres.id }}'
           image=$(docker inspect -f '{{.Config.Image}}' "$source")
           target=$(docker run -d --network none -e POSTGRES_USER=test -e POSTGRES_PASSWORD=test -e POSTGRES_DB=commercial_confirmation "$image")
           trap 'docker rm -f -v "$target" >/dev/null; docker start "$source" >/dev/null' EXIT
@@ -714,9 +720,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)
-          "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000285'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000286','00000000-0000-4000-8000-000000000285','pro',999,'USD',now()+interval '1 day'); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','restricted-event','restricted-payment',999,'USD');"
-          "${db[@]}" -f commercial/migrations/030_test_ledger_trigger_boundary.sql
+          db=(psql -h localhost -U test -d commercial_stale -Atq -v ON_ERROR_STOP=1)          "${db[@]}" -c "INSERT INTO commercial.users(id) VALUES('00000000-0000-4000-8000-000000000285'); INSERT INTO commercial.invoices(id,user_id,plan_id,amount_cents,currency,expires_at) VALUES('00000000-0000-4000-8000-000000000286','00000000-0000-4000-8000-000000000285','pro',999,'USD',now()+interval '1 day'); INSERT INTO commercial.test_payments(invoice_id,provider,external_event_id,external_payment_id,amount_cents,currency) VALUES('00000000-0000-4000-8000-000000000286','sandbox','restricted-event','restricted-payment',999,'USD');"          "${db[@]}" -f commercial/migrations/030_test_ledger_trigger_boundary.sql
           "${db[@]}" -f commercial/migrations/031_test_activation_function_boundary.sql
           deny_write() {
             if "${db[@]}" -c "SET SESSION AUTHORIZATION recovery_activation_probe; $1" > "$RUNNER_TEMP/activation-denied.log" 2>&1; then
