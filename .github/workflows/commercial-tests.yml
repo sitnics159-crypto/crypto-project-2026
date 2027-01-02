@@ -213,13 +213,25 @@ jobs:
             IF (SELECT count(*) FROM commercial.test_ledger) <> before_count THEN RAISE EXCEPTION 'Replay changed ledger'; END IF;
           END $recovery$;
           SQL
-          # Preserve a pre-migration historical close whose approved profit reconciles to the restored ledger.
-          # Migration 020 must retain its legacy 25/25/50 allocation; new closes default to 49/51.
+          # Preserve the backup's legacy 25/25/50 close over only its own ledger entries.
+          # Bound the historical interval to the backup fixture timestamps so later live-clock test entries do not overlap it.
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
+          WITH backup_period AS (
+            SELECT tstzrange(min(l.recorded_at),max(l.recorded_at)+interval '1 microsecond','[)') AS period
+            FROM commercial.test_ledger l
+            LEFT JOIN commercial.test_payments p ON p.id=l.payment_id
+            WHERE l.reference='backup:fixture' OR p.external_event_id='backup:payment'
+          )
           INSERT INTO commercial.test_profit_approvals(period,revenue_cents,expense_cents,tax_cents,prepared_by,approved_by)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),999,200,0,'fixture-preparer','fixture-reviewer');
+          SELECT period,999,200,0,'fixture-preparer','fixture-reviewer' FROM backup_period;
+          WITH backup_period AS (
+            SELECT tstzrange(min(l.recorded_at),max(l.recorded_at)+interval '1 microsecond','[)') AS period
+            FROM commercial.test_ledger l
+            LEFT JOIN commercial.test_payments p ON p.id=l.payment_id
+            WHERE l.reference='backup:fixture' OR p.external_event_id='backup:payment'
+          )
           INSERT INTO commercial.test_period_closes(period,approved_profit_cents)
-          VALUES(tstzrange('2027-01-01T00:00Z','2027-02-01T00:00Z','[)'),799);
+          SELECT period,799 FROM backup_period;
           SQL
           # Keep the concurrency fixture separate from the historical 2027-01 close.
           # Add a deterministic restored-ledger expense in its own period, then derive the close from that ledger.
@@ -317,7 +329,7 @@ jobs:
           psql -h localhost -U test -d commercial_restore -v ON_ERROR_STOP=1 <<'SQL'
           BEGIN;
           DO $check$ BEGIN
-          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE lower(period)='2027-01-01T00:00Z' AND allocation_policy='25/25/50' AND approved_profit_cents=799 AND owner_cents=199 AND developer_reserve_cents=199 AND development_cents=401) THEN RAISE EXCEPTION 'Historical 25/25/50 allocation was not preserved'; END IF;
+          IF NOT EXISTS(SELECT 1 FROM commercial.test_period_closes WHERE allocation_policy='25/25/50' AND approved_profit_cents=799 AND owner_cents=199 AND developer_reserve_cents=199 AND development_cents=401) THEN RAISE EXCEPTION 'Historical 25/25/50 allocation was not preserved'; END IF;
           END $check$;
           CREATE TEMP TABLE allocation_fixture (LIKE commercial.test_period_closes INCLUDING DEFAULTS INCLUDING CONSTRAINTS);
           CREATE TRIGGER assign_allocation BEFORE INSERT ON allocation_fixture FOR EACH ROW EXECUTE FUNCTION commercial.assign_test_allocation();
